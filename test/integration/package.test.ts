@@ -1,0 +1,115 @@
+/**
+ * The installed package, not the checkout (spec section 34 row "Version lock"): pack it, install the tarball into a
+ * private folder with its pinned dependencies, compile a consumer against its shipped public types, and load the
+ * installed copy into OpenCode 2.4.3.
+ *
+ * The install downloads the pinned dependencies from the npm registry into a cache under `.tmp/`, never the user's.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { at, call, eventually, PACKAGE_ROOT, promptAndWait, run, type Server, startServer, toolCalls } from "./harness"
+
+const PINNED = { "@opencode/ai": "2.4.3", "@opencode/client": "2.4.3", "@opencode/plugin": "2.4.3", "@opencode/schema": "2.4.3", effect: "4.1.0" }
+
+let work: string
+let tarball: string
+let installed: string
+let server: Server | undefined
+
+const env = () => ({
+  PATH: process.env.PATH ?? "",
+  HOME: process.env.HOME ?? "",
+  BUN_INSTALL_CACHE_DIR: path.join(PACKAGE_ROOT, ".tmp", "bun-install-cache"),
+})
+
+beforeAll(async () => {
+  work = await mkdtemp(path.join(await realpath(tmpdir()), "oc-pstack-pkg-"))
+  await run("bun", ["pm", "pack", "--destination", work, "--quiet"], PACKAGE_ROOT, env())
+  tarball = path.join(work, (await readdir(work)).find((name) => name.endsWith(".tgz"))!)
+  const app = path.join(work, "app")
+  await mkdir(app)
+  await writeFile(path.join(app, "package.json"), JSON.stringify({ name: "consumer", private: true, type: "module" }))
+  await run("bun", ["add", tarball], app, env())
+  installed = await realpath(path.join(app, "node_modules", "oc-pstack"))
+}, 300_000)
+
+afterAll(async () => {
+  await server?.stop()
+  if (work) await rm(work, { recursive: true, force: true })
+})
+
+test("the tarball ships the plugin, the vendored resources, the licenses, the source lock, and the release docs", async () => {
+  const listing = (await run("tar", ["-tzf", tarball], work, env())).split("\n").map((line) => line.replace(/^package\//, ""))
+  const top = new Set(listing.map((file) => file.split("/")[0]))
+  expect([...top].toSorted()).toEqual(
+    ["CHANGELOG.md", "CONFORMANCE.md", "LICENSE", "LICENSES", "README.md", "agents", "assets", "automations", "docs", "package.json", "skills", "src", "upstream"].toSorted(),
+  )
+  expect(listing.filter((file) => file.startsWith("upstream/"))).toEqual(["upstream/revisions.json", "upstream/substitutions.yaml"].toSorted())
+  expect(listing.some((file) => file.includes("node_modules/"))).toBe(false)
+  expect(listing).toContain("skills/poteto-mode/SKILL.md")
+  expect(listing).toContain("LICENSES/pstack/LICENSE")
+  expect(listing).toContain("LICENSES/cursor-team-kit/LICENSE")
+}, 60_000)
+
+test("the installed package resolves the pinned OpenCode 2.4.3 packages, and the CLI is 2.4.3", async () => {
+  const app = path.join(work, "app")
+  for (const [name, version] of Object.entries(PINNED)) {
+    const manifest = JSON.parse(await readFile(path.join(app, "node_modules", name, "package.json"), "utf8")) as { version: string }
+    expect(manifest.version, name).toBe(version)
+  }
+  expect(await run("opencode", ["--version"], work, env())).toContain("2.4.3")
+}, 60_000)
+
+test("a consumer compiles against the installed package's public entry points", async () => {
+  const app = path.join(work, "app")
+  await writeFile(
+    path.join(app, "consumer.ts"),
+    [
+      'import plugin from "oc-pstack"',
+      'import { PstackRpc } from "oc-pstack/rpc"',
+      "",
+      "export const id: string = PstackRpc.id",
+      "export const methods: readonly string[] = Object.keys(PstackRpc.methods)",
+      "export const loaded: unknown = plugin",
+      "",
+    ].join("\n"),
+  )
+  await writeFile(
+    path.join(app, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        target: "ES2023",
+        lib: ["ES2023", "DOM"],
+        module: "Preserve",
+        moduleResolution: "Bundler",
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        typeRoots: [path.join(PACKAGE_ROOT, "node_modules", "@types")],
+        types: ["bun"],
+      },
+      files: ["consumer.ts"],
+    }),
+  )
+  await run(path.join(PACKAGE_ROOT, "node_modules", ".bin", "tsc"), ["-p", path.join(app, "tsconfig.json")], app, env())
+}, 120_000)
+
+test("OpenCode loads the installed copy, registers its skills from there, and runs its tools", async () => {
+  server = await startServer({ plugin: installed })
+  const plugin = await eventually(async () => (await server!.client.plugin.list(at(server!))).data.find((entry) => entry.id === "oc-pstack"))
+  expect(plugin.state).toEqual({ status: "active" })
+  const skill = (await server.client.skill.list(at(server))).data.find((entry) => entry.id === "poteto-mode")
+  expect(skill?.path).toBe(path.join(installed, "skills", "poteto-mode", "SKILL.md"))
+
+  const session = await server.client.session.create({ ...at(server), title: "installed" })
+  await promptAndWait(server, session.id, call("pstack_models", { action: "detect" }))
+  const [detect] = await toolCalls(server, session.id, "pstack_models")
+  expect(detect?.state.status).toBe("completed")
+  await server.client.session.command({ sessionID: session.id, name: "poteto-mode", text: "--on" })
+  const entry = await eventually(async () =>
+    (await server!.client.experimental.session.instructions.entry.list({ sessionID: session.id })).find((item) => item.key === "pstack-mode"),
+  )
+  expect(String(entry.value)).toContain(`Base directory for this skill: ${path.join(installed, "skills", "poteto-mode")}`)
+}, 120_000)

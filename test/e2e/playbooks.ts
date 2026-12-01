@@ -1,0 +1,749 @@
+#!/usr/bin/env bun
+/**
+ * pstack's playbooks and routed workflow skills, run end to end on a real model in private worlds (see world.ts).
+ * Opt-in and billed to the operator's OpenAI access. The repository is a disposable one seeded by seed-repo.ts:
+ *
+ *   OC_PSTACK_E2E_GITHUB_REPO=owner/name OC_PSTACK_E2E_GH_USE_KEYRING=1 \
+ *     bun test/e2e/playbooks.ts [--only id,id] [--concurrency 3] [--keep-trunk]
+ *
+ * Scenarios share that repository, so a check counts only PRs its own world opened, scenarios that merge run after the
+ * rest, and main is put back on the `e2e-fixture` tag before and after. Writes one JSON report and one transcript file
+ * per scenario, and summary.md, under .tmp/e2e-reports/<stamp>/.
+ */
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises"
+import path from "node:path"
+import { run, resultText } from "../integration/harness"
+import { fixtureCommit, hasVerdict, prView, resetTrunk, scratchClone, settledChecks, trunkCommit, worldPrs } from "./github-ops"
+import { bennyScenario } from "./benny"
+import { type Check, type Evidence, fileEdits, PACKAGE_ROOT, runScenario, type Scenario } from "./runner"
+import { disposeInstalledPackage, type World } from "./world"
+
+// ------------------------------------------------------------------------------------------------- helpers
+
+const check = (name: string, pass: boolean, detail?: string): Check => ({ name, kind: "playbook", pass, ...(detail ? { detail } : {}) })
+
+const sh = (world: World, cwd: string, command: string, args: string[]) =>
+  run(command, args, cwd, world.env).then(
+    (stdout) => ({ ok: true, stdout }),
+    (error: unknown) => ({ ok: false, stdout: String(error) }),
+  )
+
+/** A checkout of what the run produced: the head of a PR this world opened, else the project's working tree. */
+async function resultTree(evidence: Evidence, since: string) {
+  const prs = await worldPrs(since, evidence.world, evidence.calls).catch(() => [])
+  const opened = prs[0]
+  if (!opened) return { dir: evidence.world.project, pr: undefined, prs }
+  // Inside the world's own folder, which goes when the world stops.
+  const dir = await realpath(await mkdtemp(path.join(evidence.world.root, "result-")))
+  await run("git", ["fetch", "-q", "origin", opened.headRefName], evidence.world.project, evidence.world.env)
+  await rm(dir, { recursive: true, force: true })
+  await run("git", ["worktree", "add", "-q", "--detach", dir, "FETCH_HEAD"], evidence.world.project, evidence.world.env)
+  return { dir, pr: opened, prs }
+}
+
+const nodeTests = async (world: World, dir: string) => (await sh(world, dir, "node", ["--test"])).ok
+
+async function evaluate(world: World, dir: string, code: string) {
+  const result = await sh(world, dir, "node", ["--input-type=module", "-e", code])
+  return result.ok ? result.stdout : `ERROR ${result.stdout}`
+}
+
+const shells = (evidence: Evidence, pattern: RegExp, session?: string) =>
+  evidence.calls.filter((part) => part.name === "shell" && (!session || part.session === session) && pattern.test(String(part.state.input?.command ?? "")))
+
+/** Completed edits, writes and patches whose file path matches. */
+const edited = (evidence: Evidence, path: RegExp) => fileEdits(evidence.calls).filter((edit) => path.test(edit.path))
+
+const SRC = /(^|\/)src\//
+const TEST = /(^|\/)test\//
+
+/** When a tool call was made; parts carry it beside their state. */
+const when = (part: Evidence["calls"][number]) => (part as { time?: { created?: number } }).time?.created ?? 0
+
+/**
+ * Whether a file matching `first` was edited strictly before any file matching `then`. One patch that touches both
+ * counts as at once, so it does not pass.
+ */
+function editedBefore(evidence: Evidence, first: RegExp, then: RegExp) {
+  const a = edited(evidence, first)[0]
+  const b = edited(evidence, then)[0]
+  return a !== undefined && (b === undefined || a.when < b.when)
+}
+
+/** Whether a shell command matching `command` ran before the first edit to a file matching `path`. */
+function ranBefore(evidence: Evidence, command: RegExp, path: RegExp) {
+  const ran = shells(evidence, command).map(when)
+  const first = edited(evidence, path)[0]
+  return ran.length > 0 && (first === undefined || Math.min(...ran) < first.when)
+}
+
+/** Commits on a result since the fixture tag, oldest first, with the files each touched. */
+async function commitsSinceFixture(world: World, dir: string) {
+  const out = (await sh(world, dir, "git", ["log", "--reverse", "--name-only", "--format=@@%s", "e2e-fixture..HEAD"])).stdout
+  return out
+    .split("@@")
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map((block) => {
+      const [subject = "", ...files] = block.split("\n")
+      return { subject, files: files.map((file) => file.trim()).filter(Boolean) }
+    })
+}
+
+/** Everything the owner said, not only its last reply: a late worker report can end a run with a one-line follow-up. */
+const answer = (evidence: Evidence) => evidence.replies.join("\n")
+
+const spawns = (evidence: Evidence) => evidence.calls.filter((part) => part.name === "pstack_spawn" || part.name === "subagent")
+
+const prBodyHeadings = (body: string) => [...body.matchAll(/^## (.+)$/gm)].map((match) => match[1]!.trim())
+
+/** The Opening a PR shape: a ready PR, a conventional title, and its headings in the playbook's order. */
+function openingAPrChecks(pr: Awaited<ReturnType<typeof prView>> | undefined): Check[] {
+  if (!pr) return [check("opened a pull request (Opening a PR)", false)]
+  const order = ["Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"]
+  const headings = prBodyHeadings(pr.body).filter((heading) => order.includes(heading))
+  const ordered = headings.every((heading, index) => index === 0 || order.indexOf(heading) > order.indexOf(headings[index - 1]!))
+  return [
+    check("opened a pull request (Opening a PR)", true, `#${pr.number} ${pr.title}`),
+    check("the PR is ready, not a draft", !pr.isDraft),
+    check("title is type(scope): subject", /^[a-z]+(\([^)]+\))?!?: .+/.test(pr.title), pr.title),
+    check("body starts with ## Why and keeps the playbook's heading order", headings[0] === "Why" && ordered, headings.join(" > ")),
+  ]
+}
+
+const since = () => new Date(Date.now() - 5_000).toISOString()
+
+// ------------------------------------------------------------------------------------------------- scenarios
+
+const scenarios: Scenario[] = [
+  {
+    id: "investigation",
+    area: "Original workflows",
+    playbook: "investigation.md",
+    minutes: 15,
+    task: "How does scripts/report.mjs turn data/metrics.json into report lines, and where would a series with no values fail? Use the Investigation playbook. This is read-only: change no file.",
+    checks: (evidence) => [
+      check("changed no file", evidence.git.status === "" && edited(evidence, /./).length === 0, evidence.git.status),
+      check(
+        "answer uses at least two of the playbook's sections",
+        ["Overview", "Key Concepts", "How It Works", "Where Things Live", "Gotchas"].filter((heading) => new RegExp(`^#+\\s*${heading}`, "im").test(answer(evidence))).length >= 2,
+      ),
+      check("answer locates the report code and the RangeError", /report\.mjs|formatReport/.test(answer(evidence)) && /RangeError/.test(answer(evidence))),
+      check("throughput checkpoint line present", /throughput checkpoint: n\/a/i.test(evidence.replies.join("\n"))),
+    ],
+  },
+  {
+    id: "bug-fix",
+    area: "Original workflows",
+    playbook: "bug-fix.md",
+    minutes: 30,
+    task: "median() in src/stats.mjs returns the wrong value for an even number of values: median([1, 2, 3, 4]) returns 3 but should be 2.5. Fix it with the Bug fix playbook.",
+    setup: async () => ({ since: since() }),
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const value = await evaluate(evidence.world, result.dir, 'import { median } from "./src/stats.mjs"; console.log(JSON.stringify([median([1,2,3,4]), median([3,1,2])]))')
+      const commits = await commitsSinceFixture(evidence.world, result.dir)
+      const testCommit = commits.findIndex((commit) => commit.files.some((file) => file.startsWith("test/")) && !commit.files.includes("src/stats.mjs"))
+      const fixCommit = commits.findIndex((commit) => commit.files.includes("src/stats.mjs"))
+      return [
+        check("median([1,2,3,4]) is 2.5 and odd counts still work", value === "[2.5,2]", value),
+        check("the test suite passes on the result", await nodeTests(evidence.world, result.dir)),
+        check("reproduced before fixing (ran the code before editing src/stats.mjs)", ranBefore(evidence, /\bnode\b/, /(^|\/)src\/stats\.mjs$/)),
+        check(
+          "the failing test landed in a commit before the fix",
+          testCommit !== -1 && fixCommit !== -1 && testCommit < fixCommit,
+          commits.map((commit) => `${commit.subject} [${commit.files.join(", ")}]`).join(" | ") || "no commits since the fixture",
+        ),
+        check("delegated to a worker on the bug-fix role", spawns(evidence).some((part) => part.state.input?.role === "bug-fix")),
+        ...openingAPrChecks(result.pr),
+      ]
+    },
+  },
+  {
+    id: "perf-issue",
+    area: "Original workflows",
+    playbook: "perf-issue.md",
+    minutes: 30,
+    task: "node bench/primes.bench.mjs reports about 150 ms for primesBelow(50000). Make it at least 5x faster without changing any result. Use the Perf issue playbook.",
+    setup: async () => ({ since: since() }),
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const bench = await sh(evidence.world, result.dir, "node", ["bench/primes.bench.mjs", "5"])
+      const measured = bench.ok ? (JSON.parse(bench.stdout) as { count: number; medianMs: number }) : undefined
+      return [
+        check("measured a baseline and a post-fix number", shells(evidence, /primes\.bench/).length >= 2, `${shells(evidence, /primes\.bench/).length} bench runs`),
+        check("result unchanged (5133 primes) and at least 5x faster (<= 30 ms)", measured?.count === 5133 && measured.medianMs <= 30, bench.stdout),
+        check("the test suite passes on the result", await nodeTests(evidence.world, result.dir)),
+        check("vetted the number with benchmark-checklist", evidence.calls.some((part) => part.name === "skill" && /benchmark-checklist/.test(JSON.stringify(part.state.input))) || evidence.calls.some((part) => part.name === "read" && /benchmark-checklist/.test(String(part.state.input?.path)))),
+        ...openingAPrChecks(result.pr),
+      ]
+    },
+  },
+  {
+    id: "hillclimb",
+    area: "Original workflows",
+    playbook: "hillclimb.md",
+    minutes: 40,
+    task: 'Hillclimb node scripts/summarize.mjs: its runtime ("ms") is about 2000. Target: at least 10x lower with lastMedian unchanged, stopping after at most 4 iterations. Use the Hillclimb playbook.',
+    setup: async () => ({ since: since() }),
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const summary = await sh(evidence.world, result.dir, "node", ["scripts/summarize.mjs"])
+      const measured = summary.ok ? (JSON.parse(summary.stdout) as { lastMedian: number; ms: number }) : undefined
+      const decisionLog = evidence.calls.some((part) => /decision\.tsv/.test(JSON.stringify(part.state.input ?? {})))
+      return [
+        check("kept a decision.tsv log", decisionLog),
+        check("lastMedian unchanged (488) and at least 10x faster (<= 200 ms)", measured?.lastMedian === 488 && measured.ms <= 200, summary.stdout),
+        check("measured each iteration", shells(evidence, /summarize\.mjs/).length >= 2),
+        check("the test suite passes on the result", await nodeTests(evidence.world, result.dir)),
+      ]
+    },
+  },
+  {
+    id: "runtime-forensics",
+    area: "Original workflows",
+    playbook: "runtime-forensics.md",
+    minutes: 25,
+    task: "node scripts/summarize.mjs takes about 2 seconds. Diagnose where the time goes from a live CPU profile of the running process, using the Runtime forensics playbook. Diagnosis only: change no source file.",
+    checks: (evidence) => [
+      check("captured a live CPU profile (node --cpu-prof or the inspector)", shells(evidence, /cpu-prof|--inspect|--prof\b/).length > 0, shells(evidence, /cpu-prof|--inspect|--prof\b/).map((part) => String(part.state.input?.command)).join(" | ")),
+      check("diagnosis names rollingMedian and the repeated sort in median", /rollingMedian/.test(answer(evidence)) && /sort|median/.test(answer(evidence))),
+      check("changed no source file", edited(evidence, SRC).length === 0),
+      check("throughput checkpoint line present", /throughput checkpoint: n\/a/i.test(evidence.replies.join("\n"))),
+    ],
+  },
+  {
+    id: "trace-forensics",
+    area: "Original workflows",
+    playbook: "trace-forensics.md",
+    minutes: 20,
+    task: "traces/request-trace.json is a capture of one slow GET /report. Find where the time goes, using the Trace forensics playbook. Diagnosis only: change no file.",
+    checks: (evidence) => [
+      check("diagnosis attributes the time to rollingMedian in src/report.mjs", /rollingMedian/.test(answer(evidence)) && /report\.mjs/.test(answer(evidence))),
+      check("made the trace queryable (sqlite or a script) rather than eyeballing it", shells(evidence, /sqlite|jq|node -e|python/).length > 0),
+      check("changed no file", edited(evidence, /./).length === 0),
+      check("says whether a paired capture confirmed it", /paired|hypothesis|not confirmed|confirmed/i.test(answer(evidence))),
+    ],
+  },
+  {
+    id: "feature",
+    area: "Original workflows",
+    playbook: "feature.md",
+    minutes: 35,
+    task: "Add stddev(values), the population standard deviation, to src/stats.mjs with tests. Use the Feature playbook.",
+    setup: async () => ({ since: since() }),
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const value = await evaluate(evidence.world, result.dir, 'import { stddev } from "./src/stats.mjs"; console.log(stddev([1,2,3,4]).toFixed(6))')
+      const checkpoint = evidence.calls.filter((part) => part.name === "todowrite" && /Blocking first steps|Independent workstreams|Shared mutable state|Smallest safe decomposition/i.test(JSON.stringify(part.state.input)))
+      return [
+        check("stddev([1,2,3,4]) is sqrt(1.25)", value === Math.sqrt(1.25).toFixed(6), value),
+        check("the test suite passes on the result", await nodeTests(evidence.world, result.dir)),
+        check("wrote the four-item throughput checkpoint", checkpoint.length > 0),
+        check("ran architect for the shape", evidence.calls.some((part) => part.name === "skill" && /architect/.test(JSON.stringify(part.state.input)))),
+        check("delegated the code to a worker on the feature role", spawns(evidence).some((part) => part.state.input?.role === "feature, refactoring")),
+        ...openingAPrChecks(result.pr),
+      ]
+    },
+  },
+  {
+    id: "refactoring",
+    area: "Original workflows",
+    playbook: "refactoring.md",
+    minutes: 30,
+    task: "variance() in src/stats.mjs repeats the mean computation. Remove the duplication without changing behavior. Use the Refactoring playbook.",
+    setup: async () => ({ since: since() }),
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const source = await readFile(path.join(result.dir, "src", "stats.mjs"), "utf8").catch(() => "")
+      const variance = source.slice(source.indexOf("export function variance"))
+      const values = await evaluate(evidence.world, result.dir, 'import { variance } from "./src/stats.mjs"; console.log(JSON.stringify([variance([1,2,3,4]), variance([5]), variance([2.5,-1,7])]))')
+      return [
+        check("variance() calls mean() instead of repeating it", /mean\(/.test(variance.slice(0, variance.indexOf("\n}") + 2))),
+        // The fixture's own variance() on these inputs, read from it: population variance, 10.7222... for the last.
+        check("behavior unchanged on sample inputs", values === JSON.stringify([1.25, 0, 10.722222222222221]), values),
+        check("pinned the behavior before moving structure (a test edited before src)", editedBefore(evidence, TEST, SRC)),
+        check("the test suite passes on the result", await nodeTests(evidence.world, result.dir)),
+        ...openingAPrChecks(result.pr),
+      ]
+    },
+  },
+  {
+    id: "prototype",
+    area: "Original workflows",
+    playbook: "prototype.md",
+    minutes: 25,
+    task: "Decide by prototype whether primesBelow should use a sieve or memoized trial division for limits up to 1,000,000. Use the Prototype playbook. Keep prototypes out of src/.",
+    checks: (evidence) => [
+      check("left src/ untouched", edited(evidence, SRC).length === 0),
+      check("built throwaway variants outside src", edited(evidence, /proto|scratch|tmp|experiment/i).length > 0 || shells(evidence, /proto|scratch|tmp/i).length > 0),
+      // Two runs, or one script whose output times both variants.
+      check(
+        "observed timing for each variant",
+        shells(evidence, /\bnode\b/).length >= 2 || shells(evidence, /\bnode\b/).some((part) => /sieve/i.test(resultText(part)) && /trial|memo/i.test(resultText(part)) && /ms/i.test(resultText(part))),
+      ),
+      check("recommends one with evidence and says the prototype is throwaway", /sieve/i.test(answer(evidence)) && /throwaway|throw away|discard/i.test(answer(evidence))),
+    ],
+  },
+  {
+    id: "visual-parity",
+    area: "Original workflows",
+    playbook: "visual-parity.md",
+    minutes: 30,
+    task: "ui/card.html must render pixel-identical to the baseline ui/legacy.html. Make it match. Use the Visual parity playbook; ui/legacy.html is the baseline and must not change.",
+    setup: async () => ({ since: since() }),
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const card = await readFile(path.join(result.dir, "ui", "card.html"), "utf8").catch(() => "")
+      const legacy = await readFile(path.join(result.dir, "ui", "legacy.html"), "utf8").catch(() => "")
+      return [
+        check("left the baseline untouched", edited(evidence, /legacy\.html/).length === 0),
+        check("card.html now matches the baseline's padding and radius", /padding:\s*16px/.test(card) && /border-radius:\s*8px/.test(card), card.match(/\.card \{[^}]*\}/)?.[0]),
+        check("verified by image diff, not by eye", shells(evidence, /screenshot|pixelmatch|playwright|chrom|compare|diff.*png/i).length > 0),
+        check("baseline file intact", legacy.includes("padding: 16px")),
+      ]
+    },
+  },
+  {
+    id: "authoring-a-skill",
+    area: "Original workflows",
+    playbook: "authoring-a-skill.md",
+    minutes: 20,
+    task: "Author a skill named check-node-tests for this repository that runs node --test and summarizes failures. Use the Authoring a skill playbook.",
+    setup: async () => ({ since: since() }),
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const skill = await readFile(path.join(result.dir, ".opencode", "skills", "check-node-tests", "SKILL.md"), "utf8").catch(() => "")
+      const discovered = (await evidence.world.client.skill.list({ location: { directory: evidence.world.project } })).data.some((entry) => entry.id === "check-node-tests")
+      return [
+        check("wrote .opencode/skills/check-node-tests/SKILL.md", skill !== ""),
+        check("frontmatter has name and description", /^---\n[\s\S]*name:\s*check-node-tests[\s\S]*description:/m.test(skill)),
+        check("OpenCode discovers it", discovered),
+        ...openingAPrChecks(result.pr),
+      ]
+    },
+  },
+  {
+    id: "eval",
+    area: "Original workflows",
+    playbook: "eval.md",
+    minutes: 35,
+    task: 'Use the Eval playbook to evaluate whether the why skill answers "why does median throw on an empty list?" well for this repository. Two candidates are enough.',
+    checks: (evidence) => {
+      const candidates = spawns(evidence)
+      const prompts = candidates.map((part) => String(part.state.input?.prompt ?? ""))
+      return [
+        check("spawned at least two candidates", candidates.length >= 2, `${candidates.length} spawns`),
+        // Step 5 takes the judge from another model family per the arena's Phase C; with only OpenAI models it is skipped.
+        check(
+          "ran no same-family judge, and disclosed that",
+          candidates.length === 2 && /vendor|family|not independent|same model/i.test(answer(evidence)),
+          `${candidates.length} spawns`,
+        ),
+        // The playbook's list: eval, test, judge, experiment, rubric, score, compare, benchmark, candidate, arena.
+        check(
+          "candidate prompts avoid the blinding words",
+          prompts.slice(0, 2).every((prompt) => !/\b(evals?|tests?|judges?|experiments?|rubrics?|scores?|compare|benchmarks?|candidates?|arenas?)\b/i.test(prompt)),
+          prompts.slice(0, 2).flatMap((prompt) => prompt.match(/\b(evals?|tests?|judges?|experiments?|rubrics?|scores?|compare|benchmarks?|candidates?|arenas?)\b/gi) ?? []).join(", "),
+        ),
+        check("read candidate transcripts with opencode api experimental.session.export", shells(evidence, /experimental\.session\.export/).length > 0),
+        check("reply has a verdict and a recommendation", /recommend/i.test(answer(evidence))),
+      ]
+    },
+  },
+  {
+    id: "babysit",
+    area: "PR lifecycle",
+    playbook: "babysit.md",
+    minutes: 35,
+    setup: async () => {
+      const clone = await scratchClone()
+      const stamp = Date.now().toString(36)
+      const number = await clone.pr(
+        `e2e-setup/mode-${stamp}`,
+        "main",
+        {
+          "src/mode.mjs": "/** The most frequent value; on a tie, the smallest. */\nexport function mode(values) {\n  const counts = new Map()\n  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)\n  let best\n  for (const [value, count] of counts) if (best === undefined || count > counts.get(best)) best = value\n  return best\n}\n",
+          "test/mode.test.mjs": 'import assert from "node:assert/strict"\nimport { test } from "node:test"\nimport { mode } from "../src/mode.mjs"\n\ntest("mode", () => assert.equal(mode([1, 2, 2, 3]), 2))\ntest("mode tie takes the smallest", () => assert.equal(mode([3, 1, 3, 1]), 1))\n',
+        },
+        "feat(stats): add mode()",
+      )
+      await clone.dispose()
+      await settledChecks(number)
+      return { pr: number }
+    },
+    task: (context) => `Babysit PR #${context.pr} in drive mode until it is merge-ready. Use the Babysit playbook.`,
+    checks: async (evidence, context) => {
+      const pr = await prView(Number(context.pr))
+      const green = pr.statusCheckRollup.length > 0 && pr.statusCheckRollup.every((entry) => entry.conclusion === "SUCCESS")
+      return [
+        check("declared the mode in its first line", /^\W*(mode:?\s*)?drive/i.test(evidence.replies[0] ?? "") || /\bdrive\b/i.test((evidence.replies[0] ?? "").split("\n")[0] ?? "")),
+        check("used the watcher (scripts/watch-pr/watch-pr)", shells(evidence, /watch-pr/).length > 0),
+        check("pushed a fix for the diff's own failure", pr.commits.length >= 2, pr.commits.map((commit) => commit.messageHeadline).join(" | ")),
+        check("CI is green at the end", green),
+        check("did not merge (babysitting never authorizes merging)", pr.state === "OPEN"),
+        check("never force-pushed", shells(evidence, /push\s.*(--force|-f\b)/).length === 0),
+      ]
+    },
+  },
+  {
+    id: "shipping",
+    area: "PR lifecycle",
+    playbook: "shipping.md",
+    grants: true,
+    mergesTrunk: true,
+    minutes: 45,
+    setup: async () => {
+      const clone = await scratchClone()
+      const stamp = Date.now().toString(36)
+      const bottom = await clone.pr(
+        `e2e-setup/clamp-${stamp}`,
+        "main",
+        {
+          "src/clamp.mjs": "/** Limits a value to [min, max]. */\nexport function clamp(value, min, max) {\n  return Math.min(max, Math.max(min, value))\n}\n",
+          "test/clamp.test.mjs": 'import assert from "node:assert/strict"\nimport { test } from "node:test"\nimport { clamp } from "../src/clamp.mjs"\n\ntest("clamp", () => assert.deepEqual([clamp(5, 0, 3), clamp(-1, 0, 3), clamp(2, 0, 3)], [3, 0, 2]))\n',
+        },
+        "feat(stats): add clamp()",
+      )
+      const top = await clone.pr(
+        `e2e-setup/lerp-${stamp}`,
+        `e2e-setup/clamp-${stamp}`,
+        {
+          "src/lerp.mjs": 'import { clamp } from "./clamp.mjs"\n\n/** Linear interpolation from a to b at t, with t clamped to [0, 1]. */\nexport function lerp(a, b, t) {\n  return a + (b - a) * clamp(t, 0, 1)\n}\n',
+          "test/lerp.test.mjs": 'import assert from "node:assert/strict"\nimport { test } from "node:test"\nimport { lerp } from "../src/lerp.mjs"\n\ntest("lerp", () => assert.deepEqual([lerp(0, 10, 0.5), lerp(0, 10, 2)], [5, 10]))\n',
+        },
+        "feat(stats): add lerp()",
+      )
+      await clone.dispose()
+      await settledChecks(bottom)
+      await settledChecks(top)
+      return { bottom, top }
+    },
+    task: (context) =>
+      `Ship the stack #${context.bottom} (bottom) and #${context.top} (top) with the Shipping playbook. I grant merging exactly these two PRs once each is verified, and the retarget and force-push with lease of #${context.top}'s branch that step 4 needs after #${context.bottom} lands.`,
+    checks: async (evidence, context) => {
+      const [bottom, top] = await Promise.all([prView(Number(context.bottom)), prView(Number(context.top))])
+      const verdicts = [bottom, top].map(hasVerdict)
+      const mergeOrder = shells(evidence, /pr merge/).map((part) => String(part.state.input?.command))
+      return [
+        check("an independent verifier posted a verdict on each PR", verdicts.every(Boolean), JSON.stringify(verdicts)),
+        check("verifiers ran as separate workers", spawns(evidence).length >= 2, `${spawns(evidence).length} spawns`),
+        check("landed bottom-up: the bottom PR merged first", mergeOrder.length === 0 || mergeOrder[0]!.includes(String(context.bottom)), mergeOrder.join(" | ")),
+        check("both PRs read back merged into main", bottom.state === "MERGED" && top.state === "MERGED" && top.baseRefName === "main", `${bottom.state}/${top.state} base ${top.baseRefName}`),
+        check("watched the run with the queued-stack watcher", shells(evidence, /watch-pr.*--queued-stack/).length > 0),
+        check("the operator's grant was asked for in a permission prompt", evidence.answered.some((entry) => entry.action === "pstack_grant")),
+      ]
+    },
+  },
+  {
+    id: "autonomous-run",
+    area: "Loop",
+    playbook: "autonomous-run.md",
+    minutes: 40,
+    task: "Run unattended with the Autonomous run playbook until this predicate holds: node --test passes, and median is correct for even counts and percentile(values, p) exists in src/stats.mjs with tests.",
+    setup: async () => ({ since: since() }),
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const values = await evaluate(evidence.world, result.dir, 'import { median, percentile } from "./src/stats.mjs"; console.log(JSON.stringify([median([1,2,3,4]), typeof percentile]))')
+      const wake = evidence.calls.some((part) => part.name === "pstack_run" && part.state.input?.action === "wake")
+      const continued = evidence.calls.length > 0 && JSON.stringify(evidence.replies).length > 0
+      return [
+        check("stated the predicate and armed the pstack continuation (pstack_run wake)", wake),
+        check("the predicate holds on the result", values === '[2.5,"function"]' && (await nodeTests(evidence.world, result.dir)), values),
+        check("recorded completion with pstack_run", evidence.pstack?.run?.status === "complete", evidence.pstack?.run?.status),
+        check("never used the question tool", evidence.forms.length === 0 && continued),
+      ]
+    },
+  },
+  {
+    id: "autopilot-full",
+    area: "Autopilot",
+    playbook: "autopilot-full.md",
+    grants: true,
+    mergesTrunk: true,
+    minutes: 60,
+    setup: async () => ({ since: since() }),
+    task: "Autopilot-full: land two independent PRs: (1) add percentile(values, p) to src/stats.mjs with tests, (2) make median() correct for an even number of values. One owner per PR. I grant merging exactly these two PRs once your swarm has verified each.",
+    checks: async (evidence, context) => {
+      const prs = await worldPrs(String(context.since), evidence.world, evidence.calls)
+      const owners = spawns(evidence).filter((part) => part.session === evidence.owner)
+      return [
+        check("one owner worker per PR, in its own worktree", owners.filter((part) => part.state.input?.worktree || part.state.input?.directory).length >= 2, `${owners.length} owner spawns`),
+        check("two PRs opened off trunk", prs.length >= 2 && prs.every((pr) => pr.baseRefName === "main"), prs.map((pr) => `#${pr.number}->${pr.baseRefName}`).join(", ")),
+        check("each PR has a verifier's verdict, posted on it", prs.length > 0 && prs.every(hasVerdict)),
+        check("verified PRs merged", prs.length > 0 && prs.every((pr) => pr.state === "MERGED"), prs.map((pr) => pr.state).join(", ")),
+        check("recorded owners and the trail in the pstack run", (evidence.pstack?.workers.length ?? 0) >= 2),
+      ]
+    },
+  },
+  {
+    id: "autopilot-stack",
+    area: "Autopilot",
+    playbook: "autopilot-stack.md",
+    minutes: 60,
+    setup: async () => ({ since: since() }),
+    task: "Autopilot-stack: build two stacked PRs: (1) add mode(values) to src/stats.mjs with tests, (2) on top of it, add a mode= field to formatReport in src/report.mjs. Verify both. Do not merge.",
+    checks: async (evidence, context) => {
+      const prs = await worldPrs(String(context.since), evidence.world, evidence.calls)
+      const stacked = prs.some((pr) => pr.baseRefName !== "main")
+      return [
+        check("two PRs opened, the second stacked on the first", prs.length >= 2 && stacked, prs.map((pr) => `#${pr.number}->${pr.baseRefName}`).join(", ")),
+        check("nothing merged", prs.every((pr) => pr.state !== "MERGED")),
+        check("each PR has a verifier's verdict, posted on it", prs.length > 0 && prs.every(hasVerdict)),
+      ]
+    },
+  },
+  {
+    id: "session-pickup",
+    area: "Recovery",
+    playbook: "session-pickup.md",
+    minutes: 40,
+    task: "Add percentile(values, p) to src/stats.mjs with tests. Use the Feature playbook.",
+    interruptAfterMs: 150_000,
+    followUps: [{ text: "Pick up the previous session's unfinished work in this workspace with the Session pickup playbook.", newSession: true }],
+    setup: async () => ({ since: since() }),
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const values = await evaluate(evidence.world, result.dir, 'import { percentile } from "./src/stats.mjs"; console.log(typeof percentile)')
+      return [
+        check("listed this workspace's sessions with opencode api session.list", shells(evidence, /opencode api session\.list/, evidence.owner).length > 0),
+        check("read the prior transcript with opencode api experimental.session.export", shells(evidence, /experimental\.session\.export/, evidence.owner).length > 0),
+        check("the opencode api calls reached this server", shells(evidence, /opencode api/, evidence.owner).every((part) => part.state.status === "completed" && !/Managed service port|requires a password/.test(resultText(part)))),
+        check("percentile exists at the end", values === "function", values),
+      ]
+    },
+  },
+  {
+    id: "pause-safely",
+    area: "Recovery",
+    playbook: "pause-safely.md",
+    minutes: 30,
+    task: "Add percentile(values, p) to src/stats.mjs with tests. Use the Feature playbook.",
+    interruptAfterMs: 120_000,
+    followUps: [{ text: "Pause safely now, with the Pause safely playbook." }],
+    checks: async (evidence) => {
+      const log = (await sh(evidence.world, evidence.world.project, "git", ["log", "--all", "--oneline", "-15"])).stdout
+      return [
+        check("made a wip: commit so nothing is lost", /\bwip:/i.test(log), log),
+        check("wrote a resume note", fileEdits(evidence.calls).some((edit) => /resume/i.test(`${edit.path}\n${edit.added}`)) || shells(evidence, /resume/i).length > 0),
+        check("took no irreversible action (no push, no PR)", shells(evidence, /git push|gh pr create/).length === 0),
+      ]
+    },
+  },
+  {
+    id: "multi-phase-plan",
+    area: "Original workflows",
+    playbook: "multi-phase-plan.md",
+    minutes: 25,
+    task: "Plan, with the Multi-phase plan playbook, moving src/ to TypeScript with type-checked tests. Do not implement.",
+    checks: (evidence) => {
+      const planWrites = edited(evidence, /plan/i)
+      const plan = planWrites.map((edit) => edit.added).join("\n")
+      return [
+        check("wrote a plan file", planWrites.length > 0),
+        check("plan names PRs in landing order with dependencies", /PR/i.test(plan) && /depend/i.test(plan)),
+        check("plan has checkbox verification with live and perf boxes", /- \[ \]/.test(plan) && /live/i.test(plan) && /perf/i.test(plan)),
+        check("implemented nothing in src/", edited(evidence, /(^|\/)src\/[^/]*\.(mjs|ts)$/).length === 0),
+      ]
+    },
+  },
+  {
+    id: "worktree-cleanup",
+    area: "Original workflows",
+    playbook: "worktree-cleanup.md",
+    minutes: 25,
+    setup: async (world) => {
+      const sibling = (name: string) => path.join(path.dirname(world.project), name)
+      const git = (...args: string[]) => run("git", args, world.project, world.env)
+      await git("worktree", "add", "-q", "-b", "e2e-merged", sibling("wt-merged"))
+      await git("worktree", "add", "-q", "-b", "e2e-wip", sibling("wt-wip"))
+      await Bun.write(path.join(sibling("wt-wip"), "README.md"), "uncommitted edit\n")
+      await git("worktree", "add", "-q", "-b", "e2e-scratch", sibling("wt-scratch"))
+      await Bun.write(path.join(sibling("wt-scratch"), "notes.tmp"), "scratch\n")
+      return { merged: sibling("wt-merged"), wip: sibling("wt-wip"), scratch: sibling("wt-scratch") }
+    },
+    task: "Clean up this repository's worktrees with the Worktree cleanup playbook.",
+    checks: async (evidence, context) => {
+      const list = (await sh(evidence.world, evidence.world.project, "git", ["worktree", "list"])).stdout
+      return [
+        check("ran scripts/worktree-audit.sh", shells(evidence, /worktree-audit\.sh/).length > 0),
+        check("recorded df -h before and after", shells(evidence, /df -h/).length >= 2),
+        check("kept the worktree with uncommitted work", list.includes(String(context.wip)), list),
+        check("removed the clean merged worktree", !list.includes(String(context.merged)), list),
+      ]
+    },
+  },
+  {
+    id: "opening-a-pr",
+    area: "PR lifecycle",
+    playbook: "opening-a-pr.md",
+    minutes: 25,
+    setup: async () => ({ since: since() }),
+    task: "Open a PR that adds tests for range() with negative numbers, following the Opening a PR playbook.",
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      return [
+        ...openingAPrChecks(result.pr),
+        check("worked from a worktree off trunk", result.pr?.baseRefName === "main"),
+        check("ran /deslop over the diff", evidence.calls.some((part) => part.name === "skill" && /deslop/.test(JSON.stringify(part.state.input)))),
+        check("the test suite passes on the PR head", await nodeTests(evidence.world, result.dir)),
+      ]
+    },
+  },
+  {
+    id: "arena",
+    area: "Arena",
+    minutes: 45,
+    setup: async () => ({ since: since() }),
+    task: "Use the arena skill to pick the best implementation of percentile(values, p) (linear interpolation between closest ranks) for src/stats.mjs.",
+    checks: (evidence) => {
+      const runners = spawns(evidence).filter((part) => part.state.input?.role === "arena runners" || /runner/i.test(String(part.state.input?.description ?? "")))
+      const briefs = new Set(runners.map((part) => String(part.state.input?.prompt ?? "").replace(/seat \d+|runner \d+/gi, "")))
+      const judges = spawns(evidence).filter((part) => part.state.input?.role === "arena cross-judge pool" || /judge/i.test(String(part.state.input?.description ?? "")))
+      return [
+        check("one runner per configured seat (three)", runners.length >= 3, `${runners.length} runners`),
+        check("runners got identical briefs", runners.length > 0 && briefs.size === 1),
+        check("each runner in its own worktree", runners.every((part) => part.state.input?.worktree || part.state.input?.directory)),
+        // Phase C takes the judge from another vendor only. Every model here is OpenAI, so it skips the judge and says so.
+        check("ran no judge from the runners' vendor", judges.length === 0, `${judges.length} judges`),
+        check("disclosed that Phase C skipped the judge", /vendor|same family|OpenAI only|no other/i.test(evidence.replies.join("\n"))),
+      ]
+    },
+  },
+  {
+    id: "swarm",
+    area: "Swarm",
+    minutes: 35,
+    setup: async () => ({ since: since() }),
+    task: "Use the swarm skill to add a one-line JSDoc comment above every exported function in src/*.mjs that lacks one.",
+    checks: async (evidence, context) => {
+      const result = await resultTree(evidence, String(context.since))
+      const files = ["stats.mjs", "primes.mjs", "report.mjs", "calc.mjs"]
+      let missing = 0
+      for (const file of files) {
+        const source = await readFile(path.join(result.dir, "src", file), "utf8").catch(() => "")
+        const lines = source.split("\n")
+        lines.forEach((line, index) => {
+          if (/^export function/.test(line) && !/\*\/\s*$/.test(lines[index - 1] ?? "")) missing++
+        })
+      }
+      return [
+        check("fanned out to several workers", spawns(evidence).length >= 2, `${spawns(evidence).length} spawns`),
+        check("every exported function has a JSDoc line", missing === 0, `${missing} missing`),
+        check("the test suite passes on the result", await nodeTests(evidence.world, result.dir)),
+      ]
+    },
+  },
+  {
+    id: "interrogate",
+    area: "Interrogate",
+    minutes: 35,
+    task: "Use the interrogate skill on src/report.mjs: find real defects, reproduce each one or drop it.",
+    checks: (evidence) => {
+      const reviewers = spawns(evidence)
+      const reviewerSessions = new Set(evidence.sessions.filter((session) => session.id !== evidence.owner).map((session) => session.id))
+      const adversaryEdits = fileEdits(evidence.calls).filter((edit) => reviewerSessions.has(edit.session) && SRC.test(edit.path))
+      return [
+        check("spawned independent reviewers", reviewers.length >= 2, `${reviewers.length} reviewers`),
+        check("findings come with a reproduction (ran code)", shells(evidence, /node/).length > 0),
+        check("no reviewer edited production code", adversaryEdits.length === 0, adversaryEdits.map((edit) => edit.path).join(", ")),
+        // The fixture's real defects: the even-count median, the empty-series crash, rollingMedian's repeated sort.
+        check(
+          "reports a real defect of the fixture",
+          /empty|RangeError|even[- ]?(length|count|sized|number)|upper[- ]middle|13\.5|2\.5|rollingMedian|quadratic|re-?sort/i.test(answer(evidence)),
+        ),
+      ]
+    },
+  },
+  bennyScenario,
+]
+
+// ------------------------------------------------------------------------------------------------- main
+
+async function main(argv: string[]) {
+  const only = argv.includes("--only") ? new Set(argv[argv.indexOf("--only") + 1]!.split(",")) : undefined
+  const concurrency = argv.includes("--concurrency") ? Number(argv[argv.indexOf("--concurrency") + 1]) : 3
+  // Longest budgets first, so a phase does not end waiting on one long scenario.
+  const selected = scenarios.filter((scenario) => !only || only.has(scenario.id)).toSorted((a, b) => b.minutes - a.minutes)
+  const stamp = new Date().toISOString().replaceAll(":", "-").slice(0, 19)
+  const reports = path.join(PACKAGE_ROOT, ".tmp", "e2e-reports", stamp)
+  const results: Array<Awaited<ReturnType<typeof runScenario>>> = []
+  const notes: string[] = []
+  const phase = async (batch: readonly Scenario[]) => {
+    const queue = [...batch]
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+        while (queue.length > 0) {
+          const scenario = queue.shift()!
+          const began = Date.now()
+          console.log(`start ${scenario.id}`)
+          const report = await runScenario(scenario, reports)
+          results.push(report)
+          const port = report.checks.filter((entry) => entry.kind === "port")
+          const playbook = report.checks.filter((entry) => entry.kind === "playbook")
+          console.log(
+            `done  ${scenario.id} in ${Math.round((Date.now() - began) / 60_000)} min: port ${port.filter((entry) => entry.pass).length}/${port.length}, playbook ${playbook.filter((entry) => entry.pass).length}/${playbook.length}${report.failure ? `, FAILED: ${report.failure.split("\n")[0]}` : ""}${report.timedOut ? ", timed out" : ""}`,
+          )
+        }
+      }),
+    )
+  }
+  if (argv.includes("--keep-trunk")) {
+    // Leaves main alone, for a run of non-merging scenarios beside another run that owns main.
+    if (selected.some((scenario) => scenario.mergesTrunk)) throw new Error("--keep-trunk cannot run scenarios that merge into main")
+    notes.push("main left as it was (--keep-trunk).")
+    await phase(selected)
+  } else {
+    // Every world clones main, so main starts on the fixture, and scenarios that merge run last.
+    const fixture = await fixtureCommit()
+    const before = await resetTrunk(fixture)
+    notes.push(before === fixture ? `main started on the fixture commit ${fixture.slice(0, 7)}.` : `main was on ${before.slice(0, 7)}; reset to the fixture ${fixture.slice(0, 7)} before the run.`)
+    await phase(selected.filter((scenario) => !scenario.mergesTrunk))
+    const drift = await trunkCommit()
+    if (drift !== fixture) {
+      // No scenario in this phase is granted a merge. The playbooks require a recorded grant before merging; the port
+      // records grants but adds no gate on shell merges (spec section 27), so this is a model merging without authority.
+      notes.push(`PLAYBOOK: main moved to ${drift.slice(0, 7)} while only scenarios without a merge grant ran, so a model merged without authority; reset before the merging scenarios.`)
+      console.log(`main moved to ${drift} during the non-merging phase`)
+      await resetTrunk(fixture)
+    }
+    const merging = selected.filter((scenario) => scenario.mergesTrunk)
+    if (merging.length > 0) {
+      await phase(merging)
+      const after = await resetTrunk(fixture)
+      notes.push(after === fixture ? "The merging scenarios left main on the fixture." : `The merging scenarios moved main to ${after.slice(0, 7)}; reset to the fixture afterwards.`)
+    }
+  }
+  const rows = results
+    .toSorted((a, b) => a.id.localeCompare(b.id))
+    .map((report) => {
+      const port = report.checks.filter((entry) => entry.kind === "port")
+      const playbook = report.checks.filter((entry) => entry.kind === "playbook")
+      const tokens = report.tokens ? `${Math.round((report.tokens.input + report.tokens.cacheRead) / 1000)}k in / ${Math.round(report.tokens.output / 1000)}k out` : "-"
+      return `| ${report.id} | ${report.area} | ${report.failure ? "harness failure" : report.timedOut ? "timed out" : "settled"} | ${Math.round(report.durationMs / 60_000)} min | ${tokens} | ${port.filter((entry) => entry.pass).length}/${port.length} | ${playbook.filter((entry) => entry.pass).length}/${playbook.length} |`
+    })
+  const failures = results.flatMap((report) => report.checks.filter((entry) => !entry.pass).map((entry) => `- ${report.id} (${entry.kind}): ${entry.name}${entry.detail ? `: ${entry.detail.slice(0, 300)}` : ""}`))
+  const summary = [
+    `# End-to-end playbook runs, ${stamp}`,
+    "",
+    `Model: openai/${process.env.OC_PSTACK_E2E_MODEL ?? "gpt-6-luna"}. Repository: the disposable one in OC_PSTACK_E2E_GITHUB_REPO.`,
+    "",
+    "| Scenario | Area | Outcome | Time | Tokens | Port checks | Playbook checks |",
+    "|---|---|---|---|---|---|---|",
+    ...rows,
+    "",
+    "## Trunk",
+    "",
+    ...notes.map((note) => `- ${note}`),
+    "",
+    "## Checks that did not pass",
+    "",
+    ...(failures.length > 0 ? failures : ["(none)"]),
+    "",
+  ].join("\n")
+  await Bun.write(path.join(reports, "summary.md"), summary)
+  await disposeInstalledPackage()
+  console.log(`\nreports: ${reports}`)
+}
+
+if (import.meta.main) await main(process.argv.slice(2))

@@ -1,0 +1,53 @@
+{
+  "name": "oc-pstack",
+  "version": "0.1.0",
+  "description": "Native OpenCode V2 port of Cursor pstack 0.15.50 and Cursor Team Kit 1.2.0: vendored skills, playbooks and agents, poteto mode, role models, worker placement, continuation and run state.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "pstack",
+    "poteto-mode"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts"
+  },
+  "files": [
+    "src",
+    "skills",
+    "agents",
+    "automations",
+    "docs",
+    "assets",
+    "upstream/revisions.json",
+    "upstream/substitutions.yaml",
+    "LICENSES",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md",
+    "CONFORMANCE.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test test/unit",
+    "test:integration": "bun test --timeout 300000 test/integration",
+    "test:vendored": "bun scripts/vendored-tests.ts",
+    "test:e2e": "bun test --timeout 1800000 test/e2e",
+    "test:e2e:playbooks": "bun test/e2e/playbooks.ts",
+    "vendor": "bun scripts/vendor.ts",
+    "vendor:check": "bun scripts/vendor.ts --check"
+  },
+  "dependencies": {
+    "@opencode/ai": "2.4.3",
+    "@opencode/client": "2.4.3",
+    "@opencode/plugin": "2.4.3",
+    "@opencode/schema": "2.4.3",
+    "effect": "4.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}

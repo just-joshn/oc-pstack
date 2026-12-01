@@ -1,0 +1,318 @@
+/**
+ * Worker placement and lifecycle paths OpenCode 2.4.3 never takes on its own (spec sections 8 and 35): a move it admits
+ * but does not apply in time, a move it refuses, a round that ends before its record exists, and a spawn a restart cut
+ * short. The context is a fake whose sessions and transcripts the test controls; checkouts are real git worktrees.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import { mkdtemp, realpath, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { Effect } from "effect"
+import { boot, type Ctx, RunStore, type WorkerRecord } from "../../src/run-state"
+import { finishedRound, relayMessageID, SUBAGENT_PREAMBLE, type TranscriptMessage, Workers } from "../../src/workers"
+import { MemoryStorage } from "./fakes"
+
+let root: string
+let project: string
+let savedConfigHome: string | undefined
+let worktrees = 0
+
+async function git(cwd: string, ...args: string[]) {
+  const child = Bun.spawn(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" } })
+  const [out, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
+  if (code !== 0) throw new Error(`git ${args.join(" ")} failed`)
+  return out.trim()
+}
+
+beforeAll(async () => {
+  root = await realpath(await mkdtemp(path.join(tmpdir(), "oc-pstack-lifecycle-")))
+  project = path.join(root, "project")
+  await Bun.write(path.join(project, "README.md"), "fixture\n")
+  await git(project, "init", "-q", "-b", "main")
+  await git(project, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "add", ".")
+  await git(project, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "init")
+  // The role file is read from XDG_CONFIG_HOME; point it at an empty folder, never the user's own.
+  savedConfigHome = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = path.join(root, "config")
+})
+
+afterAll(async () => {
+  if (savedConfigHome === undefined) delete process.env.XDG_CONFIG_HOME
+  else process.env.XDG_CONFIG_HOME = savedConfigHome
+  await rm(root, { recursive: true, force: true })
+})
+
+type Move = "apply" | "never" | "refuse"
+
+function world(move: Move) {
+  const storage = new MemoryStorage()
+  const store = new RunStore(storage as never)
+  const sessions = new Map<string, Record<string, unknown>>()
+  const transcripts: Record<string, TranscriptMessage[]> = {}
+  const log = {
+    created: [] as Array<Record<string, unknown>>,
+    removed: [] as string[],
+    moved: [] as Array<{ sessionID: string; directory: string }>,
+    prompted: [] as Array<{ sessionID: string; text: string }>,
+    synthetic: [] as Array<{ sessionID: string; id?: string; text: string }>,
+    tools: [] as Array<{ name: string; input: Record<string, unknown> }>,
+    worktreesRemoved: [] as string[],
+  }
+  sessions.set("ses_parent", {
+    id: "ses_parent",
+    projectID: "prj",
+    location: { directory: project },
+    permissions: [{ action: "shell", resource: "*", effect: "ask" }],
+  })
+  const ctx = {
+    storage,
+    session: {
+      get: async ({ sessionID }: { sessionID: string }) => {
+        const session = sessions.get(sessionID)
+        if (!session) throw new Error(`Session not found: ${sessionID}`)
+        return session
+      },
+      create: async (input: Record<string, unknown>) => {
+        log.created.push(input)
+        const parent = input.parentID ? sessions.get(input.parentID as string) : undefined
+        const session = {
+          id: input.id,
+          projectID: "prj",
+          ...(input.parentID ? { parentID: input.parentID } : {}),
+          location: (input.location as object | undefined) ?? (parent?.location as object | undefined) ?? { directory: project },
+          ...(input.model ? { model: input.model } : {}),
+        }
+        sessions.set(input.id as string, session)
+        transcripts[input.id as string] = []
+        return session
+      },
+      remove: async ({ sessionID }: { sessionID: string }) => {
+        log.removed.push(sessionID)
+        sessions.delete(sessionID)
+      },
+      move: async (input: { sessionID: string; directory: string }) => {
+        log.moved.push(input)
+        if (move === "refuse") throw new Error("Directory does not exist")
+        if (move === "apply") sessions.set(input.sessionID, { ...sessions.get(input.sessionID), location: { directory: input.directory } })
+      },
+      prompt: async (input: { sessionID: string; text: string }) => {
+        log.prompted.push(input)
+        transcripts[input.sessionID]?.push({ id: `msg_user_${log.prompted.length}`, type: "user" })
+      },
+      context: async ({ sessionID }: { sessionID: string }) => {
+        if (!sessions.has(sessionID)) throw new Error(`Session not found: ${sessionID}`)
+        return transcripts[sessionID] ?? []
+      },
+      synthetic: async (input: { sessionID: string; id?: string; text: string }) => {
+        log.synthetic.push(input)
+      },
+    },
+    worktree: {
+      create: async () => {
+        const directory = path.join(root, `wt-${++worktrees}`)
+        await git(project, "worktree", "add", "-q", "-b", `wt-${worktrees}`, directory)
+        return { directory }
+      },
+      remove: async ({ directory }: { directory: string }) => {
+        log.worktreesRemoved.push(directory)
+      },
+    },
+    permission: { assert: async () => {} },
+    model: { list: async () => ({ data: [] }) },
+  } as unknown as Ctx
+  const context = {
+    sessionID: "ses_parent",
+    agent: "build",
+    messageID: "msg_parent",
+    id: "call_1",
+    tool: {
+      call: (name: string, input: Record<string, unknown>) => {
+        log.tools.push({ name, input })
+        const sessionID = (input.sessionID as string | undefined) ?? "ses_native_child"
+        if (!sessions.has(sessionID)) {
+          sessions.set(sessionID, { id: sessionID, projectID: "prj", parentID: "ses_parent", location: { directory: project } })
+          transcripts[sessionID] ??= []
+        }
+        return Effect.succeed({ content: [{ type: "text", text: `started ${sessionID}` }], metadata: { sessionID, status: "running" } })
+      },
+    },
+  } as never
+  const workers = () => new Workers(ctx, { store, options: { hosts: [], subagentDepth: 2 }, ensureRun: (sessionID) => store.createRun(sessionID), moveTimeout: 300 })
+  return { store, sessions, transcripts, log, ctx, context, workers }
+}
+
+const finished = (reply: string, idle: string, outcome = "succeeded", error?: string): TranscriptMessage[] => [
+  { id: `${idle}_reply`, type: "assistant", content: [{ type: "text", text: reply }] },
+  { id: idle, type: "idle", time: { created: 1_796_000_000_000 }, outcome, ...(error ? { error: { message: error } } : {}) },
+]
+
+const spawnInput = (extra: Record<string, unknown> = {}) => ({ agent: "general", description: "placed worker", prompt: "do the task", ...extra }) as never
+
+test("a confirmed move places the linked child, then the native tool admits its brief", async () => {
+  const w = world("apply")
+  const result = (await w.workers().spawn(spawnInput({ worktree: true }), w.context)) as { metadata: Record<string, unknown> }
+  const child = w.log.created[0]!
+  expect(child.parentID).toBe("ses_parent")
+  expect(w.log.moved).toEqual([{ sessionID: child.id as string, directory: result.metadata.directory as string }])
+  expect(w.log.tools).toEqual([
+    { name: "subagent", input: { agent: "general", description: "placed worker", prompt: `${SUBAGENT_PREAMBLE}\ndo the task`, sessionID: child.id } },
+  ])
+  expect(w.log.removed).toEqual([])
+  const record = await w.store.workerForSession(child.id as string)
+  expect(record).toMatchObject({ placement: "worktree", linked: true, state: "running", boot: boot() })
+})
+
+test("a move OpenCode admits but does not apply in time falls back to an independent session at the target", async () => {
+  const w = world("never")
+  const result = (await w.workers().spawn(spawnInput({ worktree: true }), w.context)) as { metadata: Record<string, unknown>; content: string }
+  const [linked, independent] = w.log.created
+  const target = result.metadata.directory as string
+  // The linked child is removed before it ever got a brief, so a late move cannot start a second copy.
+  expect(w.log.removed).toEqual([linked!.id as string])
+  expect(w.log.tools).toEqual([])
+  expect(await w.store.workerForSession(linked!.id as string)).toMatchObject({ state: "removed", reason: "its move into the checkout was not confirmed in time" })
+  // The independent session starts at the target with the parent's rules plus the checkout rules, and no parent link.
+  expect(independent!.parentID).toBeUndefined()
+  expect(independent!.location).toEqual({ directory: target })
+  expect(independent!.metadata).toEqual({ "oc-pstack": { runID: result.metadata.runID, parentID: "ses_parent", independent: true } })
+  expect(independent!.permissions).toEqual([
+    { action: "shell", resource: "*", effect: "ask" },
+    { action: "edit", resource: `${project}/**`, effect: "deny" },
+    { action: "edit", resource: `${target}/**`, effect: "allow" },
+  ])
+  expect(w.log.prompted).toEqual([{ sessionID: independent!.id as string, text: `${SUBAGENT_PREAMBLE}\ndo the task` }])
+  expect(await w.store.workerForSession(independent!.id as string)).toMatchObject({ placement: "independent", linked: false, state: "running", directory: target })
+  expect(result.content).toContain("because its linked move could not be confirmed")
+  expect(w.log.worktreesRemoved).toEqual([])
+})
+
+test("a move OpenCode refuses fails the spawn, removes the child and the worktree it created, and starts nothing", async () => {
+  const w = world("refuse")
+  await expect(w.workers().spawn(spawnInput({ worktree: true }), w.context)).rejects.toThrow("OpenCode could not place the worker in")
+  const [child] = w.log.created
+  expect(w.log.created).toHaveLength(1)
+  expect(w.log.removed).toEqual([child!.id as string])
+  expect(w.log.worktreesRemoved).toHaveLength(1)
+  expect(w.log.prompted).toEqual([])
+  expect(w.log.tools).toEqual([])
+  expect(await w.store.workerForSession(child!.id as string)).toMatchObject({ state: "removed", reason: "OpenCode refused the placement" })
+})
+
+test("a ref that does not resolve removes the worktree the spawn created", async () => {
+  const w = world("apply")
+  await expect(w.workers().spawn(spawnInput({ worktree: true, ref: "no-such-ref" }), w.context)).rejects.toThrow("no-such-ref does not resolve to a commit")
+  expect(w.log.worktreesRemoved).toHaveLength(1)
+  expect(w.log.created).toEqual([])
+})
+
+test("an independent worker's rounds reach its parent exactly once, however many times they are observed", async () => {
+  const w = world("never")
+  const workers = w.workers()
+  await workers.spawn(spawnInput({ worktree: true }), w.context)
+  const worker = w.log.created[1]!.id as string
+  const record = (await w.store.workerForSession(worker))!
+  const event = (type: string, id: string) => ({ id, created: 1_796_000_000_500, type, data: { sessionID: worker } })
+
+  await workers.onEvent(event("session.execution.started", "evt_1"))
+  w.transcripts[worker]!.push(...finished("first report", "msg_idle_1"))
+  await workers.onEvent(event("session.execution.succeeded", "evt_2"))
+  await workers.onEvent(event("session.execution.succeeded", "evt_2"))
+  // A new process reconciles the same records: nothing is delivered twice.
+  await w.workers().reconcile([(await w.store.getRun(record.runID))!])
+  expect(w.log.synthetic).toHaveLength(1)
+  expect(w.log.synthetic[0]).toMatchObject({
+    sessionID: "ses_parent",
+    id: relayMessageID(1_796_000_000_000, `${record.runID}:${worker}:msg_idle_1`),
+    text: `<pstack-worker-result session="${worker}" state="idle">\nfirst report\n</pstack-worker-result>`,
+  })
+
+  // A follow-up round, then a failed one, each reported once with its own state.
+  w.transcripts[worker]!.push({ id: "msg_user_2", type: "user" }, ...finished("second report", "msg_idle_2"))
+  await workers.onEvent(event("session.execution.started", "evt_3"))
+  await workers.onEvent(event("session.execution.succeeded", "evt_4"))
+  w.transcripts[worker]!.push({ id: "msg_user_3", type: "synthetic" }, ...finished("", "msg_idle_3", "failed", "provider overloaded"))
+  await workers.onEvent(event("session.execution.started", "evt_5"))
+  await workers.onEvent(event("session.execution.failed", "evt_6"))
+  expect(w.log.synthetic.map((message) => message.text)).toEqual([
+    `<pstack-worker-result session="${worker}" state="idle">\nfirst report\n</pstack-worker-result>`,
+    `<pstack-worker-result session="${worker}" state="idle">\nsecond report\n</pstack-worker-result>`,
+    `<pstack-worker-result session="${worker}" state="failed">\n(The worker ended without a reply.)\n(The round ended with an error: provider overloaded)\n</pstack-worker-result>`,
+  ])
+  expect((await w.store.workerForSession(worker))?.state).toBe("failed")
+})
+
+test("a round that finished while no process watched is relayed when the next one starts", async () => {
+  const w = world("never")
+  await w.workers().spawn(spawnInput({ worktree: true }), w.context)
+  const worker = w.log.created[1]!.id as string
+  w.transcripts[worker]!.push(...finished("done while down", "msg_idle_down"))
+  const record = (await w.store.workerForSession(worker))!
+  await w.workers().reconcile([(await w.store.getRun(record.runID))!])
+  await w.workers().reconcile([(await w.store.getRun(record.runID))!])
+  expect(w.log.synthetic.map((message) => message.text)).toEqual([`<pstack-worker-result session="${worker}" state="idle">\ndone while down\n</pstack-worker-result>`])
+})
+
+test("a placed child's move round never counts as the worker's, and its brief's round does", async () => {
+  const w = world("apply")
+  const workers = w.workers()
+  const store = w.store
+  const run = await store.createRun("ses_parent")
+  const pending: WorkerRecord = {
+    id: "ses_placed",
+    runID: run.id,
+    parentID: "ses_parent",
+    agent: "general",
+    description: "placed",
+    placement: "worktree",
+    linked: true,
+    boot: boot(),
+    state: "pending",
+    created: 1,
+    updated: 1,
+  }
+  await store.putWorker(pending)
+  await workers.onEvent({ id: "evt_a", created: 1, type: "session.execution.started", data: { sessionID: "ses_placed" } })
+  await workers.onEvent({ id: "evt_b", created: 2, type: "session.execution.succeeded", data: { sessionID: "ses_placed" } })
+  expect((await store.workerForSession("ses_placed"))?.state).toBe("pending")
+  await store.updateWorker(run.id, "ses_placed", (current) => ({ ...current, state: "running" }))
+  await workers.onEvent({ id: "evt_c", created: 3, type: "session.execution.succeeded", data: { sessionID: "ses_placed" } })
+  expect((await store.workerForSession("ses_placed"))?.state).toBe("idle")
+})
+
+test("a native child that finished before its record existed is recorded as finished, not running", async () => {
+  const w = world("apply")
+  w.transcripts.ses_native_child = [{ id: "msg_u", type: "user" }, ...finished("quick", "msg_idle_quick")]
+  w.sessions.set("ses_native_child", { id: "ses_native_child", projectID: "prj", parentID: "ses_parent", location: { directory: project } })
+  await w.workers().spawn(spawnInput(), w.context)
+  expect((await w.store.workerForSession("ses_native_child"))?.state).toBe("idle")
+})
+
+test("the next process removes a spawn an earlier one cut short before the brief, and leaves one in flight alone", async () => {
+  const w = world("apply")
+  const run = await w.store.createRun("ses_parent")
+  const base = { runID: run.id, parentID: "ses_parent", agent: "general", description: "d", placement: "worktree" as const, linked: true, created: 1, updated: 1 }
+  w.sessions.set("ses_orphan", { id: "ses_orphan", projectID: "prj", parentID: "ses_parent", location: { directory: project } })
+  w.sessions.set("ses_inflight", { id: "ses_inflight", projectID: "prj", parentID: "ses_parent", location: { directory: project } })
+  w.transcripts.ses_orphan = []
+  w.transcripts.ses_inflight = []
+  await w.store.putWorker({ ...base, id: "ses_orphan", state: "placed", boot: "earlier-process", createdWorktree: true, directory: path.join(root, "orphan-wt") })
+  await w.store.putWorker({ ...base, id: "ses_inflight", state: "pending", boot: boot() })
+  await w.store.putWorker({ ...base, id: "ses_gone", state: "running", boot: "earlier-process" })
+  await w.workers().reconcile([run])
+  expect(w.log.removed).toEqual(["ses_orphan"])
+  expect(w.log.worktreesRemoved).toEqual([path.join(root, "orphan-wt")])
+  expect(await w.store.workerForSession("ses_orphan")).toMatchObject({ state: "removed", reason: "its spawn was interrupted before the brief" })
+  expect((await w.store.workerForSession("ses_inflight"))?.state).toBe("pending")
+  expect(await w.store.workerForSession("ses_gone")).toMatchObject({ state: "lost", reason: "its session is gone" })
+})
+
+test("a finished round is the first idle after the newest prompt, with the reply before it", () => {
+  const moveOnly: TranscriptMessage[] = [{ id: "m1", type: "location-switched" }, { id: "m2", type: "idle", outcome: "succeeded", time: { created: 1 } }]
+  expect(finishedRound(moveOnly)).toBeUndefined()
+  const running: TranscriptMessage[] = [...moveOnly, { id: "m3", type: "user" }, { id: "m4", type: "assistant", content: [{ type: "text", text: "working" }] }]
+  expect(finishedRound(running)).toBeUndefined()
+  const done: TranscriptMessage[] = [...running, { id: "m5", type: "idle", outcome: "succeeded", time: { created: 5 } }, { id: "m6", type: "idle", outcome: "succeeded", time: { created: 6 } }]
+  expect(finishedRound(done)).toEqual({ id: "m5", created: 5, state: "idle", reply: "working" })
+  const interrupted: TranscriptMessage[] = [...done, { id: "m7", type: "synthetic" }, { id: "m8", type: "idle", outcome: "interrupted", time: { created: 8 } }]
+  expect(finishedRound(interrupted)).toEqual({ id: "m8", created: 8, state: "interrupted", reply: "" })
+})
