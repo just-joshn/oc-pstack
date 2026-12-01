@@ -80,7 +80,7 @@ if project-scoped plugins are unavailable or any shared dependency does not reso
 
 tell me that `opencode.jsonc`, `.opencode/automations/benny/`, and any referenced secret-free configuration must be committed before either automation is created. do not create or update an automation until i explicitly ask.
 
-for first-time creation, use the native `automation_create` tool from a local opencode session once for triage and once for repro and fix. opencode has no automation draft editor, so show me each complete automation in chat, and get my approval and readiness check for the first before creating it and before starting the second.
+for first-time creation, use native Code Mode `tools.automation.create` from a local opencode session once for triage and once for repro and fix. opencode has no automation draft editor, so show me each complete automation in chat, and get my approval and readiness check for the first before creating it and before starting the second.
 
 paraphrase this intent and the finished configuration into each automation's prompt. the triage prompt must read and follow `.opencode/automations/benny/skills/triage-issue-reports/SKILL.md`. the repro prompt must read and follow `.opencode/automations/benny/skills/reproduce-and-fix-issues/SKILL.md`. use these repo-relative paths only after `git` confirms they are committed in the repository where the automation will run.
 

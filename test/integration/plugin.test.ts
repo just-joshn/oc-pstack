@@ -45,7 +45,8 @@ test("registers every vendored skill under its real path, hidden where upstream 
   const skills = (await server.client.skill.list(at(server))).data
   const byID = new Map(skills.map((skill) => [skill.id as string, skill]))
   const vendored = await vendoredSkills()
-  expect(vendored.length).toBe(77)
+  expect(vendored.length).toBe(78)
+  expect(byID.get("create-skill")?.path).toBe(path.join(PACKAGE_ROOT, "skills", "create-skill", "SKILL.md"))
   let hidden = 0
   for (const id of vendored) {
     if (id === "why") continue

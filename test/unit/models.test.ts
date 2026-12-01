@@ -93,8 +93,9 @@ describe("catalog", () => {
     expect(vendorOf({ id: "gemini-4-neon", providerID: "vertex" })).toBe("google")
     expect(vendorOf({ id: "gpt-6.1-sol", providerID: "azure" })).toBe("openai")
     expect(vendorOf({ id: "grok-5", providerID: "xai" })).toBe("xai")
-    expect(vendorOf({ id: "mystery", providerID: "openrouter", canonical: "acme" })).toBe("acme")
-    expect(vendorOf({ id: "mystery", providerID: "openrouter" })).toBe("openrouter")
+    expect(vendorOf({ id: "mystery", providerID: "openrouter", canonical: "acme" })).toBe("unknown")
+    expect(vendorOf({ id: "routed-model", providerID: "openrouter", canonical: "anthropic/claude-opus-5-5" })).toBe("anthropic")
+    expect(vendorOf({ id: "mystery", providerID: "openrouter" })).toBe("unknown")
   })
 })
 
@@ -146,7 +147,7 @@ describe("resolution", () => {
   test("a budget renders into the role file and reads back", () => {
     for (const budget of Object.keys(BUDGETS) as Array<keyof typeof BUDGETS>) {
       const roles = Object.fromEntries(ROLES.map((role) => [role, [`anthropic/claude-opus-5-5#${BUDGETS[budget]}`]]))
-      const parsed = roleFile(renderRoleFile(budget, roles))
+      const parsed = parseRoleFile(renderRoleFile(budget, roles), "/tmp/models.json")
       expect(parsed).toMatchObject({ defaults: DEFAULTS_VERSION, budget, retired: [], invalid: [] })
       for (const role of ROLES) expect(parsed.roles[role]).toEqual([`anthropic/claude-opus-5-5#${BUDGETS[budget]}`])
     }
@@ -161,15 +162,14 @@ describe("resolution", () => {
     expect(ref("perf-issue", { roleFile: old })).toMatchObject({ source: "default", text: "anthropic/claude-opus-5-5-fast#xhigh" })
   })
 
-  test("aliases run on the parent's model, and say so when it is unknown or above the ceiling", () => {
+  test("aliases retain the parent model but cannot dispatch above the ceiling", () => {
     const parent = { providerID: "openai", id: "gpt-6.1-sol", variant: "high" }
     const file = roleFile("judgment and prose: inherit-parent\narena runners: auto, inherit-parent\n")
     expect(ref("judgment and prose", { roleFile: file, parent })).toMatchObject({ source: "parent", text: "openai/gpt-6.1-sol#high" })
     expect(ref("arena runners", { roleFile: file, seat: 2, parent }).text).toBe("openai/gpt-6.1-sol#high")
     expect(ref("judgment and prose", { roleFile: file })).toMatchObject({ source: "none", text: undefined })
-    const loud = ref("judgment and prose", { roleFile: file, parent: { providerID: "anthropic", id: "claude-opus-5-5", variant: "max" } })
-    expect(loud.text).toBe("anthropic/claude-opus-5-5#max")
-    expect(loud.notes.join()).toContain("above the xhigh ceiling")
+    expect(() => ref("judgment and prose", { roleFile: file, parent: { providerID: "anthropic", id: "claude-opus-5-5", variant: "max" } }))
+      .toThrow("The parent runs at max, above the xhigh ceiling")
   })
 
   test("an unsupported variant falls back to the role default, with the reason", () => {
@@ -210,6 +210,7 @@ describe("resolution", () => {
   test("an explicit model wins over the role and must exist", () => {
     expect(ref("bug-fix", { model: "openai/gpt-6.1-sol#medium" })).toMatchObject({ source: "explicit", text: "openai/gpt-6.1-sol#medium" })
     expect(ref("bug-fix", { model: "openai/gpt-6.1-sol", effort: "high" }).text).toBe("openai/gpt-6.1-sol#high")
+    expect(ref("bug-fix", { model: "openai/gpt-6.1-sol#medium", effort: "high" }).text).toBe("openai/gpt-6.1-sol#medium")
     expect(() => ref("bug-fix", { model: "openai/gpt-9" })).toThrow(ResolveError)
     expect(() => ref("bug-fix", { model: "not a ref/#" })).toThrow(ResolveError)
   })
@@ -260,8 +261,8 @@ describe("writing", () => {
   })
 
   test("the role file lives beside OpenCode's user config and honors an absolute XDG_CONFIG_HOME", () => {
-    expect(roleFilePath({ XDG_CONFIG_HOME: "/x/config" })).toBe("/x/config/opencode/pstack-models.md")
-    expect(roleFilePath({ XDG_CONFIG_HOME: "relative" })).toEndWith(path.join(".config", "opencode", "pstack-models.md"))
+    expect(roleFilePath({ XDG_CONFIG_HOME: "/x/config" })).toBe("/x/config/opencode/pstack/models.json")
+    expect(roleFilePath({ XDG_CONFIG_HOME: "relative" })).toEndWith(path.join(".config", "opencode", "pstack", "models.json"))
   })
 
   test("the write replaces the file in one rename, leaves no temporary file, and refuses a symlink", async () => {

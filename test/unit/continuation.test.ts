@@ -1,5 +1,7 @@
 /** The idle continuation's decisions (spec section 19), against a context whose transcript the test controls. */
 import { expect, test } from "bun:test"
+import { Message } from "@opencode/ai"
+import type { SessionContext } from "@opencode/plugin/promise/session"
 import { Continuation, continuationText } from "../../src/continuation"
 import { RunStore } from "../../src/run-state"
 import { type FakeMessage, fakeCtx, MemoryStorage } from "./fakes"
@@ -15,7 +17,7 @@ async function setup(options: { readonly armed?: boolean; readonly messages?: Fa
     sessions: [{ id: "ses_owner" }],
     messages: { ses_owner: options.messages ?? [] },
     ...(options.goal ? { goals: { ses_owner: { status: options.goal } } } : {}),
-    automations: [{ id: "aut_a", sessionID: "ses_owner" }],
+    automations: [{ id: "aut_a", sessionID: "ses_owner", trigger: { type: "every" }, action: { type: "prompt", to: { session: "ses_owner" } } }],
   })
   return { ...fake, store, run, continuation: new Continuation(fake.ctx, store) }
 }
@@ -25,7 +27,7 @@ const textRound: FakeMessage = { type: "assistant", content: [{ type: "text" }] 
 
 test("an armed run gets one continuation per state transition", async () => {
   const { continuation, synthetic, store, run, messages } = await setup()
-  await continuation.idle("ses_owner", [])
+  await Promise.all([continuation.idle("ses_owner", []), continuation.idle("ses_owner", [])])
   expect(synthetic).toHaveLength(1)
   expect(synthetic[0]!.text).toBe(continuationText({ ...run, wake: { ...run.wake, round: 1 } }))
   expect(synthetic[0]!.metadata).toMatchObject({ source: "oc-pstack", runID: run.id, round: 1 })
@@ -92,13 +94,35 @@ test("an unarmed, closed or foreign run is never continued, and an active /goal 
 test("closing a run deletes its recorded automations and disarms its idle wake", async () => {
   const { continuation, store, run, deleted, automations } = await setup()
   await continuation.record(run, "aut_a", "heartbeat")
-  await expect(continuation.record(run, "aut_missing", "ghost")).rejects.toThrow("No automation aut_missing in this project")
+  await expect(continuation.record(run, "aut_missing", "ghost")).rejects.toThrow("No automation aut_missing owned by this session")
   await continuation.disarm((await store.getRun(run.id))!, "run complete")
   expect(deleted).toEqual(["aut_a"])
   expect(automations).toEqual([])
   expect(await store.listAutomations(run.id)).toMatchObject([{ id: "aut_a", state: "disarmed", reason: "run complete" }])
   expect((await store.getRun(run.id))?.wake.idle).toBe(false)
 })
+
+test("a native wake already queued before a hold cannot cause a tool call", async () => {
+  const { continuation, store, run } = await setup()
+  await continuation.record(run, "aut_a", "heartbeat")
+  const turn = () => ({
+    sessionID: "ses_owner",
+    messages: [{
+      ...Message.user("Work forward from this tick."),
+      metadata: { "oc-pstack-wake": { runID: run.id, automationID: "aut_a" } },
+    }],
+    tools: { shell: { description: "Run shell", input: { type: "object" } } },
+  }) as unknown as SessionContext
+  const active = turn()
+  await continuation.checkQueuedWake(active)
+  expect(Object.keys(active.tools)).toEqual(["shell"])
+
+  await store.updateRun(run.id, (current) => ({ ...current, status: "held" }))
+  const held = turn()
+  await continuation.checkQueuedWake(held)
+  expect(Object.keys(held.tools)).toEqual([])
+  expect(JSON.stringify(held.messages)).toContain("This queued pstack wake was cancelled")
+}, 10_000)
 
 test("the continuation names the run, its goal, predicate and phase, and pstack's own stop rules", () => {
   const text = continuationText({

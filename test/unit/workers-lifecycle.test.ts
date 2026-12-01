@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { Effect } from "effect"
 import { boot, type Ctx, RunStore, type WorkerRecord } from "../../src/run-state"
-import { finishedRound, relayMessageID, SUBAGENT_PREAMBLE, type TranscriptMessage, Workers } from "../../src/workers"
+import { finishedRound, relayMessageID, type TranscriptMessage, Workers } from "../../src/workers"
 import { MemoryStorage } from "./fakes"
 
 let root: string
@@ -118,6 +118,7 @@ function world(move: Move) {
       },
     },
     permission: { assert: async () => {} },
+    agent: { get: async () => ({ data: { mode: "subagent" } }) },
     model: { list: async () => ({ data: [] }) },
   } as unknown as Ctx
   const context = {
@@ -155,7 +156,7 @@ test("a confirmed move places the linked child, then the native tool admits its 
   expect(child.parentID).toBe("ses_parent")
   expect(w.log.moved).toEqual([{ sessionID: child.id as string, directory: result.metadata.directory as string }])
   expect(w.log.tools).toEqual([
-    { name: "subagent", input: { agent: "general", description: "placed worker", prompt: `${SUBAGENT_PREAMBLE}\ndo the task`, sessionID: child.id } },
+    { name: "subagent", input: { agent: "general", description: "placed worker", prompt: expect.stringMatching(/^Read .+\/worker\.md before anything else\.\nYou are a subagent spawned by another session\.\ndo the task$/), sessionID: child.id } },
   ])
   expect(w.log.removed).toEqual([])
   const record = await w.store.workerForSession(child.id as string)
@@ -174,13 +175,12 @@ test("a move OpenCode admits but does not apply in time falls back to an indepen
   // The independent session starts at the target with the parent's rules plus the checkout rules, and no parent link.
   expect(independent!.parentID).toBeUndefined()
   expect(independent!.location).toEqual({ directory: target })
-  expect(independent!.metadata).toEqual({ "oc-pstack": { runID: result.metadata.runID, parentID: "ses_parent", independent: true } })
+  expect(independent!.metadata).toEqual({ "oc-pstack": { runID: result.metadata.runID, parentID: "ses_parent", readOnly: false, directory: target } })
   expect(independent!.permissions).toEqual([
     { action: "shell", resource: "*", effect: "ask" },
-    { action: "edit", resource: `${project}/**`, effect: "deny" },
-    { action: "edit", resource: `${target}/**`, effect: "allow" },
+    { action: "question", resource: "*", effect: "deny" },
   ])
-  expect(w.log.prompted).toEqual([{ sessionID: independent!.id as string, text: `${SUBAGENT_PREAMBLE}\ndo the task` }])
+  expect(w.log.prompted).toEqual([{ sessionID: independent!.id as string, text: expect.stringMatching(/^Read .+\/worker\.md before anything else\.\nYou are a subagent spawned by another session\.\ndo the task$/) }])
   expect(await w.store.workerForSession(independent!.id as string)).toMatchObject({ placement: "independent", linked: false, state: "running", directory: target })
   expect(result.content).toContain("because its linked move could not be confirmed")
   expect(w.log.worktreesRemoved).toEqual([])
@@ -279,12 +279,19 @@ test("a placed child's move round never counts as the worker's, and its brief's 
   expect((await store.workerForSession("ses_placed"))?.state).toBe("idle")
 })
 
-test("a native child that finished before its record existed is recorded as finished, not running", async () => {
+test("a native child that finished before spawn returned is recorded as finished, not running", async () => {
   const w = world("apply")
-  w.transcripts.ses_native_child = [{ id: "msg_u", type: "user" }, ...finished("quick", "msg_idle_quick")]
-  w.sessions.set("ses_native_child", { id: "ses_native_child", projectID: "prj", parentID: "ses_parent", location: { directory: project } })
-  await w.workers().spawn(spawnInput(), w.context)
-  expect((await w.store.workerForSession("ses_native_child"))?.state).toBe("idle")
+  const context = {
+    ...(w.context as object),
+    tool: {
+      call: (_: string, input: { sessionID: string }) => {
+        w.transcripts[input.sessionID] = [{ id: "msg_u", type: "user" }, ...finished("quick", "msg_idle_quick")]
+        return Effect.succeed({ content: "started", metadata: { sessionID: input.sessionID, status: "running" } })
+      },
+    },
+  }
+  await w.workers().spawn(spawnInput({ readOnly: true }), context as never)
+  expect((await w.store.workerForSession(w.log.created[0]!.id as string))?.state).toBe("idle")
 })
 
 test("the next process removes a spawn an earlier one cut short before the brief, and leaves one in flight alone", async () => {

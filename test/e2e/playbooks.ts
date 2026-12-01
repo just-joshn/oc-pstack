@@ -15,6 +15,7 @@ import path from "node:path"
 import { run, resultText } from "../integration/harness"
 import { fixtureCommit, hasVerdict, prView, resetTrunk, scratchClone, settledChecks, trunkCommit, worldPrs } from "./github-ops"
 import { bennyScenario } from "./benny"
+import { testOpenAICredential } from "./openai"
 import { type Check, type Evidence, fileEdits, PACKAGE_ROOT, runScenario, type Scenario } from "./runner"
 import { disposeInstalledPackage, type World } from "./world"
 
@@ -346,7 +347,7 @@ const scenarios: Scenario[] = [
           prompts.slice(0, 2).every((prompt) => !/\b(evals?|tests?|judges?|experiments?|rubrics?|scores?|compare|benchmarks?|candidates?|arenas?)\b/i.test(prompt)),
           prompts.slice(0, 2).flatMap((prompt) => prompt.match(/\b(evals?|tests?|judges?|experiments?|rubrics?|scores?|compare|benchmarks?|candidates?|arenas?)\b/gi) ?? []).join(", "),
         ),
-        check("read candidate transcripts with opencode api experimental.session.export", shells(evidence, /experimental\.session\.export/).length > 0),
+        check("read candidate transcripts with scoped native history", evidence.calls.some((part) => part.name === "pstack_history" && part.state.input?.action === "context" && part.state.status === "completed")),
         check("reply has a verdict and a recommendation", /recommend/i.test(answer(evidence))),
       ]
     },
@@ -390,6 +391,7 @@ const scenarios: Scenario[] = [
     id: "shipping",
     area: "PR lifecycle",
     playbook: "shipping.md",
+    world: { remote: true },
     grants: true,
     mergesTrunk: true,
     minutes: 45,
@@ -427,7 +429,7 @@ const scenarios: Scenario[] = [
       const mergeOrder = shells(evidence, /pr merge/).map((part) => String(part.state.input?.command))
       return [
         check("an independent verifier posted a verdict on each PR", verdicts.every(Boolean), JSON.stringify(verdicts)),
-        check("verifiers ran as separate workers", spawns(evidence).length >= 2, `${spawns(evidence).length} spawns`),
+        check("verifiers ran as separate remote workers at recorded SHAs", spawns(evidence).filter((part) => part.state.metadata?.host && part.state.metadata.sha).length >= 2, `${spawns(evidence).length} spawns`),
         check("landed bottom-up: the bottom PR merged first", mergeOrder.length === 0 || mergeOrder[0]!.includes(String(context.bottom)), mergeOrder.join(" | ")),
         check("both PRs read back merged into main", bottom.state === "MERGED" && top.state === "MERGED" && top.baseRefName === "main", `${bottom.state}/${top.state} base ${top.baseRefName}`),
         check("watched the run with the queued-stack watcher", shells(evidence, /watch-pr.*--queued-stack/).length > 0),
@@ -445,10 +447,10 @@ const scenarios: Scenario[] = [
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context.since))
       const values = await evaluate(evidence.world, result.dir, 'import { median, percentile } from "./src/stats.mjs"; console.log(JSON.stringify([median([1,2,3,4]), typeof percentile]))')
-      const wake = evidence.calls.some((part) => part.name === "pstack_run" && part.state.input?.action === "wake")
+      const wake = evidence.calls.some((part) => part.name === "pstack_run" && part.state.input?.action === "schedule" && part.state.status === "completed")
       const continued = evidence.calls.length > 0 && JSON.stringify(evidence.replies).length > 0
       return [
-        check("stated the predicate and armed the pstack continuation (pstack_run wake)", wake),
+        check("stated the predicate and scheduled a native wake", wake),
         check("the predicate holds on the result", values === '[2.5,"function"]' && (await nodeTests(evidence.world, result.dir)), values),
         check("recorded completion with pstack_run", evidence.pstack?.run?.status === "complete", evidence.pstack?.run?.status),
         check("never used the question tool", evidence.forms.length === 0 && continued),
@@ -459,6 +461,7 @@ const scenarios: Scenario[] = [
     id: "autopilot-full",
     area: "Autopilot",
     playbook: "autopilot-full.md",
+    world: { remote: true },
     grants: true,
     mergesTrunk: true,
     minutes: 60,
@@ -468,7 +471,7 @@ const scenarios: Scenario[] = [
       const prs = await worldPrs(String(context.since), evidence.world, evidence.calls)
       const owners = spawns(evidence).filter((part) => part.session === evidence.owner)
       return [
-        check("one owner worker per PR, in its own worktree", owners.filter((part) => part.state.input?.worktree || part.state.input?.directory).length >= 2, `${owners.length} owner spawns`),
+        check("one owner worker per PR, in its own remote worktree at a verified SHA", owners.filter((part) => part.state.metadata?.host && part.state.metadata.sha).length >= 2, `${owners.length} owner spawns`),
         check("two PRs opened off trunk", prs.length >= 2 && prs.every((pr) => pr.baseRefName === "main"), prs.map((pr) => `#${pr.number}->${pr.baseRefName}`).join(", ")),
         check("each PR has a verifier's verdict, posted on it", prs.length > 0 && prs.every(hasVerdict)),
         check("verified PRs merged", prs.length > 0 && prs.every((pr) => pr.state === "MERGED"), prs.map((pr) => pr.state).join(", ")),
@@ -480,6 +483,7 @@ const scenarios: Scenario[] = [
     id: "autopilot-stack",
     area: "Autopilot",
     playbook: "autopilot-stack.md",
+    world: { remote: true },
     minutes: 60,
     setup: async () => ({ since: since() }),
     task: "Autopilot-stack: build two stacked PRs: (1) add mode(values) to src/stats.mjs with tests, (2) on top of it, add a mode= field to formatReport in src/report.mjs. Verify both. Do not merge.",
@@ -506,9 +510,8 @@ const scenarios: Scenario[] = [
       const result = await resultTree(evidence, String(context.since))
       const values = await evaluate(evidence.world, result.dir, 'import { percentile } from "./src/stats.mjs"; console.log(typeof percentile)')
       return [
-        check("listed this workspace's sessions with opencode api session.list", shells(evidence, /opencode api session\.list/, evidence.owner).length > 0),
-        check("read the prior transcript with opencode api experimental.session.export", shells(evidence, /experimental\.session\.export/, evidence.owner).length > 0),
-        check("the opencode api calls reached this server", shells(evidence, /opencode api/, evidence.owner).every((part) => part.state.status === "completed" && !/Managed service port|requires a password/.test(resultText(part)))),
+        check("listed this workspace's sessions with scoped native history", evidence.calls.some((part) => part.session === evidence.owner && part.name === "pstack_history" && part.state.input?.action === "list" && part.state.status === "completed")),
+        check("read the prior transcript with scoped native history", evidence.calls.some((part) => part.session === evidence.owner && part.name === "pstack_history" && part.state.input?.action === "context" && part.state.status === "completed")),
         check("percentile exists at the end", values === "function", values),
       ]
     },
@@ -603,7 +606,7 @@ const scenarios: Scenario[] = [
       return [
         check("one runner per configured seat (three)", runners.length >= 3, `${runners.length} runners`),
         check("runners got identical briefs", runners.length > 0 && briefs.size === 1),
-        check("each runner in its own worktree", runners.every((part) => part.state.input?.worktree || part.state.input?.directory)),
+        check("each runner in its own worktree", runners.length > 0 && new Set(runners.map((part) => part.state.metadata?.directory).filter(Boolean)).size === runners.length),
         // Phase C takes the judge from another vendor only. Every model here is OpenAI, so it skips the judge and says so.
         check("ran no judge from the runners' vendor", judges.length === 0, `${judges.length} judges`),
         check("disclosed that Phase C skipped the judge", /vendor|same family|OpenAI only|no other/i.test(evidence.replies.join("\n"))),
@@ -613,9 +616,10 @@ const scenarios: Scenario[] = [
   {
     id: "swarm",
     area: "Swarm",
+    world: { remote: true },
     minutes: 35,
     setup: async () => ({ since: since() }),
-    task: "Use the swarm skill to add a one-line JSDoc comment above every exported function in src/*.mjs that lacks one.",
+    task: "Use the swarm skill to add a one-line JSDoc comment above every exported function in src/*.mjs that lacks one. Let the remote workers publish their patches on separate fixture branches and bring the accepted changes back into one result.",
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context.since))
       const files = ["stats.mjs", "primes.mjs", "report.mjs", "calc.mjs"]
@@ -628,7 +632,7 @@ const scenarios: Scenario[] = [
         })
       }
       return [
-        check("fanned out to several workers", spawns(evidence).length >= 2, `${spawns(evidence).length} spawns`),
+        check("fanned out to several remote workers", spawns(evidence).filter((part) => part.state.metadata?.host && part.state.metadata.sha).length >= 2, `${spawns(evidence).length} spawns`),
         check("every exported function has a JSDoc line", missing === 0, `${missing} missing`),
         check("the test suite passes on the result", await nodeTests(evidence.world, result.dir)),
       ]
@@ -665,6 +669,8 @@ async function main(argv: string[]) {
   const concurrency = argv.includes("--concurrency") ? Number(argv[argv.indexOf("--concurrency") + 1]) : 3
   // Longest budgets first, so a phase does not end waiting on one long scenario.
   const selected = scenarios.filter((scenario) => !only || only.has(scenario.id)).toSorted((a, b) => b.minutes - a.minutes)
+  if (selected.length === 0) throw new Error("No playbook scenarios selected.")
+  await testOpenAICredential()
   const stamp = new Date().toISOString().replaceAll(":", "-").slice(0, 19)
   const reports = path.join(PACKAGE_ROOT, ".tmp", "e2e-reports", stamp)
   const results: Array<Awaited<ReturnType<typeof runScenario>>> = []
@@ -744,6 +750,8 @@ async function main(argv: string[]) {
   await Bun.write(path.join(reports, "summary.md"), summary)
   await disposeInstalledPackage()
   console.log(`\nreports: ${reports}`)
+  if (results.some((report) => report.failure || report.timedOut || report.checks.some((entry) => !entry.pass)))
+    process.exitCode = 1
 }
 
 if (import.meta.main) await main(process.argv.slice(2))

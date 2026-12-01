@@ -1,8 +1,8 @@
 /**
  * The vendored PR watcher against live GitHub (spec section 22; section 34 row "PR lifecycle"). Opt-in: it runs only
  * when OC_PSTACK_E2E_GITHUB_REPO names a disposable repository (owner/name) seeded by `seed-repo.ts`, whose main has the
- * calc fixture and a CI workflow. It opens real pull requests there, pushes, merges and deletes branches, and cleans up
- * what it opened; the merges move main, which the playbook runner puts back on the `e2e-fixture` tag.
+ * calc fixture and a CI workflow. It opens real pull requests, merges the queued pair into a temporary base branch,
+ * and cleans up its branches.
  *
  *   OC_PSTACK_E2E_GITHUB_REPO=owner/name bun test --timeout 1800000 test/e2e/github.test.ts
  *
@@ -216,8 +216,11 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
   }, 300_000)
 
   test("a frozen queued stack advances only as GitHub confirms each merge, then completes", async () => {
-    // These land on main, so their files are unique to the run.
-    const q1 = await stackPr("q1", "main", { [`${prefix}-q1.txt`]: "queue one\n" })
+    const base = `${prefix}/queue-base`
+    await git("branch", base, "main")
+    await git("push", "-q", "origin", base)
+    branches.push(base)
+    const q1 = await stackPr("q1", base, { [`${prefix}-q1.txt`]: "queue one\n" })
     const q2 = await stackPr("q2", q1.branch, { [`${prefix}-q2.txt`]: "queue two\n" })
     for (const number of [q1.number, q2.number]) await settledChecks(number)
     const running = watch(["--queued-stack", "--stack-prs", `${q1.number},${q2.number}`, "--interval", "5", "--sweep-interval", "10", "--timeout", "900"])
@@ -226,7 +229,7 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
     // Shipping playbook, the next PR's base moves to trunk once the PR below it lands; deleting the merged branch
     // first would close it instead.
     await gh("pr", "merge", String(q1.number), "--repo", REPO, "--merge")
-    await gh("pr", "edit", String(q2.number), "--repo", REPO, "--base", "main")
+    await gh("pr", "edit", String(q2.number), "--repo", REPO, "--base", base)
     await settledChecks(q2.number)
     await gh("pr", "merge", String(q2.number), "--repo", REPO, "--merge")
     const result = await running

@@ -11,9 +11,11 @@
  *
  * Permission rules and this hook are not a sandbox. Real trust boundaries need external isolation.
  */
+import path from "node:path"
+import { realpath } from "node:fs/promises"
 import { Schema } from "effect"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
-import { boot, type Ctx, OPEN_STATUSES, type RunRecord, type RunStore } from "./run-state.js"
+import { boot, type Ctx, RELEASE_ACTION, type RunRecord, type RunStore, workerBoundary } from "./run-state.js"
 
 export const GRANT_ACTION = "pstack_grant"
 
@@ -24,12 +26,16 @@ const HOLD_ALLOWED: ReadonlySet<string> = new Set([
   "grep",
   "lsp",
   "skill",
-  "webfetch",
-  "websearch",
   "todowrite",
   "external_directory",
   "pstack_run",
 ])
+const READ_ONLY = new Set(["read", "glob", "grep", "skill", "todowrite", "external_directory"])
+
+function inside(directory: string, resource: string) {
+  const relative = path.relative(directory, path.resolve(directory, resource))
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+}
 
 export interface PermissionEvaluation {
   readonly sessionID: string
@@ -42,7 +48,7 @@ export interface PermissionEvaluation {
 
 export class Authorization {
   /** Session to run, cached briefly: a permission check runs for every tool call. */
-  private readonly runs = new Map<string, { runID: string | null; at: number }>()
+  private readonly runs = new Map<string, { runID: string; at: number }>()
 
   constructor(
     private readonly ctx: Ctx,
@@ -51,26 +57,45 @@ export class Authorization {
 
   private async runOf(sessionID: string): Promise<RunRecord | undefined> {
     const cached = this.runs.get(sessionID)
-    if (cached && Date.now() - cached.at < 5_000) return cached.runID ? this.store.getRun(cached.runID) : undefined
+    if (cached && Date.now() - cached.at < 5_000) return this.store.getRun(cached.runID)
     const run = await this.store.runForSession(this.ctx, sessionID)
-    this.runs.set(sessionID, { runID: run?.id ?? null, at: Date.now() })
+    if (run) this.runs.set(sessionID, { runID: run.id, at: Date.now() })
     return run
   }
 
   /** A session of a pstack run that is not the run's owner: a child the owner or another worker started. */
   async isWorker(sessionID: string) {
+    const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
+    if (await workerBoundary(this.ctx, this.store, session)) return true
     const run = await this.runOf(sessionID)
     if (!run || run.sessionID === sessionID) return false
     if (await this.store.workerForSession(sessionID)) return true
-    const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
     return Boolean(session?.parentID)
   }
 
   async evaluate(event: PermissionEvaluation) {
-    if (event.action === GRANT_ACTION) {
+    if (event.effect === "deny") return
+    const session = await this.ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
+    const scope = await workerBoundary(this.ctx, this.store, session)
+    if (scope?.readOnly && !READ_ONLY.has(event.action)) {
+      event.effect = "deny"
+      event.message = "This pstack judge is read-only: no writes, shell, subagents, or MCP tools."
+      return
+    }
+    if (scope?.directory && event.action === "edit" && event.resources.some((resource) => !inside(scope.directory!, resource))) {
+      event.effect = "deny"
+      event.message = `This pstack worker can edit only its own checkout at ${scope.directory}.`
+      return
+    }
+    if (scope?.held && !HOLD_ALLOWED.has(event.action)) {
+      event.effect = "deny"
+      event.message = "This remote pstack worker is held: zero writes until the operator releases it."
+      return
+    }
+    if (event.action === GRANT_ACTION || event.action === RELEASE_ACTION) {
       if (await this.isWorker(event.sessionID)) {
         event.effect = "deny"
-        event.message = "A pstack worker cannot ask the operator for a grant. Hold, and report the gate to your parent."
+        event.message = "A pstack worker cannot ask the operator for a grant or a release. Hold, and report the gate to your parent."
         return
       }
       // Always the operator's call, whatever saved approvals or broad allow rules say.
@@ -85,10 +110,20 @@ export class Authorization {
     }
     if (HOLD_ALLOWED.has(event.action)) return
     const run = await this.runOf(event.sessionID)
-    if (!run || (run.status !== "held" && run.status !== "stopped")) return
+    if (!run || (run.status !== "held" && run.status !== "stopped" && run.status !== "complete")) return
     if (!(await this.isWorker(event.sessionID))) return
     event.effect = "deny"
     event.message = `pstack run ${run.id} is ${run.status}: zero writes until the operator releases it. Report where you stand and keep your brief.`
+  }
+
+  /** Native shell permission scans commands, but a placed worker also needs a checkout-scoped starting directory. */
+  async checkShell(sessionID: string, input: unknown) {
+    if (typeof input !== "object" || input === null || !("workdir" in input) || typeof input.workdir !== "string") return
+    const session = await this.ctx.session.get({ sessionID })
+    const boundary = await workerBoundary(this.ctx, this.store, session)
+    if (!boundary?.directory) return
+    const directory = await realpath(path.resolve(session.location.directory, input.workdir))
+    if (!inside(boundary.directory, directory)) throw new Error(`This pstack worker must start its shell in its own checkout at ${boundary.directory}.`)
   }
 
   forget(sessionID?: string) {
@@ -112,9 +147,11 @@ export class Authorization {
   }
 
   private async grant(input: typeof GrantInput.Type, context: ToolContext) {
-    const run = input.run ? await this.store.getRun(input.run) : await this.store.runForSession(this.ctx, context.sessionID)
+    if (await this.isWorker(context.sessionID)) throw new Error("A pstack worker cannot ask the operator for a grant. Hold, and report the gate to your parent.")
+    const run = await this.store.runForSession(this.ctx, context.sessionID)
     if (!run) throw new Error("No pstack run in this session. A grant belongs to a run.")
-    if (!OPEN_STATUSES.has(run.status) || run.status === "held") throw new Error(`Run ${run.id} is ${run.status}, so it cannot take a grant.`)
+    if (input.run && input.run !== run.id) throw new Error("A grant belongs to the calling session's own run.")
+    if (run.status !== "active") throw new Error(`Run ${run.id} is ${run.status}, so it cannot take a grant.`)
     if (input.items.length === 0) throw new Error("Name at least one item the grant covers.")
     await this.ctx.permission.assert({
       sessionID: context.sessionID,

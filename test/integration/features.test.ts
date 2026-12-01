@@ -3,7 +3,7 @@
  * server where the todo tool and automations are off.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { at, call, promptAndWait, resultText, type Server, startServer, toolCalls } from "./harness"
+import { at, call, promptAndWait, pstackStatus, resultText, type Server, startServer, toolCalls } from "./harness"
 
 let server: Server
 
@@ -27,4 +27,31 @@ test("detect names each missing feature and the setting that turns it on", async
   // The tool really is absent from what the model is offered.
   const offered = server.model.requests.at(-1)?.tools?.map((tool) => tool.function.name) ?? []
   expect(offered).not.toContain("todowrite")
+}, 60_000)
+
+test("setup and poteto mode stop before admission when native todos are off", async () => {
+  const session = await server.client.session.create({ ...at(server), title: "missing todos" })
+  for (const name of ["setup-pstack", "poteto-mode", "arena", "swarm", "figure-it-out"]) {
+    await expect(server.client.session.command({ sessionID: session.id, name, text: "start" })).rejects.toMatchObject({
+      message: expect.stringContaining("experimental.todo"),
+    })
+  }
+  expect((await pstackStatus(server, session.id)).run).toBeNull()
+  expect(await server.client.session.context({ sessionID: session.id })).toEqual([])
+}, 60_000)
+
+test("disabled automations and missing required hosts fail without side effects", async () => {
+  const session = await server.client.session.create({ ...at(server), title: "missing runtime dependencies" })
+  await promptAndWait(server, session.id, [
+    call("pstack_run", { action: "start", predicate: "the fixture says done" }),
+    call("pstack_run", { action: "schedule", trigger: { type: "every", every: "1 hour" }, purpose: "required heartbeat" }),
+    call("pstack_spawn", { agent: "general", description: "required remote worker", host: "auto", ref: "main", sha: "a".repeat(40), prompt: "REPLY must-not-start" }),
+  ].join("\n"))
+  const schedule = (await toolCalls(server, session.id, "pstack_run")).at(-1)!
+  expect(schedule.state.status).toBe("error")
+  const [spawn] = await toolCalls(server, session.id, "pstack_spawn")
+  expect(resultText(spawn!)).toContain("BLOCKED: No remote OpenCode host is configured")
+  const status = await pstackStatus(server, session.id)
+  expect(status.automations).toEqual([])
+  expect(status.workers).toEqual([])
 }, 60_000)

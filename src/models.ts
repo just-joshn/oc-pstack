@@ -1,7 +1,7 @@
 /**
  * pstack roles and their V2 `Model.Ref` resolution (spec section 7).
  *
- * The role file keeps upstream's shape: one `role: value` line per role, a `# defaults: 3` line and a `# budget` line.
+ * The role file keeps upstream's role names, defaults revision and budget in pstack/models.json.
  * A value is an alias (`auto`, `inherit-parent`), an OpenCode reference (`provider/model#variant`), or, when no line
  * overrides it, an upstream default slug such as `claude-opus-5-5-xhigh-fast`. Slugs are never written; they are only
  * matched against the live catalog, and an unmatched slug falls back with disclosure instead of becoming a made-up ID.
@@ -82,12 +82,17 @@ export interface RoleFile {
 /** The role file beside OpenCode's user config, honoring XDG_CONFIG_HOME as OpenCode does. */
 export function roleFilePath(env: NodeJS.ProcessEnv = process.env) {
   const base = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(os.homedir(), ".config")
-  return path.join(base, "opencode", "pstack-models.md")
+  return path.join(base, "opencode", "pstack", "models.json")
 }
 
 const isRole = (value: string): value is Role => (ROLES as readonly string[]).includes(value)
 
+const revisionOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12)
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+
 export function parseRoleFile(text: string, file: string, exists = true): RoleFile {
+  if (path.extname(file) === ".json" && exists) return parseRoleJSON(text, file)
+  // Before models.json, oc-pstack stored the same settings as upstream-style Markdown.
   const roles: Partial<Record<Role, readonly string[]>> = {}
   const retired: string[] = []
   const invalid: string[] = []
@@ -139,28 +144,73 @@ export function parseRoleFile(text: string, file: string, exists = true): RoleFi
     roles,
     retired,
     invalid,
-    revision: exists ? createHash("sha256").update(text).digest("hex").slice(0, 12) : "",
+    revision: exists ? revisionOf(text) : "",
   }
 }
 
-export async function readRoleFile(file = roleFilePath()): Promise<RoleFile> {
-  const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+function parseRoleJSON(text: string, file: string): RoleFile {
+  const roles: RoleFile["roles"] = {}
+  const retired: string[] = []
+  const invalid: string[] = []
+  let config: unknown
+  try {
+    config = JSON.parse(text)
+  } catch {
+    invalid.push("models.json is not valid JSON")
+  }
+  if (!isObject(config) || !isObject(config.roles)) {
+    if (invalid.length === 0) invalid.push("models.json must contain a roles object")
+    return { path: file, exists: true, roles, retired, invalid, revision: revisionOf(text) }
+  }
+  for (const [role, value] of Object.entries(config.roles)) {
+    if (!isRole(role)) {
+      retired.push(role)
+      continue
+    }
+    const values: unknown[] = Array.isArray(value) ? value : [value]
+    if (
+      values.length === 0 ||
+      (!PANEL_ROLES.has(role) && values.length !== 1) ||
+      !values.every((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
+    ) {
+      invalid.push(`Invalid model value for ${role}`)
+      continue
+    }
+    roles[role] = values.map((entry) => entry.trim())
+  }
+  return {
+    path: file,
+    exists: true,
+    ...(typeof config.defaults === "number" ? { defaults: config.defaults } : {}),
+    ...(typeof config.budget === "string" ? { budget: config.budget } : {}),
+    roles,
+    retired,
+    invalid,
+    revision: revisionOf(text),
+  }
+}
+
+const readIfPresent = (file: string) =>
+  readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined
     throw error
   })
-  return text === undefined ? parseRoleFile("", file, false) : parseRoleFile(text, file)
+
+export async function readRoleFile(file = roleFilePath()): Promise<RoleFile> {
+  const text = await readIfPresent(file)
+  if (text !== undefined) return parseRoleFile(text, file)
+  if (path.basename(file) === "models.json" && path.basename(path.dirname(file)) === "pstack") {
+    const legacy = path.resolve(path.dirname(file), "..", "pstack-models.md")
+    const previous = await readIfPresent(legacy)
+    if (previous !== undefined) return parseRoleFile(previous, legacy)
+  }
+  return parseRoleFile("", file, false)
 }
 
-/** Renders the role file in upstream's step 5 shape. Callers validate first, so every role has a value. */
+/** Callers validate first, so every role has a value. */
 export function renderRoleFile(budget: Budget, roles: Readonly<Record<string, readonly string[]>>) {
-  return [
-    "# pstack model configuration. One line per role. Delete a line to fall back to the skill default.",
-    "# `inherit-parent` or `auto` as a value: the role runs on the parent chat model (`pstack_spawn` passes the parent's model, and you spawn `general`). Alias entries in a panel list still count toward its fan-out.",
-    `# defaults: ${DEFAULTS_VERSION}`,
-    `# budget: ${budget} (${BUDGETS[budget]})`,
-    ...ROLES.map((role) => `${role}: ${(roles[role] ?? []).join(", ")}`),
-    "",
-  ].join("\n")
+  const ordered = Object.fromEntries(ROLES.map((role) => [role, PANEL_ROLES.has(role) ? roles[role] : roles[role]?.[0]]))
+  return `${JSON.stringify({ defaults: DEFAULTS_VERSION, budget, roles: ordered }, null, 2)}\n`
 }
 
 /** Replaces the role file in one rename, so a reader never sees half a file. Refuses to write through a symlink. */
@@ -231,14 +281,15 @@ export function familyOf(id: string) {
   return hyphen === -1 ? name : name.slice(0, hyphen)
 }
 
-/** The model's maker, which the cross-judge check compares. Fable counts as Claude. An aggregator is not a vendor. */
+/** The model's maker, not the provider route. An unknown vendor cannot establish judge independence. */
 export function vendorOf(model: { readonly id: string; readonly family?: string; readonly canonical?: string; readonly providerID: string }) {
-  const name = model.id.toLowerCase().replace(/^.*\//, "").replace(/^cursor-/, "")
-  for (const [pattern, vendor] of VENDORS) {
-    if (pattern.test(name)) return vendor
-    if (model.family && pattern.test(model.family.toLowerCase())) return vendor
+  for (const field of [model.id, model.canonical, model.family]) {
+    if (!field) continue
+    const name = field.toLowerCase().replace(/^.*\//, "").replace(/^(?:cursor-|anthropic\.)/, "")
+    for (const [pattern, vendor] of VENDORS)
+      if (pattern.test(name)) return vendor
   }
-  return model.canonical ?? model.providerID
+  return "unknown"
 }
 
 /** Chat models that can run tools, which is what a subagent needs. */
@@ -363,18 +414,23 @@ function concrete(value: string, parsed: Exclude<Parsed, { kind: "alias" }>, cat
   return { ref: { providerID: model.providerID, id: model.id, ...(choice.variant ? { variant: choice.variant } : {}) }, notes }
 }
 
-/** Same model at the nearest level at or below the ceiling, or its standard-speed base: the same-family nearest. */
+/** Try the same model first, then a catalog model from the same family, at or below the requested level. */
 function nearest(parsed: Exclude<Parsed, { kind: "alias" }>, catalog: readonly CatalogModel[], want: string | undefined): Concrete {
   const base =
     parsed.kind === "ref"
       ? catalog.find((entry) => entry.providerID === parsed.providerID && entry.id === parsed.id)
       : modelForSlug(parsed.base, catalog)
-  if (!base) return { notes: [] }
+  const family = base?.family ?? familyOf(parsed.kind === "ref" ? parsed.id : parsed.base)
   const target = want ?? (parsed.kind === "ref" ? parsed.variant : parsed.effort) ?? "xhigh"
-  const choice = chooseVariant(base.variants, target)
-  const variant = choice.ok ? choice.variant : base.variants.toSorted((a, b) => (rankOf(b) ?? -1) - (rankOf(a) ?? -1)).find((entry) => (rankOf(entry) ?? Number.POSITIVE_INFINITY) <= CEILING)
-  if (base.variants.length > 0 && variant === undefined) return { notes: [] }
-  const ref = { providerID: base.providerID, id: base.id, ...(variant ? { variant } : {}) }
+  const options = catalog.flatMap((model) => {
+    if (model.family !== family && familyOf(model.id) !== family) return []
+    const choice = chooseVariant(model.variants, target)
+    if (!choice.ok) return []
+    const ref = { providerID: model.providerID, id: model.id, ...(choice.variant ? { variant: choice.variant } : {}) }
+    return [{ ref, exact: model === base, effort: rankOf(choice.variant) ?? -1 }]
+  })
+  const ref = options.toSorted((a, b) => Number(b.exact) - Number(a.exact) || b.effort - a.effort)[0]?.ref
+  if (!ref) return { notes: [] }
   return { ref, notes: [`fell back to ${formatRef(ref)}, the nearest available model of the same family`] }
 }
 
@@ -408,7 +464,7 @@ function parentChoice(parent: ModelRef | undefined, reason: string, value: strin
   if (fallback) notes.push(`${reason}, so the child runs on the parent's model ${formatRef(parent)}`)
   const rank = rankOf(parent.variant)
   if (rank !== undefined && rank > CEILING)
-    notes.push(`the parent runs at ${parent.variant}, above the xhigh ceiling. The alias keeps the parent's model as configured`)
+    throw new ResolveError(`The parent runs at ${parent.variant}, above the xhigh ceiling. Choose an allowed parent level or map this role explicitly.`)
   return { ref: parent, source: "parent", ...(value ? { value } : {}), notes }
 }
 
@@ -423,7 +479,7 @@ export function resolveRole(input: ResolveInput): Resolved {
     const parsed = parseValue(input.model)
     if (!parsed) throw new ResolveError(`"${input.model}" is not a model reference. Use provider/model or provider/model#variant.`)
     if (parsed.kind === "alias") return parentChoice(input.parent, `model ${input.model} names the parent`, input.model, notes)
-    const result = concrete(input.model, parsed, input.catalog, input.effort)
+    const result = concrete(input.model, parsed, input.catalog, parsed.kind === "ref" && parsed.variant ? undefined : input.effort)
     if (!result.ref) throw new ResolveError(result.notes.join("; "))
     return { ref: result.ref, source: "explicit", value: input.model, notes: [...result.notes] }
   }
@@ -445,6 +501,7 @@ export function resolveRole(input: ResolveInput): Resolved {
   const fallback = DEFAULTS[role][Math.min(index, DEFAULTS[role].length - 1)]!
   if (configured && fallback !== value) candidates.push({ value: fallback, source: "fallback" })
   const parsedFirst = parseValue(value)
+  const fableRestricted = (ref: ModelRef) => !panel && familyOf(ref.id) === "claude-fable"
   for (const candidate of candidates) {
     const parsed = parseValue(candidate.value)
     if (!parsed) {
@@ -455,13 +512,17 @@ export function resolveRole(input: ResolveInput): Resolved {
     const result = concrete(candidate.value, parsed, input.catalog, want)
     notes.push(...result.notes)
     if (result.ref) {
+      if (fableRestricted(result.ref)) {
+        notes.push(`${candidate.value}: outside a panel, Fable requires an explicit request or two failed Opus 5.5 xhigh attempts of the same brief`)
+        continue
+      }
       if (candidate.source === "fallback") notes.push(`used the ${role} default ${candidate.value} in place of ${value}`)
       return { ref: result.ref, source: candidate.source, value: candidate.value, notes }
     }
   }
   if (parsedFirst && parsedFirst.kind !== "alias") {
     const close = nearest(parsedFirst, input.catalog, want)
-    if (close.ref) return { ref: close.ref, source: "fallback", value, notes: [...notes, ...close.notes] }
+    if (close.ref && !fableRestricted(close.ref)) return { ref: close.ref, source: "fallback", value, notes: [...notes, ...close.notes] }
   }
   return parentChoice(input.parent, `no confirmed model for ${role}`, value, notes, true)
 }
@@ -541,6 +602,11 @@ const FEATURES: ReadonlyArray<readonly [string, string]> = [
   ["automation_create", "automations are off (top-level automations: false); heartbeats and event watches need them"],
 ]
 
+export async function requireTodo(ctx: Ctx) {
+  if (!(await ctx.tool.list()).some((tool) => tool.id === "todowrite"))
+    throw new Error("pstack requires OpenCode's todowrite tool. Set experimental.todo to true in opencode.json(c), then retry.")
+}
+
 export interface ModelsHooks {
   readonly written: () => Promise<void>
   /** Anything setup should tell the user, such as IDs another source already defines where the caller runs. */
@@ -583,9 +649,10 @@ export function registerModelsTool(ctx: Ctx, hooks: ModelsHooks) {
       const [roleFile, models, caller] = await Promise.all([readRoleFile(file), catalog(), ctx.session.get({ sessionID: context.sessionID })])
       const parent = caller.model ? { providerID: caller.model.providerID, id: caller.model.id, ...(caller.model.variant ? { variant: caller.model.variant } : {}) } : undefined
       const lines = [
-        roleFile.exists ? `${file} (revision ${roleFile.revision})` : `${file} does not exist, so every role uses its skill default. /setup-pstack writes it.`,
+        roleFile.exists ? `${roleFile.path} (revision ${roleFile.revision})` : `${file} does not exist, so every role uses its skill default. /setup-pstack writes it.`,
+        ...(roleFile.path !== file ? [`Legacy Markdown role file; setup writes the confirmed choices to ${file}.`] : []),
         ...(roleFile.exists && roleFile.defaults !== DEFAULTS_VERSION
-          ? [`It has no "# defaults: ${DEFAULTS_VERSION}" line, so an older setup wrote it. Its lines still apply; rerun /setup-pstack.`]
+          ? [`Defaults revision is ${roleFile.defaults ?? "missing"}, not ${DEFAULTS_VERSION}. Keep custom choices and migrate recognized old defaults in /setup-pstack.`]
           : []),
         ...(roleFile.budget ? [`budget: ${roleFile.budget}`] : []),
       ]
@@ -604,8 +671,9 @@ export function registerModelsTool(ctx: Ctx, hooks: ModelsHooks) {
       }
       if (roleFile.retired.length > 0) lines.push(`Retired roles setup drops: ${roleFile.retired.join("; ")}`)
       if (roleFile.invalid.length > 0) lines.push(`Unreadable lines: ${roleFile.invalid.join("; ")}`)
-      return { content: lines.join("\n"), metadata: { path: file, revision: roleFile.revision, exists: roleFile.exists } }
+      return { content: lines.join("\n"), metadata: { path: roleFile.path, revision: roleFile.revision, exists: roleFile.exists } }
     }
+    await requireTodo(ctx)
     if (!input.budget || !input.roles) throw new Error("write needs budget and roles.")
     const roles = Object.fromEntries(
       Object.entries(input.roles).map(([role, value]) => [role, (typeof value === "string" ? value.split(",") : value).map((entry) => entry.trim()).filter(Boolean)]),

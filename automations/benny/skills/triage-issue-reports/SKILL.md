@@ -33,7 +33,7 @@ Before making a work list or delegating:
 
 1. Read `source_channel_id` from the trigger.
 2. Require it to equal the configured source channel.
-3. Set `SOURCE_THREAD_TS` to `trigger.thread_ts` when present. Otherwise use `trigger.ts`.
+3. Require a new top-level report: when `trigger.thread_ts` is present and differs from `trigger.ts`, stop. Use `trigger.ts` as `SOURCE_THREAD_TS`.
 4. Require a nonempty `SOURCE_THREAD_TS`.
 5. Store `SOURCE_CHANNEL_ID` and `SOURCE_THREAD_TS` as immutable values.
 6. Read the thread and verify that its root has exactly those coordinates.
@@ -143,7 +143,7 @@ Resolve configured team, project, status, and labels at runtime. Do not invent I
 
 ## 7. Dedupe
 
-Always check whether this source permalink is already linked to a tracker issue or a prior triage reply. If so, do not post or create a duplicate.
+Always check whether this source permalink is already linked to a tracker issue or a prior triage reply. Run `bun .opencode/automations/benny/check-verdict.ts <thread.json> <SOURCE_CHANNEL_ID> <SOURCE_THREAD_TS> <triage-user-id>` using a temporary JSON file with the Slack adapter's actual `channel` and `messages` (`ts`, `thread_ts`, `user`, `text`, and deletion metadata). Continue only for `absent`, with no tracker permalink match. Neither the root report nor another author's reply can be a prior verdict, even if it copies a marker or names the triage identity. If the reply coordinates or author cannot be checked, stop before any write.
 
 For bugs and performance reports, search the tracker using:
 

@@ -8,7 +8,7 @@
  *   bun scripts/vendor.ts --check            verify hashes, substitutions, residual tokens and the shipped tree
  *
  * upstream/snapshot holds the exact upstream bytes. Every shipped file is either one of those files unchanged or the
- * result of the ordered exact-match substitutions in upstream/substitutions.json. Any Cursor runtime token left in a
+ * result of the ordered exact-match substitutions in upstream/substitutions.yaml. Any Cursor runtime token left in a
  * shipped file must be covered by an explicit allow entry, so no difference from upstream is silent.
  */
 import { createHash } from "node:crypto"
@@ -265,6 +265,12 @@ export function ownedRoots(outputs: Map<string, Output>) {
 }
 
 const IGNORED = new Set(["node_modules", ".DS_Store"])
+// The attached spec requires this adapter, which has no upstream pstack source.
+const PORT_OWNED = new Set([
+  "skills/create-skill/SKILL.md",
+  "skills/create-skill/validate.ts",
+  "automations/benny/check-verdict.ts",
+])
 
 async function walk(relative: string): Promise<string[]> {
   const absolute = path.join(ROOT, relative)
@@ -345,7 +351,7 @@ async function writeTree(result: BuildResult) {
   let removed = 0
   for (const root of ownedRoots(result.outputs))
     for (const file of await walk(root))
-      if (!result.outputs.has(file)) {
+      if (!result.outputs.has(file) && !PORT_OWNED.has(file)) {
         await rm(path.join(ROOT, file))
         removed++
       }
@@ -354,6 +360,10 @@ async function writeTree(result: BuildResult) {
 
 async function checkTree(result: BuildResult) {
   const problems: string[] = []
+  for (const file of PORT_OWNED) {
+    if (result.outputs.has(file)) problems.push(`${file}: upstream now produces a port-owned path`)
+    if (!(await stat(path.join(ROOT, file)).catch(() => undefined))?.isFile()) problems.push(`${file}: missing port-owned adapter file`)
+  }
   for (const [destination, output] of result.outputs) {
     const target = path.join(ROOT, destination)
     const info = await stat(target).catch(() => undefined)
@@ -368,7 +378,7 @@ async function checkTree(result: BuildResult) {
   }
   for (const root of ownedRoots(result.outputs))
     for (const file of await walk(root))
-      if (!result.outputs.has(file)) problems.push(`${file}: not produced by the vendored build`)
+      if (!result.outputs.has(file) && !PORT_OWNED.has(file)) problems.push(`${file}: not produced by the vendored build`)
   return problems
 }
 

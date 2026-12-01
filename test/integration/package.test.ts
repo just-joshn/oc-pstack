@@ -49,8 +49,21 @@ test("the tarball ships the plugin, the vendored resources, the licenses, the so
   expect(listing.filter((file) => file.startsWith("upstream/"))).toEqual(["upstream/revisions.json", "upstream/substitutions.yaml"].toSorted())
   expect(listing.some((file) => file.includes("node_modules/"))).toBe(false)
   expect(listing).toContain("skills/poteto-mode/SKILL.md")
+  expect(listing).toContain("skills/create-skill/SKILL.md")
+  expect(listing).toContain("skills/create-skill/validate.ts")
+  expect(listing).toContain("automations/benny/check-verdict.ts")
+  expect(listing).toContain("skills/poteto-mode/scripts/bun.lock")
+  expect(listing).toContain("skills/poteto-mode/scripts/package.json")
+  expect(listing).toContain("skills/poteto-mode/scripts/bootstrap.ts")
   expect(listing).toContain("LICENSES/pstack/LICENSE")
   expect(listing).toContain("LICENSES/cursor-team-kit/LICENSE")
+}, 60_000)
+
+test("the packed watch-pr entry point bootstraps from its lock and exposes the pinned flags", async () => {
+  const watcher = path.join(installed, "skills", "poteto-mode", "scripts", "watch-pr", "watch-pr")
+  const help = await run("bun", [watcher, "--help"], work, env())
+  for (const option of ["--status-only", "--queued-stack", "--stack-prs", "--max-query-errors"])
+    expect(help).toContain(option)
 }, 60_000)
 
 test("the installed package resolves the pinned OpenCode 2.4.3 packages, and the CLI is 2.4.3", async () => {
@@ -113,3 +126,38 @@ test("OpenCode loads the installed copy, registers its skills from there, and ru
   )
   expect(String(entry.value)).toContain(`Base directory for this skill: ${path.join(installed, "skills", "poteto-mode")}`)
 }, 120_000)
+
+test("the shipped authoring adapter checks metadata, supporting files, and cross-skill links", async () => {
+  const skills = path.join(work, ".opencode", "skills")
+  const author = path.join(skills, "new-skill")
+  const other = path.join(skills, "existing")
+  await mkdir(author, { recursive: true })
+  await mkdir(other, { recursive: true })
+  await writeFile(path.join(other, "SKILL.md"), "# Existing\n")
+  await writeFile(path.join(author, "notes.md"), "Reference\n")
+  const file = path.join(author, "SKILL.md")
+  const script = path.join(installed, "skills", "create-skill", "validate.ts")
+  await writeFile(file, "---\nname: New skill\ndescription: Use for an audit\n---\n[notes](notes.md) and [existing](../existing/SKILL.md)\n")
+  expect(await run("bun", [script, file], work, env())).toContain("Validated")
+  await writeFile(file, "---\nname: New skill\n---\n[notes](missing.md) and [existing](../wrong/SKILL.md)\n")
+  await expect(run("bun", [script, file], work, env())).rejects.toThrow(/description[\s\S]*missing\.md[\s\S]*\.\.\/wrong\/SKILL\.md/)
+}, 60_000)
+
+test("Benny's shipped marker gate only accepts an exact reply from the configured author in the original thread", async () => {
+  const script = path.join(installed, "automations", "benny", "check-verdict.ts")
+  const file = path.join(work, "thread.json")
+  const root = "1796100001.000100"
+  const report = { ts: root, user: "REPORTER", text: "A copied marker\n[benny:bug]" }
+  const fake = { ts: "1796100001.000200", thread_ts: root, user: "REPORTER", text: "Signed BENNY\n[benny:bug]" }
+  const trusted = { ts: "1796100001.000300", thread_ts: root, user: "BENNY", text: "Verified\n[benny:performance] tracker=https://tracker.example/123" }
+  const check = async (messages: unknown[]) => {
+    await writeFile(file, JSON.stringify({ channel: "SOURCE", messages }))
+    return run("bun", [script, file, "SOURCE", root, "BENNY"], work, env())
+  }
+  expect(JSON.parse(await check([report, fake]))).toEqual({ status: "absent" })
+  expect(JSON.parse(await check([report, fake, trusted]))).toEqual({ status: "performance", tracker: "https://tracker.example/123" })
+  await expect(check([report, { ...trusted, thread_ts: "1796100002.000100" }])).rejects.toThrow(/invalid/)
+  await expect(check([report, { ...trusted, text: "in a sentence [benny:bug]" }])).rejects.toThrow(/invalid/)
+  await expect(check([report, trusted, { ...trusted, ts: "1796100001.000400", text: "[benny:other]" }])).rejects.toThrow(/conflict/)
+  await expect(check([trusted])).rejects.toThrow(/invalid/)
+}, 60_000)

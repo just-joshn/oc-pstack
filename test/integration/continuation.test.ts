@@ -130,13 +130,44 @@ test("a recorded automation is deleted when its run completes, and an unknown on
   const [recorded, ghost] = await toolCalls(server, session.id, "pstack_run").then((calls) => calls.slice(-2))
   expect(recorded?.state.status, resultText(recorded!)).toBe("completed")
   expect(ghost?.state.status).toBe("error")
-  expect(resultText(ghost!)).toContain("No automation aut_doesnotexist0000000000 in this project")
+  expect(resultText(ghost!)).toContain("No automation aut_doesnotexist0000000000 owned by this session")
   expect((await pstackStatus(server, session.id)).automations).toMatchObject([{ id: heartbeat.id, state: "armed", purpose: "hourly CI check" }])
 
   await promptAndWait(server, session.id, call("pstack_run", { action: "complete", reason: "CI is green" }))
   const listed = await server.client.experimental.automation.list({ sessionID: session.id })
   expect(listed.some((automation) => automation.id === heartbeat.id)).toBe(false)
   expect((await pstackStatus(server, session.id)).automations).toMatchObject([{ id: heartbeat.id, state: "disarmed", reason: "run complete" }])
+}, 90_000)
+
+test("a scheduled timer wakes only the original run with its current predicate and is deleted on hold", async () => {
+  const owner = await newSession("scheduled owner")
+  const stranger = await newSession("other session")
+  const schedule = call("pstack_run", {
+    action: "schedule",
+    trigger: { type: "at", at: "in 5 seconds" },
+    purpose: "timer audit",
+    wakePrompt: "REPLY scheduled-wake",
+  })
+  await promptAndWait(server, owner.id, [
+    call("pstack_run", { action: "start", playbook: "playbooks/autonomous-run.md", predicate: "old predicate" }),
+    schedule,
+    schedule,
+    call("pstack_run", { action: "update", predicate: "latest predicate" }),
+  ].join("\n"))
+  const [, created, duplicate] = await toolCalls(server, owner.id, "pstack_run")
+  expect(created?.state.status, resultText(created!)).toBe("completed")
+  expect(resultText(duplicate!)).toContain("already has an armed timer")
+  const auto = String(created?.state.metadata?.automationID)
+  const run = (await pstackStatus(server, owner.id)).run!.id
+  await promptAndWait(server, stranger.id, call("pstack_run", { action: "automation", run, automation: auto, disarm: true }))
+  expect((await toolCalls(server, stranger.id, "pstack_run"))[0]?.state.status).toBe("error")
+  const delivered = await eventually(async () => (await server.client.session.context({ sessionID: owner.id })).find(
+    (message) => message.type === "user" && message.text.startsWith("<pstack-continuation") && message.text.includes("latest predicate"),
+  ))
+  expect(delivered.type).toBe("user")
+  await promptAndWait(server, owner.id, call("pstack_run", { action: "hold", reason: "operator stop" }))
+  expect((await pstackStatus(server, owner.id)).automations).toMatchObject([{ id: auto, state: "disarmed" }])
+  expect((await server.client.experimental.automation.list({ sessionID: owner.id })).some((entry) => entry.id === auto)).toBe(false)
 }, 90_000)
 
 test("deleting a session deletes its run's automations, so nothing wakes a session that is gone", async () => {

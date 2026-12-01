@@ -3,8 +3,8 @@
  *
  *   immediate work remains     `experimental.idle` admits one synthetic continuation
  *   background worker or shell the native notice wakes the session; this hook returns and lets it
- *   time-based heartbeat       a native automation (every, at or cron) that the agent created and recorded
- *   MCP push event             a native event automation, created by the native tool in a local session
+ *   time-based heartbeat       a recorded native automation (every, at or cron)
+ *   MCP push event             a native event automation, admitted under the caller's permissions
  *
  * It keeps pstack's own stop rules, not `/goal`'s: the agent records completion or a genuine dead end with
  * `pstack_run`, and a plateau is a pivot. When a round makes no tool call, the next idle stays quiet until a real
@@ -12,7 +12,11 @@
  * session means another continuation policy already drives it, so this one stands down rather than double-start work.
  */
 import { Goal } from "@opencode/schema/goal"
-import type { Ctx, RunRecord, RunStore } from "./run-state.js"
+import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
+import type { ToolContext } from "@opencode/plugin/promise/tool"
+import { Message } from "@opencode/ai"
+import { Effect } from "effect"
+import type { AutomationRecord, Ctx, RunInput, RunRecord, RunStore } from "./run-state.js"
 
 export interface IdleWork {
   readonly kind: string
@@ -22,6 +26,7 @@ export interface IdleWork {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
 export class Continuation {
+  private readonly scheduling = new Set<string>()
   constructor(
     private readonly ctx: Ctx,
     private readonly store: RunStore,
@@ -86,34 +91,123 @@ export class Continuation {
   /** Checks that the automation exists in this project before the run takes responsibility for disarming it. */
   async record(run: RunRecord, automationID: string, purpose: string) {
     const automations = await this.ctx.experimental.automation.list({ sessionID: run.sessionID })
-    if (!automations.some((automation) => automation.id === automationID))
-      throw new Error(`No automation ${automationID} in this project. Create it with automation_create first.`)
+    const automation = automations.find((entry) => entry.id === automationID && entry.sessionID === run.sessionID)
+    if (!automation) throw new Error(`No automation ${automationID} owned by this session. Create it in the run's owner session first.`)
+    if (automation.action.type !== "prompt" || automation.action.to.session !== run.sessionID)
+      throw new Error("A pstack wake must be a prompt to the original owner session.")
+    if (automation.status === "done") throw new Error(`Automation ${automationID} has already ended.`)
+    const trigger = automation.trigger.type === "event" ? "event" : "timer"
+    const recorded = await this.store.listAutomations(run.id)
+    if ((await this.store.getRun(run.id))?.status !== "active") {
+      await this.ctx.experimental.automation.delete({ automationID })
+      throw new Error(`Run ${run.id} is no longer active; the wake was deleted.`)
+    }
     const now = Date.now()
-    await this.store.putAutomation(run.id, { id: automationID, purpose, state: "armed", created: now, updated: now })
+    const previous = recorded.find((entry) => entry.id === automationID)
+    await this.store.armAutomation(run.id, { id: automationID, purpose, trigger, state: "armed", created: previous?.created ?? now, updated: now })
+  }
+
+  async schedule(run: RunRecord, input: RunInput, context: ToolContext) {
+    const trigger = input.trigger!
+    const purpose = input.purpose!
+    const group = trigger.type === "event" ? "event" : "timer"
+    const key = `${run.id}:${group}`
+    if (this.scheduling.has(key)) throw new Error(`A ${group} for this run is already being scheduled.`)
+    this.scheduling.add(key)
+    try {
+      const native = await this.ctx.experimental.automation.list({ sessionID: run.sessionID })
+      const ended = new Set(native.filter((entry) => entry.status === "done").map((entry) => entry.id))
+      for (const entry of await this.store.listAutomations(run.id)) {
+        if (entry.state === "armed" && ended.has(entry.id))
+          await this.store.putAutomation(run.id, { ...entry, state: "disarmed", reason: "it ended", updated: Date.now() })
+      }
+      if ((await this.store.listAutomations(run.id)).some((entry) => entry.state === "armed" && entry.trigger === group))
+        throw new Error(`This run already has an armed ${group}. Disarm it before replacing it.`)
+      const created = await Effect.runPromise(context.tool.call("automation_create", {
+        name: `pstack: ${purpose}`,
+        trigger,
+        action: { type: "prompt", to: { session: run.sessionID }, prompt: `pstack wake ${run.id}\n${input.wakePrompt ?? ""}` },
+        ...(input.expires ? { expires: input.expires } : {}),
+      }))
+      const automationID = isRecord(created.output) && typeof created.output.id === "string" ? created.output.id : undefined
+      if (!automationID) throw new Error("OpenCode did not return an automation ID; do not claim the wake was armed.")
+      try {
+        await this.record(run, automationID, purpose)
+      } catch (error) {
+        await this.ctx.experimental.automation.delete({ automationID }).catch(() => undefined)
+        throw error
+      }
+      return { content: `Scheduled ${automationID} for run ${run.id}: ${purpose}.`, metadata: { automationID } }
+    } finally {
+      this.scheduling.delete(key)
+    }
+  }
+
+  /** Native automation metadata and the durable record must both match before a queued wake is admitted. */
+  async prepareWake(event: SessionPrompt) {
+    const automation = event.metadata?.automation
+    if (!isRecord(automation) || typeof automation.id !== "string") return
+    const wake = /^pstack wake (run_[a-z0-9]+)\n/.exec(event.prompt.text)
+    if (!wake) return
+    const run = await this.store.getRun(wake[1]!)
+    if (!run || !(await this.isArmed(run, event.sessionID, automation.id))) throw new Error("That pstack wake is no longer armed.")
+    event.prompt.text = `${continuationText(run)}\nRe-read the playbook and verify its gates before acting.\n${event.prompt.text.slice(wake[0].length)}`
+    event.metadata = { ...event.metadata, "oc-pstack-wake": { runID: run.id, automationID: automation.id } }
+    event.delivery = "queue"
+  }
+
+  private async isArmed(run: RunRecord, sessionID: string, automationID: string) {
+    return run.sessionID === sessionID && run.status === "active" && (await this.store.listAutomations(run.id)).some(
+      (entry) => entry.id === automationID && entry.state === "armed",
+    )
+  }
+
+  /** A hold can arrive after OpenCode has queued a wake but before its model turn. */
+  async checkQueuedWake(event: SessionContext) {
+    const index = event.messages.findLastIndex((message) => message.role === "user")
+    const metadata = event.messages[index]?.metadata
+    const wake = metadata?.["oc-pstack-wake"]
+    const idle = metadata?.source === "oc-pstack" && typeof metadata.round === "number"
+    const runID = isRecord(wake) ? wake.runID : idle ? metadata.runID : undefined
+    if (typeof runID !== "string") return
+    const run = await this.store.getRun(runID)
+    if (run && (isRecord(wake) && typeof wake.automationID === "string"
+      ? await this.isArmed(run, event.sessionID, wake.automationID)
+      : run.status === "active" && run.wake.idle && run.sessionID === event.sessionID)) return
+    event.messages.splice(index, event.messages.length - index, Message.user("This queued pstack wake was cancelled. End this turn without doing work."))
+    for (const tool of Object.keys(event.tools)) delete event.tools[tool]
   }
 
   async disarmOne(run: RunRecord, automationID: string, reason: string) {
     const automations = await this.store.listAutomations(run.id)
     const automation = automations.find((entry) => entry.id === automationID)
     if (!automation) throw new Error(`Run ${run.id} has no recorded automation ${automationID}.`)
-    await this.ctx.experimental.automation.delete({ automationID }).catch(() => undefined)
+    await this.delete(run, automation)
     await this.store.putAutomation(run.id, { ...automation, state: "disarmed", reason, updated: Date.now() })
+  }
+
+  private async delete(run: RunRecord, automation: AutomationRecord) {
+    try {
+      await this.ctx.experimental.automation.delete({ automationID: automation.id })
+    } catch (error) {
+      const remaining = await this.ctx.experimental.automation.list({ sessionID: run.sessionID })
+      if (remaining.some((entry) => entry.id === automation.id)) throw error
+    }
   }
 
   /** Deletes the run's armed automations and turns its idle continuation off. Deleting a session does not do this. */
   async disarm(run: RunRecord, reason: string) {
-    for (const automation of await this.store.listAutomations(run.id)) {
-      if (automation.state !== "armed") continue
-      await this.ctx.experimental.automation.delete({ automationID: automation.id }).catch(() => undefined)
-      await this.store.putAutomation(run.id, { ...automation, state: "disarmed", reason, updated: Date.now() })
-    }
+    const armed = (await this.store.listAutomations(run.id)).filter((automation) => automation.state === "armed")
+    const results = await Promise.allSettled(armed.map((automation) => this.disarmOne(run, automation.id, reason)))
     if (run.wake.idle) await this.store.updateRun(run.id, (current) => ({ ...current, wake: { ...current.wake, idle: false } }))
+    const failed = results.flatMap((result, index) => result.status === "rejected" ? [armed[index]!.id] : [])
+    if (failed.length > 0) throw new Error(`Could not delete ${failed.join(", ")}.`)
   }
 
   /** A deleted session stops its runs and their scheduled wakes, so nothing wakes a session that is gone. */
   async sessionDeleted(sessionID: string) {
     const mode = await this.store.getMode(sessionID)
-    const owned = (await this.store.allRuns()).filter((run) => run.sessionID === sessionID || run.id === mode?.runID)
+    const owned = (await this.store.allRuns()).filter((run) => !run.mirrored && (run.sessionID === sessionID || run.id === mode?.runID))
     for (const run of owned) {
       await this.disarm(run, "its session was deleted")
       if (run.status !== "complete" && run.status !== "stopped")
@@ -126,6 +220,7 @@ export class Continuation {
   async reconcile() {
     const runs = await this.store.allRuns()
     for (const run of runs) {
+      if (run.mirrored) continue
       const session = await this.ctx.session.get({ sessionID: run.sessionID }).catch(() => undefined)
       if (!session) {
         await this.sessionDeleted(run.sessionID)
@@ -133,10 +228,14 @@ export class Continuation {
       }
       const recorded = (await this.store.listAutomations(run.id)).filter((automation) => automation.state === "armed")
       if (recorded.length === 0) continue
+      if (run.status !== "active") {
+        await this.disarm(run, `run ${run.status}`).catch(() => undefined)
+        continue
+      }
       // A failed listing proves nothing, so the records stay as they are until a listing succeeds.
       const listed = await this.ctx.experimental.automation.list({ sessionID: run.sessionID }).catch(() => undefined)
       if (!listed) continue
-      const existing = new Set(listed.map((automation) => automation.id))
+      const existing = new Set(listed.filter((automation) => automation.status !== "done").map((automation) => automation.id))
       for (const automation of recorded)
         if (!existing.has(automation.id))
           await this.store.putAutomation(run.id, { ...automation, state: "disarmed", reason: "it no longer exists", updated: Date.now() })
@@ -153,7 +252,7 @@ export function continuationText(run: RunRecord) {
     ...(run.playbook ? [`Playbook: ${run.playbook}`] : []),
     ...(run.predicate ? [`Done predicate: ${run.predicate}`] : []),
     ...(run.phase ? [`Phase: ${run.phase}`] : []),
-    "Take the next atomic step the playbook calls for, verify it against the predicate, and append its row to the decision trail.",
+    "Check that the predicate still needs work. Take the next atomic step the playbook calls for, verify it against the predicate, and append its row to the decision trail.",
     "When the predicate holds on the real artifact, record that with pstack_run (complete, with the evidence). At a genuine dead end, record it with pstack_run (block, with the reason). A plateau is not a stop: pivot past it, and never relax the predicate.",
     "</pstack-continuation>",
   ].join("\n")

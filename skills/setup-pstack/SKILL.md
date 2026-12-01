@@ -5,21 +5,21 @@ description: Configure which models pstack uses per role and at what reasoning b
 
 # Setup pstack
 
-Write `~/.config/opencode/pstack-models.md`, the role file pstack applies to every run, that sets pstack's model per role.
+Write `pstack/models.json` in the OpenCode user config directory, the role file pstack applies to every run, that sets pstack's model per role.
 
 ## Steps
 
 ### 1. Detect available models
 
-Call `pstack_models` with `detect`. It lists the chat models this OpenCode server can run as `provider/model` references, each with its variants and any fast speed model the catalog links to it. That is the dependable source. A detected slug is one of those references with one of its variants, written `provider/model#variant`, and its variant is its effort token. `detect` also lists the OpenCode features pstack needs that are off, such as the `todowrite` tool, so tell the user about each one. If you cannot detect any, ask the user to paste the references they have access to. Never write a real slug you have not confirmed is available. The aliases `inherit-parent` and `auto` are always valid even though they are not detected slugs.
+Call `pstack_models` with `detect`. It lists the chat models this OpenCode server can run as `provider/model` references, each with its variants and any fast speed model the catalog links to it. That is the dependable source. A detected slug is one of those references with one of its variants, written `provider/model#variant`, and its variant is its effort token. `detect` also lists the OpenCode features pstack needs that are off, so tell the user about each one. If `todowrite` is missing, stop setup and ask the user to enable `experimental.todo: true`. If you cannot detect any models, ask the user to paste the references they have access to. Never write a real slug you have not confirmed is available. The aliases `inherit-parent` and `auto` are always valid even though they are not detected slugs.
 
 ### 2. Load current state
 
-The default role-to-model mapping is the rule shape shown in step 5 below. If `~/.config/opencode/pstack-models.md` already exists, read it with `pstack_models` (`read`) and treat its `# budget` line and its role values as the current choices. Otherwise start from those defaults. A line whose role is not in step 5, such as `hardest tasks`, `architect runners`, `reflect tooling`, or `why investigators`, is from a retired role. Drop it.
+The default role-to-model mapping is the rule shape shown in step 5 below. If the role file already exists, read it with `pstack_models` (`read`, including a legacy Markdown role file when `pstack/models.json` does not yet exist) and treat its budget and its role values as the current choices. Otherwise start from those defaults. A line whose role is not in step 5, such as `hardest tasks`, `architect runners`, `reflect tooling`, or `why investigators`, is from a retired role. Drop it.
 
 Older defaults put another Gemini model, then `gemini-4-neon-high`, in the panel seat. So in any rule, a `gemini-4-neon-high` entry, or a `gemini-4-*` entry other than `gemini-4-neon-*`, in a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`) is an old default. Each one becomes `gemini-4-neon-xhigh`. A Gemini 4 Neon entry at any other level is the user's choice and stays. Tell the user which entries you replaced.
 
-A rule without the `# defaults: 3` line comes from an older setup. That setup wrote a line for every role, so some of its values are old defaults, not choices. Before step 3, replace these values:
+A role file without defaults revision 3 comes from an older setup. That setup wrote a line for every role, so some of its values are old defaults, not choices. Before step 3, replace these values:
 
 - An `arena cross-judge pool` list of exactly one `claude-fable-*` entry, one `claude-opus-*` entry, and one `gemini-*` entry, in any order, takes the role's step 5 list. Fable and Opus are one vendor, so the Fable entry could judge only where the Opus entry also could.
 - A `# budget: unlimited` line becomes `large`, because no role runs above `xhigh`.
@@ -45,13 +45,11 @@ Every real slug written must be in the detected set and at `xhigh` or below. `in
 
 ### 5. Write the rule
 
-Write `~/.config/opencode/pstack-models.md` with `pstack_models` (`write`), passing the budget label and one value per role. It checks every real value against the detected set and the `xhigh` ceiling, then replaces the whole file at once with the `# defaults: 3` line, a `# budget` line with the chosen label and the effort that label names, and one line per role, using the same labels poteto-mode uses. Overwrite the whole file so re-runs stay idempotent. Shape, where a written real value is its confirmed `provider/model#variant` reference:
+Write `pstack/models.json` with `pstack_models` (`write`), passing the confirmed budget and every role. It checks each real `provider/model#variant` value against the detected set and the `xhigh` ceiling, then atomically replaces the whole JSON file (`defaults: 3`, `budget`, and `roles`, with arrays for panel roles). The table below names the original policy defaults to map against the catalog; do not write these slugs to the JSON file:
+
+Use `general` for `auto` and `inherit-parent`; alias entries in a panel list still count toward its fan-out.
 
 ```
-# pstack model configuration. One line per role. Delete a line to fall back to the skill default.
-# `inherit-parent` or `auto` as a value: the role runs on the parent chat model (`pstack_spawn` passes the parent's model, and you spawn `general`). Alias entries in a panel list still count toward its fan-out.
-# defaults: 3
-# budget: large (xhigh)
 feature, refactoring: claude-opus-5-5-xhigh-fast
 bug-fix: claude-opus-5-5-xhigh-fast
 perf-issue: claude-opus-5-5-xhigh-fast

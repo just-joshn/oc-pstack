@@ -102,7 +102,7 @@ rules:
     find: |-
       **Defaults for every `Task` call.** `run_in_background: true`, agent mode (readonly strips MCP), file pointers not inlined context, and an explicit model per role, Project workers included. `/setup-pstack` writes `~/.cursor/rules/pstack-models.mdc`, whose
     replace: |-
-      **Defaults for every `pstack_spawn` call.** A background run (every native subagent runs in the background), a full-tool agent (the read-only `explore` strips MCP), file pointers not inlined context, and an explicit `role` per call, remote host workers included. `/setup-pstack` writes `~/.config/opencode/pstack-models.md`, whose
+      **Defaults for every `pstack_spawn` call.** A background run (every native subagent runs in the background), a full-tool agent unless the step calls for `readOnly`, file pointers not inlined context, and an explicit `role` per call, remote host workers included. `/setup-pstack` writes `pstack/models.json` in the OpenCode user config directory, whose
   - id: poteto-mode.alias
     file: pstack/skills/poteto-mode/SKILL.md
     count: 1
@@ -111,7 +111,16 @@ rules:
     find: |-
       so omit `model` and spawn `generalPurpose`, because `poteto-agent` defaults to Opus 5.5.
     replace: |-
-      so `pstack_spawn` passes the parent's model and you spawn `general`, because `poteto-agent` defaults to Opus 5.5.
+      so use `general` without a model override. If the parent exceeds xhigh, use an allowed parent level or map the role explicitly.
+  - id: poteto-mode.model-revision
+    file: pstack/skills/poteto-mode/SKILL.md
+    count: 1
+    spec: "Model setup and role resolution · defaults revision 3"
+    why: "The JSON setting replaces the Markdown defaults comment; keep the reminder for legacy files."
+    find: |-
+      If the rule has no `# defaults: 3` line, an older setup wrote it.
+    replace: |-
+      If `pstack_models` (`read`) reports an older defaults revision, an older setup wrote the file.
   - id: poteto-mode.reject
     file: pstack/skills/poteto-mode/SKILL.md
     count: 1
@@ -248,7 +257,7 @@ rules:
     find: |-
       Write `~/.cursor/rules/pstack-models.mdc`, an always-applied rule that sets pstack's model per role.
     replace: |-
-      Write `~/.config/opencode/pstack-models.md`, the role file pstack applies to every run, that sets pstack's model per role.
+      Write `pstack/models.json` in the OpenCode user config directory, the role file pstack applies to every run, that sets pstack's model per role.
   - id: setup-pstack.detect
     file: pstack/skills/setup-pstack/SKILL.md
     count: 1
@@ -257,7 +266,7 @@ rules:
     find: |-
       Enumerate the model slugs you can pass to a `Task` subagent in this session. That is the dependable source. If Cursor also exposes a models API or CLI that lists the user's entitled models, prefer it for completeness. If you cannot detect any, ask the user to paste the slugs they have access to.
     replace: |-
-      Call `pstack_models` with `detect`. It lists the chat models this OpenCode server can run as `provider/model` references, each with its variants and any fast speed model the catalog links to it. That is the dependable source. A detected slug is one of those references with one of its variants, written `provider/model#variant`, and its variant is its effort token. `detect` also lists the OpenCode features pstack needs that are off, such as the `todowrite` tool, so tell the user about each one. If you cannot detect any, ask the user to paste the references they have access to.
+      Call `pstack_models` with `detect`. It lists the chat models this OpenCode server can run as `provider/model` references, each with its variants and any fast speed model the catalog links to it. That is the dependable source. A detected slug is one of those references with one of its variants, written `provider/model#variant`, and its variant is its effort token. `detect` also lists the OpenCode features pstack needs that are off, so tell the user about each one. If `todowrite` is missing, stop setup and ask the user to enable `experimental.todo: true`. If you cannot detect any models, ask the user to paste the references they have access to.
   - id: setup-pstack.load
     file: pstack/skills/setup-pstack/SKILL.md
     count: 1
@@ -266,7 +275,25 @@ rules:
     find: |-
       If `~/.cursor/rules/pstack-models.mdc` already exists, read it
     replace: |-
-      If `~/.config/opencode/pstack-models.md` already exists, read it with `pstack_models` (`read`)
+      If the role file already exists, read it with `pstack_models` (`read`, including a legacy Markdown role file when `pstack/models.json` does not yet exist)
+  - id: setup-pstack.config-fields
+    file: pstack/skills/setup-pstack/SKILL.md
+    count: 1
+    spec: "Model setup and role resolution"
+    why: "JSON fields replace Markdown marker lines, preserving defaults migrations and the budget ladder."
+    find: |-
+      its `# budget` line and its role values as the current choices.
+    replace: |-
+      its budget and its role values as the current choices.
+  - id: setup-pstack.defaults-version
+    file: pstack/skills/setup-pstack/SKILL.md
+    count: 1
+    spec: "Model setup and role resolution"
+    why: "The native JSON file stores the upstream defaults revision as a number."
+    find: |-
+      A rule without the `# defaults: 3` line comes from an older setup.
+    replace: |-
+      A role file without defaults revision 3 comes from an older setup.
   - id: setup-pstack.question
     file: pstack/skills/setup-pstack/SKILL.md
     count: 2
@@ -302,31 +329,26 @@ rules:
     find: |-
       Write `~/.cursor/rules/pstack-models.mdc` with `alwaysApply: true`, the `# defaults: 3` line, a `# budget` line with the chosen label and the effort that label names, and one line per role, using the same labels poteto-mode uses. Overwrite the whole file so re-runs stay idempotent. Shape:
     replace: |-
-      Write `~/.config/opencode/pstack-models.md` with `pstack_models` (`write`), passing the budget label and one value per role. It checks every real value against the detected set and the `xhigh` ceiling, then replaces the whole file at once with the `# defaults: 3` line, a `# budget` line with the chosen label and the effort that label names, and one line per role, using the same labels poteto-mode uses. Overwrite the whole file so re-runs stay idempotent. Shape, where a written real value is its confirmed `provider/model#variant` reference:
-  - id: setup-pstack.frontmatter
+      Write `pstack/models.json` with `pstack_models` (`write`), passing the confirmed budget and every role. It checks each real `provider/model#variant` value against the detected set and the `xhigh` ceiling, then atomically replaces the whole JSON file (`defaults: 3`, `budget`, and `roles`, with arrays for panel roles). The table below names the original policy defaults to map against the catalog; do not write these slugs to the JSON file:
+  - id: setup-pstack.example
     file: pstack/skills/setup-pstack/SKILL.md
     count: 1
     spec: "2 (Always-applied model rule)"
-    why: "Cursor rule frontmatter has no meaning in the role file."
+    why: "This table names the pinned default policies; it is no longer a template to write."
     find: |-
       ```
       ---
       description: pstack per-role model choices (overrides skill defaults)
       alwaysApply: true
       ---
-      # pstack model configuration.
+      # pstack model configuration. One line per role. Delete a line to fall back to the skill default.
+      # `inherit-parent` or `auto` as a value: the role runs on the parent chat model (omit Task `model` and spawn `generalPurpose`). Alias entries in a panel list still count toward its fan-out.
+      # defaults: 3
+      # budget: large (xhigh)
     replace: |-
+      Use `general` for `auto` and `inherit-parent`; alias entries in a panel list still count toward its fan-out.
+
       ```
-      # pstack model configuration.
-  - id: setup-pstack.alias-comment
-    file: pstack/skills/setup-pstack/SKILL.md
-    count: 1
-    spec: "2 (Task.model, generalPurpose)"
-    why: "pstack_spawn passes the parent model for alias roles."
-    find: |-
-      (omit Task `model` and spawn `generalPurpose`)
-    replace: |-
-      (`pstack_spawn` passes the parent's model, and you spawn `general`)
   - id: setup-pstack.confirm
     file: pstack/skills/setup-pstack/SKILL.md
     count: 1
@@ -355,7 +377,7 @@ rules:
     find: |-
       Pick the runners from the `arena runners` line in `~/.cursor/rules/pstack-models.mdc`, by default
     replace: |-
-      Pick the runners from the `arena runners` line in `~/.config/opencode/pstack-models.md`, by default
+      Pick the runners from the `arena runners` role in `pstack/models.json` (`pstack_models` with `read`), by default
   - id: arena.runners-spawn
     file: pstack/skills/arena/SKILL.md
     count: 1
@@ -373,16 +395,16 @@ rules:
     find: |-
       Spawn all N subagents in one message with `run_in_background: true`, each with
     replace: |-
-      Spawn all N subagents with `pstack_spawn` in one message, each with
+      Set `directory` to each worker's prepared worktree or separate temporary output directory. Spawn all N subagents with `pstack_spawn` in one message, each with
   - id: arena.judge
     file: pstack/skills/arena/SKILL.md
     count: 1
     spec: "15 (cross-judge is read-only in purpose; a real restriction requires native permissions)"
-    why: "Native explore denies edit tools but keeps shell, so the brief carries the no-edit rule."
+    why: "Native permissions enforce a read-only judge and the resolver requires another known vendor."
     find: |-
       spawn one readonly judge from the `arena cross-judge pool` line in `~/.cursor/rules/pstack-models.mdc`, by default
     replace: |-
-      spawn one readonly judge (`agent: "explore"`, which keeps `shell`, so its brief says not to edit files) with `role: "arena cross-judge pool"` and its entry's `seat`, from the `arena cross-judge pool` line in `~/.config/opencode/pstack-models.md`, by default
+      spawn one readonly judge (`agent: "explore"`, `readOnly: true`) with `role: "arena cross-judge pool"` and its entry's `seat`, from the `arena cross-judge pool` role in `pstack/models.json` (`pstack_models` with `read`), by default
   - id: arena.judge-reject
     file: pstack/skills/arena/SKILL.md
     count: 1
@@ -392,6 +414,15 @@ rules:
       If the Task tool rejects a slug, use the nearest valid slug of the same family, then the next such entry,
     replace: |-
       If `pstack_spawn` rejects a model, use the nearest valid slug of the same family, then the next such entry,
+  - id: arena.unknown-parent-vendor
+    file: pstack/skills/arena/SKILL.md
+    count: 1
+    spec: "Arena · synthesis workflow"
+    why: "The attached chart requires a confirmed different vendor and allows skipping the judge with a note."
+    find: |-
+      If you do not know the parent's model, use the first real slug and say that the vendor check did not run.
+    replace: |-
+      If you cannot establish a different vendor, skip the judge and say why.
   - id: swarm.todowrite
     file: pstack/skills/swarm/SKILL.md
     count: 1
@@ -409,7 +440,7 @@ rules:
     find: |-
       Pick the worker model from the `swarm workers` line in `~/.cursor/rules/pstack-models.mdc`.
     replace: |-
-      Pick the worker model from the `swarm workers` line in `~/.config/opencode/pstack-models.md`.
+      Pick the worker model from the `swarm workers` role in `pstack/models.json` (`pstack_models` with `read`).
   - id: swarm.reject
     file: pstack/skills/swarm/SKILL.md
     count: 1
@@ -423,11 +454,11 @@ rules:
     file: pstack/skills/swarm/SKILL.md
     count: 1
     spec: "2 (environment: cloud, environment: local), 8 (local and remote execution parity), 15"
-    why: "Cloud workers become workers on a provisioned remote OpenCode host; without one, an isolated worktree is a disclosed local fallback."
+    why: "The attached Swarm chart requires provisioned remote execution by default and local placement only for a task that needs it."
     find: |-
       Spawn all N workers in one message with `subagent_type: generalPurpose`, `environment: "cloud"`, `run_in_background: true`, and the step 3 model, left unset for `auto` or `inherit-parent`. Use `environment: "local"` only when the worker needs access to something on the user's computer.
     replace: |-
-      Spawn all N workers in one message with `pstack_spawn`, `agent: "general"`, `role: "swarm workers"` for the step 3 model (left unset for `auto` or `inherit-parent`), and an isolated `host`, a provisioned remote OpenCode host. Without one, give each worker its own `worktree` and say that the run used local isolation in place of cloud workers. Run a worker in place, with no `host` or `worktree`, only when it needs access to something on the user's computer.
+      Spawn all N workers in one message with `pstack_spawn`, `agent: "general"`, `role: "swarm workers"` for the step 3 model, and `host: "auto"` (or a named provisioned remote host). Run a worker locally only when the task requires access to something on the user's computer; say what it needs and give writable workers isolated worktrees. If the required remote placement is unavailable, report `BLOCKED`, not a local substitute.
   - id: swarm.base-branch
     file: pstack/skills/swarm/SKILL.md
     count: 1
@@ -436,7 +467,7 @@ rules:
     find: |-
       When a worker must start from a non-default pushed branch, pass `cloud_base_branch`.
     replace: |-
-      When a worker must start from a non-default pushed branch, pass it as `ref`.
+      For each remote worker, pass the pushed branch as `ref` and the exact expected `sha`, including when the branch is the default.
   - id: interrogate.adversary
     file: pstack/skills/interrogate/SKILL.md
     count: 1
@@ -452,20 +483,29 @@ rules:
     file: pstack/skills/no-comments/SKILL.md
     count: 1
     spec: "2 (Task), 18 (native comment-sicko profile)"
-    why: "pstack_spawn with the native comment-sicko profile."
+    why: "The native comment-sicko profile reviews the actual scoped diff, including uncommitted work, in its own checkout."
     find: |-
       1. Spawn `Task` with `subagent_type: "comment-sicko"`.
     replace: |-
-      1. Spawn `pstack_spawn` with `agent: "comment-sicko"`.
+      1. Prepare a worktree with the scoped changes, including uncommitted edits. Record its starting diff. Spawn `pstack_spawn` with `agent: "comment-sicko"` and `directory` set to that worktree.
+  - id: no-comments.apply-reviewed-diff
+    file: pstack/skills/no-comments/SKILL.md
+    count: 1
+    spec: "No-comments · parent reviews, keeps accepted edits only"
+    why: "Transfer vetted comment changes from the isolated checkout without importing application edits."
+    find: |-
+      2. Inspect its report and diff.
+    replace: |-
+      2. Inspect its report and diff against the starting state. Bring back only the accepted comment edits, then recheck the parent diff.
   - id: how.explore
     file: pstack/skills/how/SKILL.md
     count: 1
     spec: "2 (generalPurpose), 15 (read-only needs native permissions)"
-    why: "Native explore is the read-only explorer; it keeps shell, so the parent checks the tree."
+    why: "Use native explore with the port's read-only tool permissions and standard kickoff."
     find: |-
       Spawn one Task subagent with `subagent_type: generalPurpose` and `readonly: true` that explores and explains in one pass.
     replace: |-
-      Spawn one native `subagent` with `agent: "explore"`, the read-only explorer, that explores and explains in one pass. It keeps `shell`, so check `git status` afterward.
+      Spawn one `pstack_spawn` worker with `agent: "explore"` and `readOnly: true` that explores and explains in one pass.
   - id: figure-it-out.todowrite-open
     file: pstack/skills/figure-it-out/SKILL.md
     count: 1
@@ -582,7 +622,7 @@ rules:
     find: |-
       Locate the active workspace's transcripts before fanning out. The system prompt names the workspace's `agent-transcripts/` directory. Use only that path. Don't glob across `~/.cursor/projects/*/`. That crosses workspace boundaries and reads private chats from unrelated projects.
     replace: |-
-      Locate the active workspace's sessions before fanning out. `opencode api session.list --param directory=<workspace path> --param order=desc` lists them. Use only that workspace. Don't read sessions listed under other directories. That crosses workspace boundaries and reads private chats from unrelated projects.
+      Locate the active workspace's sessions before fanning out. `pstack_history` (`list`) scopes the native session list to this project and directory. Use only that workspace. Don't read sessions listed under other directories. That crosses workspace boundaries and reads private chats from unrelated projects.
   - id: automate-me.slices
     file: pstack/skills/automate-me/SKILL.md
     count: 1
@@ -591,7 +631,7 @@ rules:
     find: |-
       reads transcripts from the workspace-scoped path the parent provides,
     replace: |-
-      reads transcripts (`opencode api experimental.session.export --param sessionID=<id>`) from the workspace-scoped session list the parent provides,
+      reads transcripts (`pstack_history` with `context` and the selected session ID) from the workspace-scoped session list the parent provides,
   - id: automate-me.question
     file: pstack/skills/automate-me/SKILL.md
     count: 1
@@ -739,7 +779,7 @@ rules:
     find: |-
       2. Pick the wake mechanism using Cursor's `/loop` command (a built-in, not a pstack skill).
     replace: |-
-      2. Pick the wake mechanism using the pstack continuation (`pstack_run` with `wake`, a plugin mechanism, not OpenCode's `/goal`). Each heartbeat or event watch is a native automation (`automation_create`) that you record with `pstack_run`.
+      2. Pick the wake mechanism using `pstack_run` with `schedule`. It creates a native OpenCode automation bound to this session and run. Record the predicate and playbook first. Use an `every` trigger for a heartbeat, or an `event` trigger only when a connected MCP server advertises the event and the operator authorizes the watch. Report blocked scheduling if automations are disabled; do not claim a wake ran.
   - id: autonomous-run.question
     file: pstack/skills/poteto-mode/playbooks/autonomous-run.md
     count: 1
@@ -753,11 +793,20 @@ rules:
     file: pstack/skills/poteto-mode/playbooks/autopilot-full.md
     count: 1
     spec: "2 (environment: cloud), 8, 24"
-    why: "Owners run on provisioned remote OpenCode hosts; a local worktree is a disclosed fallback."
+    why: "The attached Autopilot charts require remote owners off trunk with independent checkouts."
     find: |-
       Each owner is a Cursor cloud agent that builds,
     replace: |-
-      Each owner is an independent `pstack_spawn` worker on its own provisioned remote OpenCode `host` (without one, its own `worktree`, and say that the run used local isolation) that builds,
+      Each owner is an independent `pstack_spawn` worker in its own checkout on a provisioned remote OpenCode `host` (`"auto"` selects the configured default; pass trunk as `ref` and its exact `sha`). If that placement is unavailable report `BLOCKED`. Each owner builds,
+  - id: autopilot-full.grant
+    file: pstack/skills/poteto-mode/playbooks/autopilot-full.md
+    count: 1
+    spec: "Autopilot-full · operator grants queue scope and gates"
+    why: "Use the native permission prompt and durable pstack grant for the same upstream operator gate."
+    find: |-
+      A request to state the plan is not a go.
+    replace: |-
+      A request to state the plan is not a go. On explicit go, record the operator's queue scope and gates with `pstack_grant` before notifying owners of their approved scope. In the no-merge Autopilot-stack variant, ask for no merge grant.
   - id: autopilot-full.deslop
     file: pstack/skills/poteto-mode/playbooks/autopilot-full.md
     count: 1
@@ -775,7 +824,7 @@ rules:
     find: |-
       start a decision trail in the root agent's store (path in the system prompt) per the **show-me-your-work** skill,
     replace: |-
-      start a decision trail per the **show-me-your-work** skill and record its path in the root's pstack run (`pstack_run`, with the run ID from your brief),
+      start a decision trail per the **show-me-your-work** skill and record its path, branch, pushed head SHA and receipt in the root's pstack run (`pstack_run` with `update`, `trail`, `branch`, `checkpoint`, `receipt`, and the run ID from your brief),
   - id: autopilot-full.records
     file: pstack/skills/poteto-mode/playbooks/autopilot-full.md
     count: 1
@@ -802,7 +851,16 @@ rules:
     find: |-
       On the operator's go, arm `/loop 1h` to audit until no delegated work is left,
     replace: |-
-      On the operator's go, create one native automation (`automation_create`, trigger `every: "1 hour"`, a prompt to this session) and record it with `pstack_run` to audit until no delegated work is left,
+      On the operator's go, schedule one native wake with `pstack_run` (`schedule`, trigger `{type: "every", every: "1 hour"}`, restating the audit in `wakePrompt`) to audit this run until no delegated work is left,
+  - id: autopilot-full.audit-inventory
+    file: pstack/skills/poteto-mode/playbooks/autopilot-full.md
+    count: 1
+    spec: "Autopilot-full · audit every owner and leaf by durable side effects"
+    why: "Read the scoped worker tree and their receipts from the native run, then check the actual forge and artifact."
+    find: |-
+      It probes every agent, down to the leaf lanes, and judges each by its side effects,
+    replace: |-
+      It reads the root's worker inventory from `pstack_run` (`status`) and probes every agent, down to the leaf lanes. Read back pushed refs and heads from the forge and inspect the decision trails. Judge each by its side effects,
   - id: autopilot-full.hold
     file: pstack/skills/poteto-mode/playbooks/autopilot-full.md
     count: 1
@@ -811,16 +869,25 @@ rules:
     find: |-
       A hold reaches every owner as a zero-writes order.
     replace: |-
-      A hold reaches every owner as a zero-writes order, and `pstack_run` with `hold` makes the plugin deny their writes and disarm the run's automations.
+      A hold reaches every owner as a zero-writes order. `pstack_run` with `hold` revokes grants, stops the run's native automations and interrupts its workers without deleting their histories. If any host cannot confirm the stop, report it.
   - id: shipping.verifier
     file: pstack/skills/poteto-mode/playbooks/shipping.md
     count: 1
     spec: "2 (environment: cloud), 23 (local-only proof is not an undisclosed substitute)"
-    why: "Verifiers run on provisioned remote OpenCode hosts; a local worktree is a disclosed fallback."
+    why: "The attached Shipping chart requires remote verifiers at the actual PR refs."
     find: |-
       One verifier per PR, each a Cursor cloud agent, runs the change
     replace: |-
-      One verifier per PR, each an independent `pstack_spawn` worker on a provisioned remote OpenCode `host` (a local `worktree` only as a disclosed fallback), runs the change
+      One verifier per PR, each an independent `pstack_spawn` worker on a provisioned remote OpenCode `host` (`"auto"` selects the configured default; pass the actual head `ref` and `sha`, and give it the actual parent ref), runs the change
+  - id: shipping.grant
+    file: pstack/skills/poteto-mode/playbooks/shipping.md
+    count: 1
+    spec: "Shipping · independent passing verdict; native permission rules"
+    why: "The native permission prompt records the operator's scope and does not treat a verifier's PASS as authority to merge."
+    find: |-
+      Always merge the run's lowest unmerged PR,
+    replace: |-
+      Before any merge, confirm the operator's scope with `pstack_grant`, naming the PRs it covers. The retarget and force-push of the next PR also require the operator's scope for that action. Always merge the run's lowest unmerged PR,
   - id: shipping.control
     file: pstack/skills/poteto-mode/playbooks/shipping.md
     count: 1
@@ -830,24 +897,33 @@ rules:
       (such as `control-ui` or `control-cli` from `cursor-team-kit`)
     replace: |-
       (such as `control-ui` or `control-cli`, bundled from Team Kit)
+  - id: shipping.blocked
+    file: pstack/skills/poteto-mode/playbooks/shipping.md
+    count: 1
+    spec: "Shipping · independent remote verifier required"
+    why: "Required placement and proof cannot be replaced by a local run."
+    find: |-
+      Only a verdict from an agent that did not write the code counts,
+    replace: |-
+      If the remote verifier cannot start at those refs, report `BLOCKED` for that PR; it is outside the verified ceiling. Only a verdict from an agent that did not write the code counts,
   - id: shipping.watcher
     file: pstack/skills/poteto-mode/playbooks/shipping.md
     count: 1
     spec: "2 (Shell watcher), 22"
-    why: "A native background shell job wakes the session when the watcher exits."
+    why: "A scoped native automation wakes the owner to drive the unchanged watcher with the frozen queue."
     find: |-
       watch the run with `scripts/watch-pr/watch-pr --queued-stack` under `/loop` until it reports `COMPLETE` at the ceiling.
     replace: |-
-      watch the run with `scripts/watch-pr/watch-pr --queued-stack` as a background `shell` job, which wakes you when it exits, until it reports `COMPLETE` at the ceiling.
+      watch the run with `scripts/watch-pr/watch-pr --queued-stack` until it reports `COMPLETE` at the ceiling. Use `pstack_run` with `schedule` to wake this owner with the frozen `--stack-prs` list and invoke the watcher as a native background `shell` job. If the job is already running, do not start a duplicate. Disarm the wake at `COMPLETE`, hold, or stop.
   - id: session-pickup.trail
     file: pstack/skills/poteto-mode/playbooks/session-pickup.md
     count: 1
     spec: "2 (Audit transcript), 25 (locate native session ID, pushed branch or decision trail)"
-    why: "Native sessions and the pstack run record replace Cursor transcripts and cloud-agent URLs."
+    why: "pstack_history reads native project- and directory-scoped sessions on the current server, and known remote workers only."
     find: |-
       A local transcript under the active workspace's `agent-transcripts/` directory (the system prompt names the path. Do not glob across `~/.cursor/projects/*/`, that crosses workspace boundaries and reads private chats from unrelated projects), a cloud-agent URL, or a pushed branch.
     replace: |-
-      A native OpenCode session in this workspace (`opencode api session.list --param directory=<workspace path> --param order=desc` lists them and `opencode api experimental.session.export --param sessionID=<id>` reads one. Do not read sessions listed under other directories, that crosses workspace boundaries and reads private chats from unrelated projects), its pstack run record (`pstack_run` with `status`), a remote host session, or a pushed branch.
+      A native OpenCode session in this workspace (`pstack_history` with `list` for this exact directory, then `context` for its ID), its pstack run record (`pstack_run` with `status`), a known remote worker (`pstack_history` with `context` and its recorded session ID), or a pushed branch. Do not read unrelated projects or directories.
   - id: session-pickup.jobs
     file: pstack/skills/poteto-mode/playbooks/session-pickup.md
     count: 1
@@ -861,11 +937,11 @@ rules:
     file: pstack/skills/poteto-mode/playbooks/eval.md
     count: 1
     spec: "2 (Audit transcript), 16 (use actual OpenCode session messages)"
-    why: "Native session export."
+    why: "The plugin reads native tool records from the known candidate sessions, including known remote children."
     find: |-
       Read each candidate's local transcript under the active workspace's `agent-transcripts/` directory (the system prompt names this path). Do not glob across `~/.cursor/projects/*/`. That crosses workspace boundaries and reads private chats from unrelated projects.
     replace: |-
-      Read each candidate's native session transcript with `opencode api experimental.session.export --param sessionID=<candidate session>`. Do not read sessions outside this eval. That crosses workspace boundaries and reads private chats from unrelated projects.
+      Read each candidate's native session transcript with `pstack_history` (`context` with the recorded candidate session ID). Do not read sessions outside this eval. That crosses workspace boundaries and reads private chats from unrelated projects.
   - id: bug-fix.loop
     file: pstack/skills/poteto-mode/playbooks/bug-fix.md
     count: 1
@@ -874,7 +950,7 @@ rules:
     find: |-
       Drive a long or stubborn hunt with Cursor's `/loop` command.
     replace: |-
-      Drive a long or stubborn hunt with the pstack continuation (`pstack_run` with `wake`).
+      Drive a long or stubborn hunt with a native automation wake (`pstack_run` with `schedule`).
   - id: visual-parity.loop
     file: pstack/skills/poteto-mode/playbooks/visual-parity.md
     count: 1
@@ -883,7 +959,16 @@ rules:
     find: |-
       `/loop` per component until the diff is zero.
     replace: |-
-      Drive each component with the pstack continuation (`pstack_run` with `wake`) until the diff is zero.
+      Drive each component with its own native automation wake (`pstack_run` with `schedule`); disarm it when the pixel diff is zero or the operator stops. If unavailable, use a foreground loop only with the operator's explicit approval.
+  - id: pause-safely.interrupt
+    file: pstack/skills/poteto-mode/playbooks/pause-safely.md
+    count: 1
+    spec: "Pause safely · stop wakes and interrupt delegates at a safe boundary"
+    why: "The native run hold interrupts session execution and removes scheduled wakes without deleting histories."
+    find: |-
+      Start nothing new, and cancel any nested subagents.
+    replace: |-
+      Start nothing new. At that boundary, use `pstack_run` with `hold` to interrupt the run's workers and disarm its wakes without deleting session histories.
   - id: opening-a-pr.deslop
     file: pstack/skills/poteto-mode/playbooks/opening-a-pr.md
     count: 1
@@ -897,11 +982,11 @@ rules:
     file: pstack/skills/poteto-mode/playbooks/authoring-a-skill.md
     count: 1
     spec: "2 (/create-skill), 16"
-    why: "Native SKILL.md authoring and discovery; no fake Cursor built-in."
+    why: "The attached Authoring a skill chart requires this packaged V2 authoring and validation adapter."
     find: |-
       1. Use the **create-skill** skill (Cursor's built-in for authoring SKILL.md files).
     replace: |-
-      1. Write a native OpenCode `SKILL.md` under a skill root such as `.opencode/skills/<id>/` (https://opencode.ai/docs/skills), and confirm OpenCode discovers its ID.
+      1. Load the bundled **create-skill** skill by ID. Use its OpenCode `SKILL.md` authoring instructions and run its validator before proceeding.
   - id: worktree-cleanup.inventory
     file: pstack/skills/poteto-mode/playbooks/worktree-cleanup.md
     count: 1
@@ -910,7 +995,7 @@ rules:
     find: |-
       misses one that lives at `.cursor/worktrees/myrepo/x` (principle-encode-lessons-in-structure).
     replace: |-
-      misses one that OpenCode created in its configured worktree directory (principle-encode-lessons-in-structure). Compare OpenCode's own inventory too (the `worktree_list` tool), because it records which strategy owns each worktree.
+      misses one that OpenCode created in its configured worktree directory (principle-encode-lessons-in-structure). Use `pstack_history` with `worktrees` to refresh OpenCode's inventory for this project and compare the recorded paths and strategies with Git's inventory. Save that JSON to a temporary file and pass `--sessions-json <file>` to the audit so it uses these scoped session records.
   - id: worktree-cleanup.session-column
     file: pstack/skills/poteto-mode/playbooks/worktree-cleanup.md
     count: 1
@@ -928,7 +1013,7 @@ rules:
     find: |-
       Get that set from the user or sidebar and cross-check every candidate.
     replace: |-
-      Get that set from the user or sidebar, add the running sessions (`opencode api session.active`) and the workers pstack runs record (`pstack_run` with `status`), and cross-check every candidate.
+      Get the pinned and protected set from the user or sidebar. Add the active sessions and worker descendants from `pstack_history` (`worktrees`) and cross-check every candidate. If a protection status cannot be established, ask before removing the worktree.
   - id: worktree-cleanup.verify
     file: pstack/skills/poteto-mode/playbooks/worktree-cleanup.md
     count: 1
@@ -937,7 +1022,7 @@ rules:
     find: |-
       fan subagents out to read the transcripts and report whether the chat is pinned or ongoing
     replace: |-
-      fan subagents out to read the session transcripts (`opencode api experimental.session.export --param sessionID=<id>`) and report whether the session is pinned or ongoing
+      fan subagents out to read the scoped native session transcripts (`pstack_history` with `context`, the recorded worktree directory and session ID) and report whether the session is pinned or ongoing
   - id: worktree-cleanup.remove
     file: pstack/skills/poteto-mode/playbooks/worktree-cleanup.md
     count: 1
@@ -976,23 +1061,54 @@ rules:
     replace: |-
       # state, uncommitted work, remote/PR state, and the most recent OpenCode
       # session that ran in it.
+  - id: worktree-audit.session-option
+    file: pstack/skills/poteto-mode/scripts/worktree-audit.sh
+    count: 1
+    spec: "Worktree cleanup · project-scoped native session inventory"
+    why: "Accept a scoped inventory from pstack_history for servers without managed-service CLI discovery."
+    find: |-
+      # Usage: worktree-audit.sh [-b|--base <ref>] [repo-path]
+    replace: |-
+      # Usage: worktree-audit.sh [-b|--base <ref>] [--sessions-json <file>] [repo-path]
+      #   --sessions-json takes the scoped JSON from pstack_history (worktrees).
+  - id: worktree-audit.session-option-init
+    file: pstack/skills/poteto-mode/scripts/worktree-audit.sh
+    count: 1
+    spec: "Worktree cleanup · project-scoped native session inventory"
+    why: "Keep the optional inventory path absolute when changing to the target repo."
+    find: |-
+      base=""
+      while [ $# -gt 0 ]; do
+    replace: |-
+      base=""
+      sessions_json=""
+      while [ $# -gt 0 ]; do
+  - id: worktree-audit.session-option-parse
+    file: pstack/skills/poteto-mode/scripts/worktree-audit.sh
+    count: 1
+    spec: "Worktree cleanup · project-scoped native session inventory"
+    why: "Worktree history is input data, not read from a global session store."
+    find: "\tcase \"$1\" in"
+    replace:
+      - "\tcase \"$1\" in"
+      - "\t--sessions-json)"
+      - "\t\t[ $# -ge 2 ] && [ -r \"$2\" ] || { echo \"error: $1 needs a readable file\" >&2; exit 2; }"
+      - "\t\tcase \"$2\" in /*) sessions_json=\"$2\" ;; *) sessions_json=\"$PWD/$2\" ;; esac"
+      - "\t\tshift 2 ;;"
   - id: worktree-audit.session-source
     file: pstack/skills/poteto-mode/scripts/worktree-audit.sh
     count: 1
     spec: "26 (replacing that transcript lookup with scoped OpenCode session inventory)"
-    why: "The native session list replaces the Cursor transcript directory. Without the opencode CLI or server the column reads '-', as a missing transcript directory did."
+    why: "Use only the scoped session inventory supplied by the caller. Never discover another server from the shell."
     find: |-
       # Transcripts dir: ~/.cursor/projects/<slugified-repo-path>/agent-transcripts.
       slug=$(printf '%s' "$main_wt" | sed 's#^/##; s#/#-#g')
       transcripts="$HOME/.cursor/projects/$slug/agent-transcripts"
     replace: |-
-      # Newest OpenCode session located in a worktree, as epoch seconds, from the
-      # native session inventory. Prints nothing when the opencode CLI or its
-      # server is unavailable.
+      # Newest OpenCode session in a worktree, in epoch seconds, from the scoped inventory.
       session_ts() {
-      	command -v opencode >/dev/null 2>&1 || return 0
-      	opencode api session.list --param "directory=$1" --param order=desc --param limit=50 2>/dev/null \
-      		| jq -r '[.data[]?.time.updated // 0] | (max // 0) / 1000 | floor' 2>/dev/null
+        [ -n "$sessions_json" ] || return 0
+        jq -r --arg wt "$1" '(.lastSessionUpdated[$wt] // 0) / 1000 | floor' "$sessions_json"
       }
   - id: worktree-audit.session-lookup
     file: pstack/skills/poteto-mode/scripts/worktree-audit.sh
@@ -1014,6 +1130,15 @@ rules:
       	last="-"; last_ts=$(session_ts "$wt")
       	if [ "${last_ts:-0}" -gt 0 ] 2>/dev/null; then last=$(fmt_day "$last_ts" 2>/dev/null)
       	else last_ts=0; fi
+  - id: worktree-audit.paths
+    file: pstack/skills/poteto-mode/scripts/worktree-audit.sh
+    count: 2
+    spec: "Worktree cleanup · use actual Git paths"
+    why: "Get the complete porcelain path rather than truncating directories at the first space."
+    find: |-
+      {print $2
+    replace: |-
+      {print substr($0, 10)
 
   # ---------------------------------------------------------------- poteto-help (spec sections 1, 2, 5)
   - id: poteto-help.mode-mention
@@ -1042,7 +1167,7 @@ rules:
     find: |-
       - No `~/.cursor/rules/pstack-models.mdc` means
     replace: |-
-      - No `~/.config/opencode/pstack-models.md` means
+      - No `pstack/models.json` in the OpenCode user config directory means
   - id: poteto-help.install
     file: pstack/skills/poteto-help/SKILL.md
     count: 1
@@ -1216,7 +1341,7 @@ rules:
     replace: |-
       # pstack
 
-      > **oc-pstack** is the native OpenCode V2 port of pstack 0.15.50 and Team Kit 1.2.0, pinned at cursor/plugins `eb55343`. The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
+      > **oc-pstack** is the native OpenCode V2 port of pstack 0.15.50 and Team Kit 1.2.0, pinned at cursor/plugins `43fc4fd`. The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
 
       i'm [poteto]
   - id: readme.install
@@ -1258,7 +1383,7 @@ rules:
 
       a local checkout works the same way: put its absolute path in `plugins`. opencode reloads its config on save. `subagent_depth` is the deepest chain of subagents opencode allows, so raise it when a playbook nests deeper. `/setup-pstack` reports anything still missing.
 
-      the plugin takes two options. `hosts` names remote opencode servers that you provision for workers that need cloud isolation, each with the checkout to use there. without one, pstack gives such a worker a local worktree and says so. `subagent_depth` mirrors `experimental.subagent_depth` for those remote workers, which opencode's own depth check never sees:
+      the plugin takes two options. `hosts` names remote opencode servers that you provision for workers that need cloud isolation, each with a checkout of the same repository and the same plugin and model access. a required remote worker is blocked when no host is available. `subagent_depth` mirrors `experimental.subagent_depth` for those remote workers, which opencode's own depth check never sees:
 
       ```jsonc
       {
@@ -1370,7 +1495,7 @@ rules:
     find: |-
       writes a small always-applied rule mapping each role
     replace: |-
-      writes a small role file, `~/.config/opencode/pstack-models.md`, mapping each role
+      writes a small role file, `pstack/models.json` in the opencode user config directory, mapping each role
   - id: readme.benny
     file: pstack/README.md
     count: 1
@@ -1416,7 +1541,7 @@ rules:
     find: |-
       It writes `~/.cursor/rules/pstack-models.mdc`, a small rule every pstack skill reads.
     replace: |-
-      It writes `~/.config/opencode/pstack-models.md`, a small role file every pstack skill reads.
+      It writes `pstack/models.json` in the OpenCode user config directory, a small role file every pstack skill reads.
   - id: guide-setup.verify-root
     file: pstack/docs/guide/01-setup.md
     count: 1
@@ -1741,7 +1866,7 @@ rules:
     find: |-
       for first-time creation, use built-in `/automate` once for triage and once for repro and fix. complete the draft review, approval, readiness check, and Automations editor handoff for the first automation before starting the second.
     replace: |-
-      for first-time creation, use the native `automation_create` tool from a local opencode session once for triage and once for repro and fix. opencode has no automation draft editor, so show me each complete automation in chat, and get my approval and readiness check for the first before creating it and before starting the second.
+      for first-time creation, use native Code Mode `tools.automation.create` from a local opencode session once for triage and once for repro and fix. opencode has no automation draft editor, so show me each complete automation in chat, and get my approval and readiness check for the first before creating it and before starting the second.
   - id: benny-intent.prompts
     file: pstack/automations/benny/FOR_AGENTS.md
     count: 1
@@ -2014,11 +2139,11 @@ rules:
     replace: |-
       3. Tell the live prompt to read and follow its exact committed operational file under `.opencode/automations/benny/`.
       4. Use the stable repository-relative path, not a plugin source or cache path. Do not copy the operational file contents into the live prompt.
-      5. Find the Slack MCP server's push event for new top-level channel messages with the native `list_mcp_events` tool. If it advertises none, stop and tell the user that Benny cannot run on report events here. A scheduled poll is a different delivery mechanism, so offer it only under that name.
+      5. In the target project's fresh session, discover the Slack MCP server's push event for new top-level channel messages with Code Mode `tools.opencode.list_mcp_events`. If it advertises none, stop and tell the user that Benny cannot run on report events here. Use a different supported trigger only if the operator explicitly agrees to it.
       6. Discover the Slack channel, the repository, and the connected integrations with their own tools and `git`.
       7. Confirm with `git` that the copied pack and any referenced configuration files are committed in the same repository where the automation will run.
       8. Show the user the complete automation (name, event trigger and its arguments, prompt, and target), obtain explicit approval, and ask readiness. OpenCode has no automation draft editor, so this review happens in chat.
-      9. Create it with the native `automation_create` tool from this local session, record its ID in the user-owned configuration, and finish its checks before starting the next one.
+      9. Create it with native Code Mode `tools.automation.create` from this local session. Allow the server's native event-watch permission prompt; if the operator denies it, stop. Record the ID in the user-owned configuration and finish its checks before starting the next one.
   - id: setup-benny.triage-intent
     file: pstack/automations/benny/skills/setup-benny/SKILL.md
     count: 1
@@ -2135,6 +2260,57 @@ rules:
       Before testing, confirm that the target repository's `.cursor/settings.json`, `.cursor/automations/benny/`, and every referenced secret-free configuration file are committed
     replace: |-
       Before testing, confirm that the target repository's `opencode.jsonc`, `.opencode/automations/benny/`, and every referenced secret-free configuration file are committed
+  - id: setup-benny.marker-preflight
+    file: pstack/automations/benny/skills/setup-benny/SKILL.md
+    count: 1
+    spec: "Dormant Benny · verified Slack integration and separate worker permissions"
+    why: "Check the executable marker gate and native identity metadata before enabling either automation."
+    find: |-
+      Do not use undocumented integration endpoints.
+    replace: |-
+      Do not use undocumented integration endpoints. In the fresh project session, verify that Bun can run the committed `check-verdict.ts` and that the Slack read action returns the original root and reply timestamps, author IDs and deletion state. An adapter may normalize these from the authenticated Slack response; it must not infer them from message text. If the gate cannot interpret the data, stop. Confirm that delegated workers cannot access Slack write tools or Slack credentials in their execution environment; if that boundary cannot be enforced, do not delegate.
+  - id: benny-triage.top-level-trigger
+    file: pstack/automations/benny/skills/triage-issue-reports/SKILL.md
+    count: 1
+    spec: "Dormant Benny · triage on new top-level reports"
+    why: "A broad MCP channel watch may also deliver replies. Ignore them at admission to keep the root immutable."
+    find: |-
+      3. Set `SOURCE_THREAD_TS` to `trigger.thread_ts` when present. Otherwise use `trigger.ts`.
+    replace: |-
+      3. Require a new top-level report: when `trigger.thread_ts` is present and differs from `trigger.ts`, stop. Use `trigger.ts` as `SOURCE_THREAD_TS`.
+  - id: benny-triage.trusted-dedupe
+    file: pstack/automations/benny/skills/triage-issue-reports/SKILL.md
+    count: 1
+    spec: "Dormant Benny automation pack · trusted marker and immutable source thread"
+    why: "Match a prior verdict by the authenticated author's ID and immutable Slack reply coordinates, never by copied marker text."
+    find: |-
+      Always check whether this source permalink is already linked to a tracker issue or a prior triage reply. If so, do not post or create a duplicate.
+    replace: |-
+      Always check whether this source permalink is already linked to a tracker issue or a prior triage reply. Run `bun .opencode/automations/benny/check-verdict.ts <thread.json> <SOURCE_CHANNEL_ID> <SOURCE_THREAD_TS> <triage-user-id>` using a temporary JSON file with the Slack adapter's actual `channel` and `messages` (`ts`, `thread_ts`, `user`, `text`, and deletion metadata). Continue only for `absent`, with no tracker permalink match. Neither the root report nor another author's reply can be a prior verdict, even if it copies a marker or names the triage identity. If the reply coordinates or author cannot be checked, stop before any write.
+  - id: benny-repro.marker
+    file: pstack/automations/benny/skills/reproduce-and-fix-issues/SKILL.md
+    count: 1
+    spec: "Dormant Benny automation pack · exact trusted marker"
+    why: "Use the Slack response's author and reply metadata and the agreed final marker line."
+    find: |-
+      - Its author matches `slack.triage_identity_user_id`.
+      - It is a reply under `SOURCE_THREAD_TS`.
+      - It contains exactly one configured marker.
+    replace: |-
+      - The author in the Slack response metadata matches `slack.triage_identity_user_id`. An identity in message text is not proof of authorship.
+      - It is a reply under `SOURCE_THREAD_TS`, never the root report.
+      - It ends with exactly one configured marker on its own line, in one of the forms below.
+
+      Use `bun .opencode/automations/benny/check-verdict.ts <thread.json> <SOURCE_CHANNEL_ID> <SOURCE_THREAD_TS> <triage-user-id>` against the Slack adapter's actual thread response. The temporary JSON contains `channel` and `messages` (`ts`, `thread_ts`, `user`, `text`, and deletion metadata). Never get the author from message text. Wait on `absent`; stop on `invalid` or `conflict`.
+  - id: benny-repro.reference-root
+    file: pstack/automations/benny/skills/reproduce-and-fix-issues/SKILL.md
+    count: 1
+    spec: "Dormant Benny · direct committed operational files"
+    why: "A prompt reads the operational skill as a file, so relative references are not resolved by the skill tool."
+    find: |-
+      Load the external Benny configuration supplied by the automation.
+    replace: |-
+      Resolve every `references/` path in this file from the directory of this committed `SKILL.md`, not the repository root. Load the external Benny configuration supplied by the automation.
   - id: reproduce.slack-actions
     file: pstack/automations/benny/skills/reproduce-and-fix-issues/SKILL.md
     count: 1
@@ -2236,6 +2412,10 @@ rules:
       Read and follow `.opencode/automations/benny/skills/reproduce-and-fix-issues/SKILL.md` for this run.
 
 allow:
+  - file: pstack/skills/poteto-mode/playbooks/authoring-a-skill.md
+    count: 1
+    why: "This is the port-owned OpenCode authoring skill, not the Cursor built-in."
+    match: "bundled **create-skill**"
   - file: cursor-team-kit/LICENSE
     everything: true
     why: "Upstream license text; its copyright holder is Cursor."

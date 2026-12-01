@@ -118,10 +118,13 @@ export interface WorldOptions {
   readonly config?: Record<string, unknown>
   readonly env?: (root: string) => Record<string, string>
   readonly roles?: Record<string, string[]>
+  /** Add a second private OpenCode server for playbooks that require a remote host. */
+  readonly remote?: boolean
 }
 
 export interface World extends Server {
   readonly installed: string
+  readonly host?: Server
 }
 
 export async function startWorld(options: WorldOptions = {}): Promise<World> {
@@ -129,14 +132,14 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
   const plugin = await installedPackage()
   const realHome = await realpath(homedir())
   const url = `https://github.com/${E2E_REPO}`
-  const server = await startServer({
+  const start = (pluginConfig: unknown, projectFiles?: Record<string, string>) => startServer({
     provider: "openai",
     model: `openai/${E2E_MODEL}`,
     service: true,
-    plugin,
+    plugin: pluginConfig,
     clone: `${url}.git`,
-    ...(options.projectFiles ? { projectFiles: options.projectFiles } : {}),
-    homeFiles: { ".config/opencode/pstack-models.md": renderRoleFile("small", options.roles ?? e2eRoles()) },
+    ...(projectFiles ? { projectFiles } : {}),
+    homeFiles: { ".config/opencode/pstack/models.json": renderRoleFile("small", options.roles ?? e2eRoles()) },
     gitconfig: (root) => {
       const helper = path.join(root, "bin", "git-credential-e2e")
       return [
@@ -162,6 +165,40 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
       await confinedGitHub(root)
     },
   })
-  await useOpenAI(server, E2E_MODEL)
-  return Object.assign(server, { installed: plugin })
+  let host: Server | undefined
+  let server: Server | undefined
+  try {
+    if (options.remote) {
+      host = await start({ package: plugin, options: { subagent_depth: 2 } })
+      await useOpenAI(host, E2E_MODEL)
+    }
+    const config = host
+      ? {
+          package: plugin,
+          options: {
+            subagent_depth: 2,
+            hosts: [{
+              name: "e2e-host",
+              url: host.baseUrl,
+              directory: host.project,
+              headers: { authorization: `Basic ${btoa(`opencode:${host.password}`)}` },
+            }],
+          },
+        }
+      : plugin
+    server = await start(config, options.projectFiles)
+    await useOpenAI(server, E2E_MODEL)
+    const owner = server
+    return {
+      ...owner,
+      installed: plugin,
+      ...(host ? { host } : {}),
+      stop: async () => {
+        await Promise.all([owner.stop(), host?.stop()])
+      },
+    }
+  } catch (error) {
+    await Promise.allSettled([server?.stop(), host?.stop()])
+    throw error
+  }
 }

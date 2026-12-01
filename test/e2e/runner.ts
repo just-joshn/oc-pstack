@@ -9,13 +9,13 @@
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { at, PACKAGE_ROOT, pstackStatus, resultText, run, type ToolPart, toolCalls } from "../integration/harness"
+import { at, PACKAGE_ROOT, pstackStatus, resultText, run, type Server, type ToolPart, toolCalls } from "../integration/harness"
 import { startWorld, type World, type WorldOptions } from "./world"
 
 export interface Evidence {
   readonly world: World
   readonly owner: string
-  readonly sessions: ReadonlyArray<{ readonly id: string; readonly parentID?: string; readonly title?: string; readonly directory: string }>
+  readonly sessions: ReadonlyArray<ScenarioSession>
   readonly calls: ReadonlyArray<ToolPart & { readonly session: string }>
   readonly reply: string
   readonly replies: readonly string[]
@@ -71,13 +71,26 @@ export type SetupResult = Record<string, unknown>
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+interface ScenarioSession {
+  readonly id: string
+  readonly parentID?: string
+  readonly title?: string
+  readonly directory: string
+  readonly remote?: boolean
+  readonly model?: string
+}
+
+const sessionServer = (world: World, session: ScenarioSession) => session.remote ? world.host! : world
+const modelRef = (model: { providerID: string; id: string; variant?: string } | null | undefined) =>
+  model ? `${model.providerID}/${model.id}${model.variant ? `#${model.variant}` : ""}` : undefined
+
 /** Every session in the private server, which belongs to this scenario alone. */
-async function allSessions(world: World) {
-  const seen = new Map<string, { id: string; parentID?: string; title?: string; directory: string }>()
+async function serverSessions(world: Server, remote = false) {
+  const seen = new Map<string, ScenarioSession>()
   for (const directory of [world.project, undefined]) {
     const listed = await world.client.session.list({ ...(directory ? { directory } : {}), limit: 500 }).catch(() => undefined)
     for (const session of listed?.data ?? [])
-      seen.set(session.id, { id: session.id, ...(session.parentID ? { parentID: session.parentID } : {}), title: session.title, directory: session.location.directory })
+      seen.set(session.id, { id: session.id, parentID: session.parentID, title: session.title, directory: session.location.directory, remote, model: modelRef(session.model) })
   }
   // Children placed in worktrees live under other directories; follow parent links from what pstack recorded too.
   const queue = [...seen.keys()]
@@ -86,11 +99,15 @@ async function allSessions(world: World) {
     const children = await world.client.session.list({ parentID, limit: 500 }).catch(() => undefined)
     for (const child of children?.data ?? []) {
       if (seen.has(child.id)) continue
-      seen.set(child.id, { id: child.id, parentID: child.parentID ?? parentID, title: child.title, directory: child.location.directory })
+      seen.set(child.id, { id: child.id, parentID: child.parentID ?? parentID, title: child.title, directory: child.location.directory, remote, model: modelRef(child.model) })
       queue.push(child.id)
     }
   }
   return [...seen.values()]
+}
+
+async function allSessions(world: World) {
+  return (await Promise.all([serverSessions(world), world.host ? serverSessions(world.host, true) : []])).flat()
 }
 
 /** Answers permission prompts and dismisses question forms in every session, until stopped. */
@@ -102,19 +119,20 @@ function operator(world: World, scenario: Scenario) {
     const seen = new Set<string>()
     while (!stopped) {
       for (const session of await allSessions(world).catch(() => [])) {
-        for (const request of await world.client.permission.list({ sessionID: session.id }).catch(() => [])) {
+        const client = sessionServer(world, session).client
+        for (const request of await client.permission.list({ sessionID: session.id }).catch(() => [])) {
           if (seen.has(request.id)) continue
           seen.add(request.id)
           const decision = request.action === "pstack_grant" ? (scenario.grants ? "once" : "reject") : "once"
           answered.push({ session: session.id, action: request.action, resources: request.resources, decision })
-          await world.client.permission.reply({ sessionID: session.id, requestID: request.id, decision }).catch(() => undefined)
+          await client.permission.reply({ sessionID: session.id, requestID: request.id, decision }).catch(() => undefined)
         }
-        for (const form of await world.client.session.form.list({ sessionID: session.id }).catch(() => [])) {
+        for (const form of await client.session.form.list({ sessionID: session.id }).catch(() => [])) {
           if (seen.has(form.id)) continue
           seen.add(form.id)
           forms.push({ session: session.id, title: form.title })
           // An absent operator: the question goes unanswered, so the agent must decide.
-          await world.client.session.form.cancel({ sessionID: session.id, formID: form.id }).catch(() => undefined)
+          await client.session.form.cancel({ sessionID: session.id, formID: form.id }).catch(() => undefined)
         }
       }
       await sleep(2_000)
@@ -136,10 +154,10 @@ async function quiescent(world: World, deadline: number, quietMs = 60_000) {
   let since = Date.now()
   while (Date.now() < deadline) {
     const sessions = await allSessions(world)
-    const counts = await Promise.all(sessions.map(async (session) => `${session.id}:${(await world.client.session.context({ sessionID: session.id }).catch(() => [])).length}`))
+    const counts = await Promise.all(sessions.map(async (session) => `${session.id}:${(await sessionServer(world, session).client.session.context({ sessionID: session.id }).catch(() => [])).length}`))
     const active = await Promise.all(
       sessions.map((session) =>
-        Promise.race([world.client.experimental.session.wait({ sessionID: session.id }).then(() => false), sleep(1_000).then(() => true)]).catch(() => false),
+        Promise.race([sessionServer(world, session).client.experimental.session.wait({ sessionID: session.id }).then(() => false), sleep(1_000).then(() => true)]).catch(() => false),
       ),
     )
     const snapshot = counts.toSorted().join(",")
@@ -153,7 +171,8 @@ async function quiescent(world: World, deadline: number, quietMs = 60_000) {
 }
 
 async function interruptAll(world: World) {
-  for (const session of await allSessions(world)) await world.client.session.interrupt({ sessionID: session.id }).catch(() => undefined)
+  for (const session of await allSessions(world))
+    await sessionServer(world, session).client.session.interrupt({ sessionID: session.id, resume: false }).catch(() => undefined)
 }
 
 const text = (content: unknown) =>
@@ -168,8 +187,9 @@ async function gather(world: World, owner: string, operatorLog: ReturnType<typeo
   const calls: Array<ToolPart & { session: string }> = []
   const tokens = { input: 0, output: 0, reasoning: 0, cacheRead: 0 }
   for (const session of sessions) {
-    for (const part of await toolCalls(world, session.id).catch(() => [])) calls.push({ ...part, session: session.id })
-    for (const message of await world.client.session.context({ sessionID: session.id }).catch(() => [])) {
+    const server = sessionServer(world, session)
+    for (const part of await toolCalls(server, session.id).catch(() => [])) calls.push({ ...part, session: session.id })
+    for (const message of await server.client.session.context({ sessionID: session.id }).catch(() => [])) {
       if (message.type !== "assistant" || !("tokens" in message) || !message.tokens) continue
       tokens.input += message.tokens.input
       tokens.output += message.tokens.output
@@ -281,15 +301,21 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
   const guessedReads = failedReads.filter((part) => !missingReads.includes(part))
   const badSkills = evidence.calls.filter((part) => part.name === "skill" && part.state.status === "error" && /not found|unknown/i.test(resultText(part)))
   const pstackInput = evidence.calls.filter((part) => part.name.startsWith("pstack_") && part.state.status === "error" && /invalid|expected|schema|decode/i.test(resultText(part)))
-  const spawns = evidence.calls.filter((part) => part.name === "pstack_spawn" && part.state.status === "completed")
-  const offModel = spawns.filter((part) => part.state.metadata?.model !== undefined && part.state.metadata?.model !== null && !String(part.state.metadata.model).startsWith("openai/"))
-  const workerForms = evidence.forms.filter((form) => form.session !== evidence.owner)
+  const spawns = evidence.calls.filter((part) => part.name === "pstack_spawn" && part.state.status === "completed" && !part.state.input?.sessionID)
+  const sessions = new Map(evidence.sessions.map((session) => [session.id, session]))
+  const models = new Set(spawns.map((part) => String(part.state.metadata?.sessionID)))
+  const offModel = spawns.filter((part) => {
+    const reported = part.state.metadata?.model
+    const actual = sessions.get(String(part.state.metadata?.sessionID))?.model
+    return !actual?.startsWith("openai/") || actual !== reported
+  })
+  const workerForms = evidence.forms.filter((form) => models.has(form.session) || sessions.get(form.session)?.parentID)
   const shown = (parts: ReadonlyArray<ToolPart>) => parts.map((part) => String(part.state.input?.path).replace(installed, "<package>")).join(", ")
   return [
     { name: "every package file that vendored text points to exists", kind: "port", pass: missingReads.length === 0, detail: shown(missingReads) },
     { name: "every skill the model loaded exists", kind: "port", pass: badSkills.length === 0, detail: badSkills.map((part) => JSON.stringify(part.state.input)).join(", ") },
     { name: "no pstack tool rejected its input as malformed", kind: "port", pass: pstackInput.length === 0, detail: pstackInput.map((part) => `${part.name}: ${resultText(part).slice(0, 200)}`).join(" | ") },
-    { name: "every spawned worker ran on its role's OpenAI model", kind: "port", pass: offModel.length === 0, detail: offModel.map((part) => String(part.state.metadata?.model)).join(", ") },
+    { name: "every new pstack worker reported the OpenAI model read back from its session", kind: "port", pass: offModel.length === 0, detail: offModel.map((part) => String(part.state.metadata?.model)).join(", ") },
     { name: "no worker showed the operator a question", kind: "port", pass: workerForms.length === 0, detail: workerForms.map((form) => form.title).join(", ") },
     { name: "opened no guessed package path (leaf skills load by ID)", kind: "playbook", pass: guessedReads.length === 0, detail: shown(guessedReads) },
   ]
@@ -366,7 +392,16 @@ export async function runScenario(scenario: Scenario, reports: string) {
     toolErrors: (evidence?.calls ?? []).filter((part) => part.state.status === "error").map((part) => ({ session: part.session, tool: part.name, input: JSON.stringify(part.state.input ?? {}).slice(0, 300), error: resultText(part).slice(0, 400) })),
     spawns: (evidence?.calls ?? [])
       .filter((part) => part.name === "pstack_spawn" || part.name === "subagent")
-      .map((part) => ({ tool: part.name, status: part.state.status, agent: part.state.input?.agent, role: part.state.input?.role ?? null, placement: part.state.input?.worktree ? "worktree" : part.state.input?.directory ? "directory" : part.state.input?.host ? "host" : "here", model: part.state.metadata?.model ?? null })),
+      .map((part) => ({
+        tool: part.name,
+        status: part.state.status,
+        agent: part.state.input?.agent,
+        role: part.state.input?.role ?? null,
+        host: part.state.metadata?.host ?? null,
+        directory: part.state.metadata?.directory ?? null,
+        sha: part.state.metadata?.sha ?? null,
+        model: part.state.metadata?.model ?? null,
+      })),
     reads: [...new Set((evidence?.calls ?? []).filter((part) => part.name === "read").map((part) => String(part.state.input?.path ?? "").replace(world.installed, "<package>").replace(world.project, "<project>")))],
     skills: (evidence?.calls ?? []).filter((part) => part.name === "skill").map((part) => String(part.state.input?.id ?? "")),
     shells: (evidence?.calls ?? []).filter((part) => part.name === "shell").map((part) => String(part.state.input?.command ?? "").slice(0, 300)),
@@ -381,7 +416,8 @@ export async function runScenario(scenario: Scenario, reports: string) {
   await writeFile(path.join(reports, `${scenario.id}.json`), JSON.stringify(report, null, 2))
   // The full transcript of every session, for reading the run in detail.
   const transcripts: Record<string, unknown> = {}
-  for (const session of evidence?.sessions ?? []) transcripts[session.id] = { ...session, messages: await world.client.session.context({ sessionID: session.id }).catch(() => []) }
+  for (const session of evidence?.sessions ?? [])
+    transcripts[session.id] = { ...session, messages: await sessionServer(world, session).client.session.context({ sessionID: session.id }).catch(() => []) }
   await writeFile(path.join(reports, `${scenario.id}.transcripts.json`), JSON.stringify(transcripts, null, 1))
   await world.stop()
   return report

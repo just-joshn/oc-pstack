@@ -2,7 +2,7 @@
   "schema": 1,
   "upstream": {
     "repository": "https://github.com/cursor/plugins.git",
-    "commit": "eb55343ae3a4756eb49fee9367d1e870992414b4",
+    "commit": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
     "components": {
       "pstack": {
         "path": "pstack",
@@ -16,11 +16,6 @@
         "license": "MIT",
         "copyright": "Cursor"
       }
-    },
-    "checkedMain": {
-      "commit": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
-      "checked": "2026-12-01",
-      "note": "Newer main returned identical blob SHAs for the pstack and Team Kit manifests, README, poteto-mode, setup-pstack, arena, swarm and interrogate. Every other file was not compared, so this package keeps the earlier immutable pin (spec section 1)."
     }
   },
   "opencode": {
@@ -479,6 +474,8 @@
       "disposition": "adapted",
       "destination": "automations/benny/skills/reproduce-and-fix-issues/SKILL.md",
       "rules": [
+        "benny-repro.marker",
+        "benny-repro.reference-root",
         "reproduce.slack-actions"
       ]
     },
@@ -547,7 +544,8 @@
         "setup-benny.existing-repro-path",
         "setup-benny.replace-existing",
         "setup-benny.boundary",
-        "setup-benny.test-commit"
+        "setup-benny.test-commit",
+        "setup-benny.marker-preflight"
       ]
     },
     {
@@ -555,8 +553,12 @@
       "blob": "93c138d2378cff1cdc4f8a9c01e651eb627b626c",
       "mode": "100644",
       "size": 10307,
-      "disposition": "verbatim",
-      "destination": "automations/benny/skills/triage-issue-reports/SKILL.md"
+      "disposition": "adapted",
+      "destination": "automations/benny/skills/triage-issue-reports/SKILL.md",
+      "rules": [
+        "benny-triage.top-level-trigger",
+        "benny-triage.trusted-dedupe"
+      ]
     },
     {
       "source": "pstack/automations/benny/skills/triage-issue-reports/references/routing.example.md",
@@ -813,7 +815,8 @@
         "arena.runners-spawn",
         "arena.fanout",
         "arena.judge",
-        "arena.judge-reject"
+        "arena.judge-reject",
+        "arena.unknown-parent-vendor"
       ]
     },
     {
@@ -1013,7 +1016,8 @@
       "disposition": "adapted",
       "destination": "skills/no-comments/SKILL.md",
       "rules": [
-        "no-comments.spawn"
+        "no-comments.spawn",
+        "no-comments.apply-reviewed-diff"
       ]
     },
     {
@@ -1081,6 +1085,7 @@
         "poteto-mode.agent-field",
         "poteto-mode.spawn-defaults",
         "poteto-mode.alias",
+        "poteto-mode.model-revision",
         "poteto-mode.reject",
         "poteto-mode.todowrite"
       ]
@@ -1117,11 +1122,13 @@
       "destination": "skills/poteto-mode/playbooks/autopilot-full.md",
       "rules": [
         "autopilot-full.owner",
+        "autopilot-full.grant",
         "autopilot-full.deslop",
         "autopilot-full.store",
         "autopilot-full.records",
         "autopilot-full.control",
         "autopilot-full.audit-loop",
+        "autopilot-full.audit-inventory",
         "autopilot-full.hold"
       ]
     },
@@ -1211,8 +1218,11 @@
       "blob": "9d1c5f8303976fff40de099f7f28185909430c11",
       "mode": "100644",
       "size": 1135,
-      "disposition": "verbatim",
-      "destination": "skills/poteto-mode/playbooks/pause-safely.md"
+      "disposition": "adapted",
+      "destination": "skills/poteto-mode/playbooks/pause-safely.md",
+      "rules": [
+        "pause-safely.interrupt"
+      ]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/perf-issue.md",
@@ -1267,7 +1277,9 @@
       "destination": "skills/poteto-mode/playbooks/shipping.md",
       "rules": [
         "shipping.verifier",
+        "shipping.grant",
         "shipping.control",
+        "shipping.blocked",
         "shipping.watcher"
       ]
     },
@@ -1444,8 +1456,12 @@
       "destination": "skills/poteto-mode/scripts/worktree-audit.sh",
       "rules": [
         "worktree-audit.header",
+        "worktree-audit.session-option",
+        "worktree-audit.session-option-init",
+        "worktree-audit.session-option-parse",
         "worktree-audit.session-source",
-        "worktree-audit.session-lookup"
+        "worktree-audit.session-lookup",
+        "worktree-audit.paths"
       ]
     },
     {
@@ -1694,12 +1710,13 @@
         "setup-pstack.intro",
         "setup-pstack.detect",
         "setup-pstack.load",
+        "setup-pstack.config-fields",
+        "setup-pstack.defaults-version",
         "setup-pstack.question",
         "setup-pstack.effort-token",
         "setup-pstack.opus-fast",
         "setup-pstack.write",
-        "setup-pstack.frontmatter",
-        "setup-pstack.alias-comment",
+        "setup-pstack.example",
         "setup-pstack.confirm"
       ]
     },

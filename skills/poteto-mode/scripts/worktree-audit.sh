@@ -4,7 +4,8 @@
 # session that ran in it. Emits a table sorted by size with a suggested bucket. Never
 # deletes anything; deletion stays a human-gated step in the playbook.
 #
-# Usage: worktree-audit.sh [-b|--base <ref>] [repo-path]
+# Usage: worktree-audit.sh [-b|--base <ref>] [--sessions-json <file>] [repo-path]
+#   --sessions-json takes the scoped JSON from pstack_history (worktrees).
 #   repo-path defaults to the current repo.
 #   -b sets the ref the MERGED column checks against (e.g. origin/integration).
 #   Without it the base is origin/HEAD, then origin/main, then origin/master.
@@ -13,8 +14,13 @@
 set -u
 
 base=""
+sessions_json=""
 while [ $# -gt 0 ]; do
 	case "$1" in
+	--sessions-json)
+		[ $# -ge 2 ] && [ -r "$2" ] || { echo "error: $1 needs a readable file" >&2; exit 2; }
+		case "$2" in /*) sessions_json="$2" ;; *) sessions_json="$PWD/$2" ;; esac
+		shift 2 ;;
 	-b|--base) [ $# -ge 2 ] || { echo "error: $1 needs a ref" >&2; exit 2; }; base="$2"; shift 2 ;;
 	-h|--help) sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
 	-*) echo "error: unknown option: $1" >&2; exit 2 ;;
@@ -28,7 +34,7 @@ cd "$repo" || exit 1
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "error: not a git repo: $repo" >&2; exit 1; }
 
 # Main worktree is the first entry; everything else is a candidate.
-main_wt=$(git worktree list --porcelain | awk '/^worktree /{print $2; exit}')
+main_wt=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
 
 if [ -z "$base" ]; then
 	for cand in "$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main origin/master; do
@@ -69,20 +75,17 @@ elif raw=$(gh pr list --author "@me" --state all --limit 1000 \
 fi
 [ -s "$prs" ] || echo "[]" > "$prs"
 
-# Newest OpenCode session located in a worktree, as epoch seconds, from the
-# native session inventory. Prints nothing when the opencode CLI or its
-# server is unavailable.
+# Newest OpenCode session in a worktree, in epoch seconds, from the scoped inventory.
 session_ts() {
-	command -v opencode >/dev/null 2>&1 || return 0
-	opencode api session.list --param "directory=$1" --param order=desc --param limit=50 2>/dev/null \
-		| jq -r '[.data[]?.time.updated // 0] | (max // 0) / 1000 | floor' 2>/dev/null
+  [ -n "$sessions_json" ] || return 0
+  jq -r --arg wt "$1" '(.lastSessionUpdated[$wt] // 0) / 1000 | floor' "$sessions_json"
 }
 now=$(date +%s)
 
 echo "# base: $base"
 printf "SIZE\tAGE\tMERGED\tDIRTY\tREMOTE\tPR\tLAST_CHAT\tBUCKET\tWORKTREE\n"
 
-git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt; do
+git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}' | while read -r wt; do
 	[ "$wt" = "$main_wt" ] && continue
 
 	size=$(du -sh "$wt" 2>/dev/null | awk '{print $1}')

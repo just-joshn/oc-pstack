@@ -47,7 +47,12 @@ export function fakeCtx(options: {
   readonly sessions?: readonly FakeSession[]
   readonly messages?: Record<string, FakeMessage[]>
   readonly goals?: Record<string, { readonly status: string }>
-  readonly automations?: Array<{ readonly id: string; readonly sessionID?: string }>
+  readonly automations?: Array<{
+    readonly id: string
+    readonly sessionID?: string
+    readonly trigger?: { readonly type: string }
+    readonly action?: { readonly type: string; readonly to: { readonly session: string } }
+  }>
 }) {
   const sessions = new Map((options.sessions ?? []).map((session) => [session.id, session]))
   const messages = options.messages ?? {}

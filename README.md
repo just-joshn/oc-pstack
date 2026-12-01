@@ -1,6 +1,6 @@
 # pstack
 
-> **oc-pstack** is the native OpenCode V2 port of pstack 0.15.50 and Team Kit 1.2.0, pinned at cursor/plugins `eb55343`. The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
+> **oc-pstack** is the native OpenCode V2 port of pstack 0.15.50 and Team Kit 1.2.0, pinned at cursor/plugins `43fc4fd`. The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
 
 i'm [poteto](https://x.com/poteto). i'm not a president or ceo, but i've worked with millions of lines of code at Meta, Netflix, and Cursor. i'm also on the react core team where i help build and maintain react compiler.
 
@@ -28,7 +28,7 @@ add `oc-pstack` to `plugins` in your opencode config: `~/.config/opencode/openco
 
 a local checkout works the same way: put its absolute path in `plugins`. opencode reloads its config on save. `subagent_depth` is the deepest chain of subagents opencode allows, so raise it when a playbook nests deeper. `/setup-pstack` reports anything still missing.
 
-the plugin takes two options. `hosts` names remote opencode servers that you provision for workers that need cloud isolation, each with the checkout to use there. without one, pstack gives such a worker a local worktree and says so. `subagent_depth` mirrors `experimental.subagent_depth` for those remote workers, which opencode's own depth check never sees:
+the plugin takes two options. `hosts` names remote opencode servers that you provision for workers that need cloud isolation, each with a checkout of the same repository and the same plugin and model access. a required remote worker is blocked when no host is available. `subagent_depth` mirrors `experimental.subagent_depth` for those remote workers, which opencode's own depth check never sees:
 
 ```jsonc
 {
@@ -290,7 +290,7 @@ opencode already has a `plan` agent which works great with pstack. but personall
 
 type [`/automate-me`](./skills/automate-me/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through pstack underneath. you keep pstack as the base and end up with your own routing skill alongside `poteto-mode`.
 
-models are configurable too. type [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it detects the models you have access to and writes a small role file, `~/.config/opencode/pstack-models.md`, mapping each role (code, judgment, the review panels) to a model. every skill reads it and falls back to sensible defaults when the rule is absent, so you override only what you want.
+models are configurable too. type [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it detects the models you have access to and writes a small role file, `pstack/models.json` in the opencode user config directory, mapping each role (code, judgment, the review panels) to a model. every skill reads it and falls back to sensible defaults when the rule is absent, so you override only what you want.
 
 when a default changes, a rule written before the change still pins the old default until you run `/setup-pstack` again. that run replaces the old defaults it recognizes and keeps any other role whose model differs from the default. to drop a pin it does not recognize, delete that role's line or the file first.
 

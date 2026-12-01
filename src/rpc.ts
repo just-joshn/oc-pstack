@@ -1,20 +1,52 @@
 /**
- * Optional read-only status contract (spec section 30). Clients and other plugins import it from `oc-pstack/rpc`
- * without loading the server part, and call `status` through `client.rpc(PstackRpc)`. The server owns every record;
- * nothing here can change a run, approve a merge or decide a run's acceptance predicate.
+ * Status and provisioned worker control. Clients import this contract without loading the server part.
+ * Worker control is served only at the recorded worker location to authenticated OpenCode API clients.
  *
  * OpenCode serves plugin RPC per location, so pass the session's location:
  * `client.rpc(PstackRpc).status({ sessionID }, { location: { directory } })`. Without it the call goes to the server's
  * default location, which under a managed background service has no pstack instance ("RPC is unavailable").
  */
 import { Rpc } from "@opencode/plugin/rpc"
+import manifest from "../package.json"
+import { UPSTREAM_REVISION } from "./run-state.js"
+
+export const release = { version: manifest.version, upstream: UPSTREAM_REVISION, workerProtocol: 1 }
 
 const nullableObject = { type: ["object", "null"] } as const
 const objects = { type: "array", items: { type: "object" } } as const
+const strings = { type: "array", items: { type: "string" } } as const
+const worker = { sessionID: { type: "string" }, runID: { type: "string" } } as const
 
 export const PstackRpc = Rpc.define({
   id: "oc-pstack",
   methods: {
+    identity: {
+      input: { type: "object", properties: {}, additionalProperties: false },
+      output: {
+        type: "object",
+        properties: {
+          version: { type: "string" },
+          upstream: { type: "string" },
+          workerProtocol: { type: "integer" },
+          workerRules: { type: "string" },
+        },
+        required: ["version", "upstream", "workerProtocol", "workerRules"],
+        additionalProperties: false,
+      },
+    },
+    workerTree: {
+      input: { type: "object", properties: worker, required: ["sessionID", "runID"], additionalProperties: false },
+      output: { type: "object", properties: { workers: objects, unreachable: strings }, required: ["workers", "unreachable"], additionalProperties: false },
+    },
+    controlWorker: {
+      input: {
+        type: "object",
+        properties: { ...worker, action: { enum: ["hold", "resume"] }, notice: { type: "string" } },
+        required: ["sessionID", "runID", "action"],
+        additionalProperties: false,
+      },
+      output: { type: "object", properties: { failures: strings }, required: ["failures"], additionalProperties: false },
+    },
     status: {
       input: {
         type: "object",

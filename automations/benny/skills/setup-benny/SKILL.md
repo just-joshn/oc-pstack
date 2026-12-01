@@ -132,7 +132,7 @@ The repro automation needs:
 
 Prefer the configured Slack MCP server's tools for reads and posts. The optional `BENNY_SLACK_BOT_TOKEN` may fill a narrow gap such as editing one operations status message or downloading an attachment. Store the value in a secret manager or environment, not in YAML.
 
-Do not use undocumented integration endpoints.
+Do not use undocumented integration endpoints. In the fresh project session, verify that Bun can run the committed `check-verdict.ts` and that the Slack read action returns the original root and reply timestamps, author IDs and deletion state. An adapter may normalize these from the authenticated Slack response; it must not infer them from message text. If the gate cannot interpret the data, stop. Confirm that delegated workers cannot access Slack write tools or Slack credentials in their execution environment; if that boundary cannot be enforced, do not delegate.
 
 ## 5. Prepare the routing map
 
@@ -177,11 +177,11 @@ For each automation:
 2. Turn `FOR_AGENTS.md`, the finished Benny configuration, and the template intent into a complete natural-language request.
 3. Tell the live prompt to read and follow its exact committed operational file under `.opencode/automations/benny/`.
 4. Use the stable repository-relative path, not a plugin source or cache path. Do not copy the operational file contents into the live prompt.
-5. Find the Slack MCP server's push event for new top-level channel messages with the native `list_mcp_events` tool. If it advertises none, stop and tell the user that Benny cannot run on report events here. A scheduled poll is a different delivery mechanism, so offer it only under that name.
+5. In the target project's fresh session, discover the Slack MCP server's push event for new top-level channel messages with Code Mode `tools.opencode.list_mcp_events`. If it advertises none, stop and tell the user that Benny cannot run on report events here. Use a different supported trigger only if the operator explicitly agrees to it.
 6. Discover the Slack channel, the repository, and the connected integrations with their own tools and `git`.
 7. Confirm with `git` that the copied pack and any referenced configuration files are committed in the same repository where the automation will run.
 8. Show the user the complete automation (name, event trigger and its arguments, prompt, and target), obtain explicit approval, and ask readiness. OpenCode has no automation draft editor, so this review happens in chat.
-9. Create it with the native `automation_create` tool from this local session, record its ID in the user-owned configuration, and finish its checks before starting the next one.
+9. Create it with native Code Mode `tools.automation.create` from this local session. Allow the server's native event-watch permission prompt; if the operator denies it, stop. Record the ID in the user-owned configuration and finish its checks before starting the next one.
 
 Use this complete triage intent, filled from configuration, for the first automation:
 

@@ -2,7 +2,7 @@
 
 **You own the skill's voice.**
 
-1. Write a native OpenCode `SKILL.md` under a skill root such as `.opencode/skills/<id>/` (https://opencode.ai/docs/skills), and confirm OpenCode discovers its ID.
+1. Load the bundled **create-skill** skill by ID. Use its OpenCode `SKILL.md` authoring instructions and run its validator before proceeding.
 2. Validate the skill: frontmatter has `name` and `description`, referenced files exist, cross-skill links resolve.
 3. Test cases if structural. Skip if subjective.
 4. Run **Opening a PR**.

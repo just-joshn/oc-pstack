@@ -19,7 +19,7 @@ async function vendoredFiles() {
 
 test("the frontmatter reader matches a full YAML parser on every vendored skill and agent", async () => {
   const files = await vendoredFiles()
-  expect(files.length).toBe(77 + 4)
+  expect(files.length).toBe(78 + 4)
   for (const file of files) {
     const source = await readFile(file, "utf8")
     const block = /^---\n([\s\S]*?)\n---\n/.exec(source)
@@ -44,7 +44,8 @@ test("folded and literal block scalars keep YAML's chomping", () => {
 
 test("the loaders return every vendored skill and agent, with upstream's model-invocation flag", async () => {
   const [skills, agents] = await Promise.all([loadSkills(), loadAgents()])
-  expect(skills).toHaveLength(77)
+  expect(skills).toHaveLength(78)
+  expect(skills.some((skill) => skill.id === "create-skill")).toBe(true)
   expect(skills.find((skill) => skill.id === "poteto-mode")).toMatchObject({ autoinvoke: false, name: "poteto-mode" })
   expect(skills.find((skill) => skill.id === "setup-pstack")?.autoinvoke).toBe(true)
   expect(skills.every((skill) => skill.path === path.join(PACKAGE_ROOT, "skills", skill.id, "SKILL.md"))).toBe(true)

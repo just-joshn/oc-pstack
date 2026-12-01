@@ -26,9 +26,9 @@ Update mode changes the rest of the flow:
 
 ### 1. Mine their history
 
-Locate the active workspace's sessions before fanning out. `opencode api session.list --param directory=<workspace path> --param order=desc` lists them. Use only that workspace. Don't read sessions listed under other directories. That crosses workspace boundaries and reads private chats from unrelated projects.
+Locate the active workspace's sessions before fanning out. `pstack_history` (`list`) scopes the native session list to this project and directory. Use only that workspace. Don't read sessions listed under other directories. That crosses workspace boundaries and reads private chats from unrelated projects.
 
-Survey recent agent conversations within that scope for recurring patterns. Run multiple parallel subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill. Each slice mining subagent reads transcripts (`opencode api experimental.session.export --param sessionID=<id>`) from the workspace-scoped session list the parent provides, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
+Survey recent agent conversations within that scope for recurring patterns. Run multiple parallel subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill. Each slice mining subagent reads transcripts (`pstack_history` with `context` and the selected session ID) from the workspace-scoped session list the parent provides, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
 
 - Response preferences (length, tone, format, "dumb it down" corrections)
 - Delegation habits (subagents, models, specialized workflows, parallelism)

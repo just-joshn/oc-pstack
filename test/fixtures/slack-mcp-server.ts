@@ -79,7 +79,7 @@ function call(name: string, input: Record<string, string>) {
       const root = channel.messages.find((message: Message) => message.ts === ts)
       if (!root) throw new Error(`message_not_found: ${ts}`)
       const thread = root.thread_ts ?? root.ts
-      return { messages: channel.messages.filter((message: Message) => message.ts === thread || message.thread_ts === thread) }
+      return { channel: channelID, messages: channel.messages.filter((message: Message) => message.ts === thread || message.thread_ts === thread) }
     }
     case "post_message": {
       if (!channel) throw new Error(`channel_not_found: ${channelID}`)

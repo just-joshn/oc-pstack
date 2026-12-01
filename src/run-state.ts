@@ -20,7 +20,7 @@ import { Schema } from "effect"
 export type Ctx = Plugin.Context
 
 /** The upstream commit every vendored instruction comes from. */
-export const UPSTREAM_REVISION = "eb55343ae3a4756eb49fee9367d1e870992414b4"
+export const UPSTREAM_REVISION = "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9"
 
 /**
  * Identifies this server process, so state an earlier process left behind is recognizable. OpenCode re-evaluates a
@@ -41,11 +41,14 @@ export interface ModeRecord {
 export const RUN_STATUSES = ["active", "paused", "blocked", "held", "complete", "stopped"] as const
 export type RunStatus = (typeof RUN_STATUSES)[number]
 export const OPEN_STATUSES: ReadonlySet<RunStatus> = new Set<RunStatus>(["active", "paused", "blocked", "held"])
+export const RELEASE_ACTION = "pstack_release"
 
 export interface RunRecord {
   readonly id: string
   /** The session that owns the playbook, the todo list and every spawn. */
   readonly sessionID: string
+  /** On a worker host the root belongs to another service; only that original root controls the run. */
+  readonly mirrored?: true
   readonly status: RunStatus
   readonly reason?: string
   readonly goal?: string
@@ -89,7 +92,11 @@ export interface WorkerRecord {
   readonly linked: boolean
   readonly host?: { readonly name: string; readonly url: string }
   readonly directory?: string
+  readonly projectID?: string
+  readonly ref?: string
+  readonly branch?: string
   readonly sha?: string
+  readonly readOnly?: boolean
   readonly createdWorktree?: boolean
   readonly state: WorkerState
   /** Why a worker was removed or lost. */
@@ -97,10 +104,12 @@ export interface WorkerRecord {
   /** The server process that created the record; a pending record from an earlier one is an interrupted spawn. */
   readonly boot?: string
   readonly stuckAfter?: string
+  readonly deadline?: number
   /** What the worker reports into the run: its decision trail, phase and latest checkpoint, such as a head SHA. */
   readonly trail?: string
   readonly phase?: string
   readonly checkpoint?: string
+  readonly receipts?: readonly string[]
   /** Rounds already relayed to the parent, by their idle message ID, so a report is delivered once. */
   readonly relayed?: readonly string[]
   readonly created: number
@@ -121,6 +130,7 @@ export interface VerdictRecord {
 export interface AutomationRecord {
   readonly id: string
   readonly purpose: string
+  readonly trigger?: "timer" | "event"
   readonly state: "armed" | "disarmed"
   readonly reason?: string
   readonly created: number
@@ -144,6 +154,7 @@ export interface GrantRecord {
 
 export const keys = {
   mode: (sessionID: string) => `session:${sessionID}:mode`,
+  hold: (sessionID: string) => `session:${sessionID}:worker-hold`,
   run: (runID: string) => `run:${runID}`,
   worker: (runID: string, workerID: string) => `run:${runID}:worker:${workerID}`,
   workers: (runID: string) => `run:${runID}:worker:`,
@@ -158,10 +169,55 @@ export const newRunID = () => `run_${Date.now().toString(36)}${randomUUID().repl
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
+export function workerScope(metadata: Record<string, unknown> | undefined) {
+  const marker = metadata?.["oc-pstack"]
+  if (!isRecord(marker) || typeof marker.parentID !== "string") return undefined
+  return {
+    parentID: marker.parentID,
+    ...(typeof marker.runID === "string" ? { runID: marker.runID } : {}),
+    ...(typeof marker.ownerID === "string" ? { ownerID: marker.ownerID } : {}),
+    ...(typeof marker.directory === "string" ? { directory: marker.directory } : {}),
+    ...(typeof marker.depth === "number" ? { depth: marker.depth } : {}),
+    readOnly: marker.readOnly === true,
+    held: marker.held === true,
+  }
+}
+
+type Session = Awaited<ReturnType<Ctx["session"]["get"]>>
+
+/** Native children and independent local placements both inherit the restrictions of their worker ancestors. */
+export async function workerBoundary(ctx: Ctx, store: RunStore, session: Session | undefined) {
+  let scope: ReturnType<typeof workerScope>
+  let current = session
+  for (let depth = 0; current && depth < 64; depth++) {
+    const marker = workerScope(current.metadata)
+    const local = marker?.depth ? { ...marker, held: (await store.workerHold(current.id))?.held ?? marker.held } : marker
+    if (local) {
+      scope = scope
+        ? { ...scope, directory: scope.directory ?? local.directory, readOnly: scope.readOnly || local.readOnly, held: scope.held || local.held }
+        : local
+    }
+    const parentID: string | undefined = current.parentID ?? (local?.depth ? undefined : local?.parentID)
+    if (!parentID || parentID === current.id) break
+    current = await ctx.session.get({ sessionID: parentID }).catch(() => undefined)
+  }
+  return scope
+}
+
 type Storage = Ctx["storage"]
 type JsonValue = Parameters<Storage["set"]>[1]
 
 const toJson = (value: object) => JSON.parse(JSON.stringify(value)) as JsonValue
+const pendingWrites = new Map<string, Promise<unknown>>()
+
+function serialize<T>(key: string, operation: () => Promise<T>): Promise<T> {
+  const previous = pendingWrites.get(key)
+  const next = previous ? previous.then(operation, operation) : operation()
+  pendingWrites.set(key, next)
+  return next.finally(() => {
+    if (pendingWrites.get(key) === next) pendingWrites.delete(key)
+  })
+}
 
 export class RunStore {
   /** Worker session ID to its run, so session-scoped hooks find a worker without scanning. */
@@ -203,6 +259,14 @@ export class RunStore {
     return this.storage.remove(keys.mode(sessionID))
   }
 
+  workerHold(sessionID: string) {
+    return this.read<{ held: boolean }>(keys.hold(sessionID))
+  }
+
+  putWorkerHold(sessionID: string, held: boolean) {
+    return this.write(keys.hold(sessionID), { held })
+  }
+
   getRun(runID: string) {
     return this.read<RunRecord>(keys.run(runID))
   }
@@ -224,17 +288,52 @@ export class RunStore {
     return run
   }
 
+  /** Ordinary slash skills can fan out before /poteto-mode starts a run; all their parallel spawns share this record. */
+  ensureRun(sessionID: string) {
+    return serialize(keys.mode(sessionID), async () => {
+      const mode = await this.getMode(sessionID)
+      const existing = mode?.runID ? await this.getRun(mode.runID) : undefined
+      if (existing) return existing
+      const run = await this.createRun(sessionID)
+      await this.putMode(sessionID, { mode: mode?.mode ?? null, runID: run.id })
+      return run
+    })
+  }
+
+  mirrorRun(runID: string, ownerID: string) {
+    return serialize(keys.run(runID), async () => {
+      const existing = await this.getRun(runID)
+      if (existing) return existing
+      const now = Date.now()
+      const run: RunRecord = {
+        id: runID,
+        sessionID: ownerID,
+        mirrored: true,
+        status: "active",
+        wake: { idle: false, round: 0 },
+        boot: boot(),
+        revision: UPSTREAM_REVISION,
+        created: now,
+        updated: now,
+      }
+      await this.write(keys.run(runID), run)
+      return run
+    })
+  }
+
   /**
    * Applies `change` to the run as it is now. Returns undefined when the run is gone or `expected` no longer
    * matches, so a decision made on stale state is dropped instead of overwriting a newer one.
    */
-  async updateRun(runID: string, change: (run: RunRecord) => RunRecord, expected?: Pick<RunRecord, "updated" | "status">) {
-    const current = await this.getRun(runID)
-    if (!current) return undefined
-    if (expected && (current.updated !== expected.updated || current.status !== expected.status)) return undefined
-    const next = { ...change(current), id: current.id, updated: Math.max(Date.now(), current.updated + 1) }
-    await this.write(keys.run(runID), next)
-    return next
+  updateRun(runID: string, change: (run: RunRecord) => RunRecord, expected?: Pick<RunRecord, "updated" | "status">) {
+    return serialize(keys.run(runID), async () => {
+      const current = await this.getRun(runID)
+      if (!current) return undefined
+      if (expected && (current.updated !== expected.updated || current.status !== expected.status)) return undefined
+      const next = { ...change(current), id: current.id, updated: Math.max(Date.now(), current.updated + 1) }
+      await this.write(keys.run(runID), next)
+      return next
+    })
   }
 
   /** The run a session belongs to: its own mode record, its worker record, or the nearest ancestor's run. */
@@ -252,7 +351,10 @@ export class RunStore {
         .get({ sessionID: current })
         .catch(() => undefined)
       const marker = session?.metadata?.["oc-pstack"]
-      if (isRecord(marker) && typeof marker.runID === "string") return this.getRun(marker.runID)
+      if (isRecord(marker) && typeof marker.runID === "string") {
+        const run = await this.getRun(marker.runID)
+        if (run) return run
+      }
       current = session?.parentID ?? undefined
     }
     return undefined
@@ -267,12 +369,16 @@ export class RunStore {
     return this.read<WorkerRecord>(keys.worker(runID, workerID))
   }
 
-  async updateWorker(runID: string, workerID: string, change: (worker: WorkerRecord) => WorkerRecord) {
-    const current = await this.getWorker(runID, workerID)
-    if (!current) return undefined
-    const next = { ...change(current), id: current.id, runID: current.runID, updated: Date.now() }
-    await this.putWorker(next)
-    return next
+  updateWorker(runID: string, workerID: string, change: (worker: WorkerRecord) => WorkerRecord) {
+    return serialize(keys.worker(runID, workerID), async () => {
+      const current = await this.getWorker(runID, workerID)
+      if (!current) return undefined
+      const next = change(current)
+      if (next === current) return current
+      const updated = { ...next, id: current.id, runID: current.runID, updated: Date.now() }
+      await this.putWorker(updated)
+      return updated
+    })
   }
 
   async listWorkers(runID: string) {
@@ -303,6 +409,16 @@ export class RunStore {
     await this.write(keys.automation(runID, automation.id), automation)
   }
 
+  armAutomation(runID: string, automation: AutomationRecord) {
+    return serialize(keys.run(runID), async () => {
+      if ((await this.getRun(runID))?.status !== "active") throw new Error(`Run ${runID} is no longer active.`)
+      const recorded = await this.listAutomations(runID)
+      if (recorded.some((entry) => entry.state === "armed" && entry.trigger === automation.trigger && entry.id !== automation.id))
+        throw new Error(`This run already has an armed ${automation.trigger}. Disarm it before replacing it.`)
+      await this.putAutomation(runID, automation)
+    })
+  }
+
   async listAutomations(runID: string) {
     return (await this.scan<AutomationRecord>(keys.automations(runID))).map((entry) => entry.value)
   }
@@ -312,17 +428,23 @@ export class RunStore {
   }
 
   async addGrant(runID: string, grant: Grant) {
-    const current = await this.getGrants(runID)
-    await this.write(keys.grant(runID), { grants: [...current.grants, grant] })
+    return serialize(keys.run(runID), async () => {
+      if ((await this.getRun(runID))?.status !== "active")
+        throw new Error(`Run ${runID} is no longer active; the approval was not recorded.`)
+      const current = await this.getGrants(runID)
+      await this.write(keys.grant(runID), { grants: [...current.grants, grant] })
+    })
   }
 
   /** Revokes every live grant of the run. A held, stopped or forked run never keeps an operator's approval. */
   async revokeGrants(runID: string) {
-    const current = await this.getGrants(runID)
-    const now = Date.now()
-    if (current.grants.every((grant) => grant.revoked !== undefined)) return
-    await this.write(keys.grant(runID), {
-      grants: current.grants.map((grant) => (grant.revoked === undefined ? { ...grant, revoked: now } : grant)),
+    return serialize(keys.run(runID), async () => {
+      const current = await this.getGrants(runID)
+      const now = Date.now()
+      if (current.grants.every((grant) => grant.revoked !== undefined)) return
+      await this.write(keys.grant(runID), {
+        grants: current.grants.map((grant) => (grant.revoked === undefined ? { ...grant, revoked: now } : grant)),
+      })
     })
   }
 
@@ -353,6 +475,7 @@ export const RUN_ACTIONS = [
   "update",
   "status",
   "wake",
+  "schedule",
   "automation",
   "verdict",
   "pause",
@@ -364,12 +487,19 @@ export const RUN_ACTIONS = [
   "release",
 ] as const
 
+const TriggerInput = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("at"), at: Schema.String, tz: Schema.optionalKey(Schema.String) }),
+  Schema.Struct({ type: Schema.Literal("every"), every: Schema.String, tz: Schema.optionalKey(Schema.String) }),
+  Schema.Struct({ type: Schema.Literal("cron"), cron: Schema.String, tz: Schema.optionalKey(Schema.String) }),
+  Schema.Struct({ type: Schema.Literal("event"), server: Schema.String, event: Schema.String, args: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)) }),
+])
+
 export const RunInput = Schema.Struct({
   action: Schema.Literals(RUN_ACTIONS).annotate({
     description: [
       "start: open a run for this session; a /poteto-mode task already has one, so record its goal and predicate with update instead. update: record goal, playbook, predicate, scope, phase, checkpoint or trail (a worker records its own).",
       "status: the run, its workers, automations, verdicts and grants. wake: arm or disarm the idle continuation (idle).",
-      "automation: record a native automation you created (automation, purpose), or disarm one (disarm). verdict: record an independent verifier's verdict.",
+      "schedule: create a native timer or authorized MCP watch bound to this run (trigger, purpose). automation: record a native automation bound to this session, or disarm one. verdict: record an independent verifier's verdict.",
       "pause, resume, block (dead end, with reason), complete (predicate met, with evidence in reason), stop, hold (zero writes for workers), release.",
     ].join(" "),
   }),
@@ -381,9 +511,14 @@ export const RunInput = Schema.Struct({
   phase: Schema.optionalKey(Schema.String),
   checkpoint: Schema.optionalKey(Schema.String).annotate({ description: "Where things stand, such as a code-ready head SHA." }),
   trail: Schema.optionalKey(Schema.String).annotate({ description: "Path of the show-me-your-work decision trail." }),
+  branch: Schema.optionalKey(Schema.String).annotate({ description: "For a worker update: the worker's current branch, if it changed." }),
+  receipt: Schema.optionalKey(Schema.String).annotate({ description: "For a worker update: a durable push receipt (branch, new head SHA and the observed forge result)." }),
   idle: Schema.optionalKey(Schema.Boolean).annotate({ description: "For wake: continue the run each time it goes idle with work left." }),
   automation: Schema.optionalKey(Schema.String).annotate({ description: "A native automation ID (aut_...)." }),
+  trigger: Schema.optionalKey(TriggerInput),
   purpose: Schema.optionalKey(Schema.String),
+  wakePrompt: Schema.optionalKey(Schema.String).annotate({ description: "Instructions for each scheduled wake, such as a frozen PR list. The owner also gets the latest run predicate and stop state." }),
+  expires: Schema.optionalKey(Schema.String),
   disarm: Schema.optionalKey(Schema.Boolean),
   patch: Schema.optionalKey(Schema.String).annotate({ description: "For verdict: the git patch-id the verdict covers." }),
   head: Schema.optionalKey(Schema.String).annotate({ description: "For verdict: the head SHA the verifier ran." }),
@@ -400,14 +535,26 @@ export interface RunHooks {
   /** A run left `active`: its wakes are disarmed, and a one-shot mode ends with a closed run. */
   readonly closed: (run: RunRecord) => Promise<void>
   /** A hold or stop: grants are revoked and each live worker gets the zero-writes order. */
-  readonly held: (run: RunRecord) => Promise<void>
+  readonly held: (run: RunRecord) => Promise<readonly string[]>
   readonly recordAutomation: (run: RunRecord, automationID: string, purpose: string) => Promise<void>
   readonly disarmAutomation: (run: RunRecord, automationID: string, reason: string) => Promise<void>
+  readonly schedule: (run: RunRecord, input: RunInput, context: ToolContext) => Promise<{ content: string; metadata: { automationID: string } }>
+  readonly auditWorkers: (run: RunRecord) => Promise<{ descendants: readonly WorkerRecord[]; unreachable: readonly string[] }>
   readonly forget: (sessionID?: string) => void
 }
 
 const RUN_FIELDS = ["goal", "playbook", "predicate", "scope", "phase", "checkpoint", "trail"] as const
-const WORKER_FIELDS = ["phase", "checkpoint", "trail"] as const
+const WORKER_FIELDS = ["phase", "checkpoint", "trail", "branch"] as const
+
+export function reportedProgress(metadata: Record<string, unknown> | undefined): Partial<Pick<WorkerRecord, (typeof WORKER_FIELDS)[number] | "receipts">> {
+  const value = metadata?.["oc-pstack-progress"]
+  if (!isRecord(value)) return {}
+  const values = Object.fromEntries(WORKER_FIELDS.flatMap((field) => typeof value[field] === "string" ? [[field, value[field]]] : []))
+  const receipts = Array.isArray(value.receipts)
+    ? value.receipts.filter((receipt): receipt is string => typeof receipt === "string")
+    : []
+  return { ...values, receipts }
+}
 
 function pick<K extends string>(input: Partial<Record<K, string | undefined>>, fields: readonly K[]) {
   const picked: Partial<Record<K, string>> = {}
@@ -443,18 +590,32 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       status,
       ...(reason ? { reason } : {}),
       wake: { ...current.wake, idle: false },
-    }))
-    if (!next) throw new Error(`Run ${run.id} is gone.`)
-    if (status === "held" || status === "stopped") await hooks.held(next)
-    await hooks.closed(next)
+    }), run)
+    if (!next) throw new Error(`Run ${run.id} changed. Read its status before retrying.`)
+    const results = await Promise.allSettled([
+      hooks.closed(next),
+      status === "held" || status === "stopped" || status === "complete" ? hooks.held(next) : Promise.resolve([]),
+    ])
+    const [wakeCleanup, workerCleanup] = results
+    const failures = workerCleanup.status === "fulfilled" ? workerCleanup.value : [String(workerCleanup.reason)]
     hooks.forget()
-    return { content: `${describeRun(next)}\nRecorded by session ${context.sessionID}.` }
+    return {
+      content: [
+        describeRun(next),
+        `Recorded by session ${context.sessionID}.`,
+        ...(wakeCleanup.status === "rejected" ? [`Could not confirm wake cleanup: ${String(wakeCleanup.reason)}`] : []),
+        ...(failures.length > 0 ? ["Could not confirm the stop for these workers:", ...failures] : []),
+      ].join("\n"),
+    }
   }
 
   const execute = async (input: RunInput, context: ToolContext) => {
     await assert(context, input.action)
     if (input.action === "start") {
+      const session = await ctx.session.get({ sessionID: context.sessionID })
       const current = await store.runForSession(ctx, context.sessionID)
+      if ((current && current.sessionID !== context.sessionID) || await workerBoundary(ctx, store, session))
+        throw new Error("The parent owns this run. Update the recorded worker instead of starting another run.")
       if (current && current.sessionID === context.sessionID && OPEN_STATUSES.has(current.status))
         throw new Error(`Run ${current.id} is still ${current.status} in this session. Complete, stop or pause it, or update it.`)
       const run = await store.createRun(context.sessionID, pick(input, ["goal", "playbook", "predicate", "scope", "phase"]))
@@ -465,10 +626,22 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       return { content: describeRun(run), metadata: { runID: run.id } }
     }
 
+    const session = input.action === "update" ? await ctx.session.get({ sessionID: context.sessionID }) : undefined
+    const scope = workerScope(session?.metadata)
+    if (session && scope?.depth && scope.runID && (input.run === undefined || scope.runID === input.run)) {
+      // A remote owner runs on a different server. Its native session carries the durable update for the root to read.
+      const progress = reportedProgress(session.metadata)
+      const receipts = [...new Set([...(progress.receipts ?? []), ...(input.receipt ? [input.receipt] : [])])]
+      const update = { ...progress, ...pick(input, WORKER_FIELDS), receipts }
+      await ctx.session.update({ sessionID: session.id, metadata: { ...session.metadata, "oc-pstack-progress": update } })
+      return { content: `Recorded for remote worker ${session.id} in run ${scope.runID}: ${JSON.stringify(update)}` }
+    }
     const run = input.run ? await store.getRun(input.run) : await store.runForSession(ctx, context.sessionID)
     if (!run) throw new Error(input.run ? `No pstack run ${input.run}.` : "No pstack run in this session. Start one with action start.")
-    const owner = run.sessionID === context.sessionID
+    const owner = !run.mirrored && run.sessionID === context.sessionID
     const worker = owner ? undefined : await store.workerForSession(context.sessionID)
+    if (!owner && worker?.runID !== run.id)
+      throw new Error(`Session ${context.sessionID} is neither the owner nor a recorded worker of run ${run.id}.`)
 
     switch (input.action) {
       case "update": {
@@ -477,23 +650,31 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           return { content: describeRun(next ?? run) }
         }
         if (!worker || worker.runID !== run.id) throw new Error(`Session ${context.sessionID} is neither the owner nor a recorded worker of run ${run.id}.`)
-        const next = await store.updateWorker(run.id, worker.id, (current) => ({ ...current, ...pick(input, WORKER_FIELDS) }))
+        const next = await store.updateWorker(run.id, worker.id, (current) => ({
+          ...current,
+          ...pick(input, WORKER_FIELDS),
+          ...(input.receipt ? { receipts: [...new Set([...(current.receipts ?? []), input.receipt])] } : {}),
+        }))
         return { content: `Recorded for worker ${worker.id} in run ${run.id}: ${JSON.stringify(pick(next ?? worker, WORKER_FIELDS))}` }
       }
       case "status": {
+        const audit = owner ? await hooks.auditWorkers(run) : { descendants: [], unreachable: [] }
         const [workers, automations, verdicts, grants] = await Promise.all([
           store.listWorkers(run.id),
           store.listAutomations(run.id),
           store.listVerdicts(run.id),
           store.getGrants(run.id),
         ])
+        const allWorkers = [...workers, ...audit.descendants]
         const lines = [
           describeRun(run),
-          `workers: ${workers.length === 0 ? "none" : ""}`,
-          ...workers.map(
+          `workers: ${allWorkers.length === 0 ? "none" : ""}`,
+          ...allWorkers.map(
             (entry) =>
-              `- ${entry.id} ${entry.agent} "${entry.description}" ${entry.state}${entry.reason ? ` (${entry.reason})` : ""}, ${entry.placement}${entry.host ? ` on ${entry.host.name}` : ""}${entry.model ? `, ${entry.model}` : ""}${entry.role ? `, role ${entry.role}` : ""}${entry.directory ? `, ${entry.directory}` : ""}${entry.sha ? ` at ${entry.sha}` : ""}${entry.stuckAfter ? `, stuck after ${entry.stuckAfter}` : ""}${entry.phase ? `, phase ${entry.phase}` : ""}${entry.checkpoint ? `, checkpoint ${entry.checkpoint}` : ""}${entry.trail ? `, trail ${entry.trail}` : ""}, updated ${new Date(entry.updated).toISOString()}`,
+              `- ${entry.id} ${entry.agent} "${entry.description}" ${entry.state}${entry.reason ? ` (${entry.reason})` : ""}, ${entry.placement}${entry.host ? ` on ${entry.host.name}` : ""}, parent ${entry.parentID}${entry.model ? `, ${entry.model}` : ""}${entry.role ? `, role ${entry.role}` : ""}${entry.directory ? `, ${entry.directory}` : ""}${entry.branch ? `, branch ${entry.branch}` : ""}${entry.sha ? ` at ${entry.sha}` : ""}${entry.deadline ? `, deadline ${new Date(entry.deadline).toISOString()}` : ""}${entry.phase ? `, phase ${entry.phase}` : ""}${entry.checkpoint ? `, checkpoint ${entry.checkpoint}` : ""}${entry.trail ? `, trail ${entry.trail}` : ""}, updated ${new Date(entry.updated).toISOString()}`,
           ),
+          ...allWorkers.flatMap((entry) => (entry.receipts ?? []).map((receipt) => `  ${entry.id} reported receipt: ${receipt}`)),
+          ...(audit.unreachable.length > 0 ? [`Worker records not confirmed on their hosts: ${audit.unreachable.join(", ")}`] : []),
           `automations: ${automations.length === 0 ? "none" : ""}`,
           ...automations.map((entry) => `- ${entry.id} ${entry.state}: ${entry.purpose}${entry.reason ? ` (${entry.reason})` : ""}`),
           `verdicts: ${verdicts.length === 0 ? "none" : ""}`,
@@ -513,21 +694,29 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
         const next = await store.updateRun(run.id, (current) => ({ ...current, wake: { idle: input.idle!, round: current.wake.round } }))
         return { content: describeRun(next ?? run) }
       }
+      case "schedule": {
+        if (!owner || run.status !== "active") throw new Error("Only the active run's owner can schedule a wake.")
+        if (!input.trigger || !input.purpose?.trim()) throw new Error("schedule needs a trigger and a purpose.")
+        return hooks.schedule(run, input, context)
+      }
       case "automation": {
+        if (!owner) throw new Error("Only the run's owner can record or disarm a wake.")
         if (!input.automation) throw new Error("automation needs the automation ID.")
         if (input.disarm) {
           await hooks.disarmAutomation(run, input.automation, input.reason ?? "disarmed by the run")
           return { content: `Disarmed ${input.automation} for run ${run.id}.` }
         }
-        if (!OPEN_STATUSES.has(run.status) || run.status === "held") throw new Error(`Run ${run.id} is ${run.status}; it takes no new wakes.`)
+        if (run.status !== "active") throw new Error(`Run ${run.id} is ${run.status}; it takes no new wakes.`)
         await hooks.recordAutomation(run, input.automation, input.purpose ?? "wake")
         return { content: `Recorded ${input.automation} for run ${run.id}. It is deleted when the run pauses, stops, holds or completes.` }
       }
       case "verdict": {
+        if (!owner) throw new Error("The run's owner records independent verdicts from the workers' evidence.")
         if (!input.patch || !input.head || !input.verifier || !input.result || !input.evidence)
           throw new Error("verdict needs patch, head, verifier, result and evidence.")
         if (input.verifier === context.sessionID) throw new Error("A session cannot record itself as an independent verifier.")
         const verifier = (await store.listWorkers(run.id)).find((entry) => entry.id === input.verifier)
+        if (!verifier) throw new Error(`${input.verifier} is not a recorded worker of this run. Check the verifier's evidence before recording a verdict.`)
         const id = `${input.patch.slice(0, 16)}-${Date.now().toString(36)}`
         await store.putVerdict(run.id, {
           id,
@@ -540,7 +729,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           created: Date.now(),
         })
         return {
-          content: `Recorded ${input.result} for patch ${input.patch} at ${input.head} in run ${run.id}.${verifier ? "" : ` ${input.verifier} is not a worker this run recorded, so check that it is independent of the author.`}`,
+          content: `Recorded ${input.result} for patch ${input.patch} at ${input.head} from ${verifier.id} in run ${run.id}.`,
         }
       }
       case "pause":
@@ -549,27 +738,38 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       case "stop":
       case "hold": {
         if (!owner) throw new Error(`Only the run's owner session can ${input.action} it.`)
-        if (!OPEN_STATUSES.has(run.status)) throw new Error(`Run ${run.id} is already ${run.status}.`)
         if ((input.action === "complete" || input.action === "block") && !input.reason)
           throw new Error(input.action === "complete" ? "complete needs the predicate evidence in reason." : "block needs the dead end in reason.")
         const status: RunStatus = input.action === "pause" ? "paused" : input.action === "block" ? "blocked" : input.action === "complete" ? "complete" : input.action === "stop" ? "stopped" : "held"
+        if (!OPEN_STATUSES.has(run.status) && status !== run.status)
+          throw new Error(`Run ${run.id} is already ${run.status}.`)
         return close(run, status, input.reason, context)
       }
       case "resume": {
         if (!owner) throw new Error("Only the run's owner session resumes it.")
         if (run.status === "held") throw new Error(`Run ${run.id} is held. The operator releases it first.`)
         if (run.status !== "paused" && run.status !== "blocked") throw new Error(`Run ${run.id} is ${run.status}, so it cannot resume.`)
-        const next = await store.updateRun(run.id, (current) => ({ ...current, status: "active", reason: input.reason ?? "resumed" }))
-        if (next) await hooks.opened(next)
+        const next = await store.updateRun(run.id, (current) => ({ ...current, status: "active", reason: input.reason ?? "resumed" }), run)
+        if (!next) throw new Error(`Run ${run.id} changed. Read its status before retrying.`)
+        await hooks.opened(next)
         hooks.forget()
-        return { content: describeRun(next ?? run) }
+        return { content: describeRun(next) }
       }
       case "release": {
         if (!owner) throw new Error("Only the run's owner session releases it.")
         if (run.status !== "held") throw new Error(`Run ${run.id} is ${run.status}, not held.`)
-        const next = await store.updateRun(run.id, (current) => ({ ...current, status: "paused", reason: input.reason ?? "released by the operator" }))
+        await ctx.permission.assert({
+          sessionID: context.sessionID,
+          agent: context.agent,
+          source: { type: "tool", messageID: context.messageID, id: context.id },
+          action: RELEASE_ACTION,
+          resources: [run.id],
+          save: [],
+        })
+        const next = await store.updateRun(run.id, (current) => ({ ...current, status: "paused", reason: input.reason ?? "released by the operator" }), run)
+        if (!next) throw new Error(`Run ${run.id} changed while approval was pending. Read its status before retrying.`)
         hooks.forget()
-        return { content: `${describeRun(next ?? run)}\nGrants stay revoked; the operator grants again if the run needs one.` }
+        return { content: `${describeRun(next)}\nGrants stay revoked; the operator grants again if the run needs one.` }
       }
     }
   }

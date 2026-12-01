@@ -89,16 +89,21 @@ test("an event watch made through the HTTP API alone is refused", async () => {
 test("a watch the operator approves delivers its events, pauses and resumes, and ends when its pstack run closes", async () => {
   const session = await server.client.session.create({ ...at(server), title: "watch" })
   await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "react to finished jobs" }))
+  const schedule = call("pstack_run", {
+    action: "schedule",
+    trigger: { type: "event", server: "jobs", event: "job.finished" },
+    purpose: "job watch",
+    wakePrompt: "A build job finished. REPLY noted",
+  })
   // Authenticated: the tool call raises a permission prompt for this server's events. Refused, no watch exists.
-  const refused = await promptAnswering(server, session.id, call("execute", { code: watchCode("job watch") }), () => "reject")
+  const refused = await promptAnswering(server, session.id, schedule, () => "reject")
   expect(refused.map((request) => [request.action, request.resources])).toEqual([["opencode_watch_mcp_event", ["jobs"]]])
   expect((await server.client.experimental.automation.list({ sessionID: session.id })).filter((automation) => automation.trigger.type === "event")).toEqual([])
-  const asked = await promptAnswering(server, session.id, call("execute", { code: watchCode("job watch") }), () => "once")
+  const asked = await promptAnswering(server, session.id, schedule, () => "once")
   expect(asked.map((request) => [request.action, request.resources])).toEqual([["opencode_watch_mcp_event", ["jobs"]]])
-  const watch = (await server.client.experimental.automation.list({ sessionID: session.id })).find((automation) => automation.name === "job watch")!
+  const watch = (await server.client.experimental.automation.list({ sessionID: session.id })).find((automation) => automation.name === "pstack: job watch")!
   expect(watch).toMatchObject({ status: "active", trigger: { type: "event", server: "jobs", event: "job.finished" } })
   await eventually(async () => ((await logged()).some((entry) => entry.method === "events/stream") ? true : undefined))
-  await promptAndWait(server, session.id, call("pstack_run", { action: "automation", automation: watch.id, purpose: "react to finished jobs" }))
 
   await emit("e1", { status: "passed" })
   await eventually(async () => ((await deliveries(session.id, "e1")).length > 0 ? true : undefined))

@@ -10,7 +10,7 @@ import { readdir, readFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Agent, Model, Skill } from "@opencode/plugin"
-import type { ModelRef } from "./models.js"
+import { formatRef, type ModelRef, type Role } from "./models.js"
 import type { Ctx } from "./run-state.js"
 
 /** This package's root: the parent of `src/`. */
@@ -168,11 +168,27 @@ const EXTRA_RULES: Readonly<Record<string, ReadonlyArray<{ action: string; resou
   "comment-sicko": [{ action: "subagent", resource: "*", effect: "deny" }],
 }
 
+export interface RoleProfile {
+  readonly role: Role
+  readonly seat: number
+  readonly model?: ModelRef
+}
+
+export const roleAgentID = (agent: string, role: Role, seat: number) =>
+  `pstack-${agent}-${role.replaceAll(/[^a-z0-9-]+/g, "-")}-${seat}`
+export const roleAgentDescription = (agent: string, role: Role, seat: number) =>
+  `pstack ${role} seat ${seat} using ${agent}`
+
 /**
  * Registers each upstream agent file as a V2 subagent profile. Its body becomes the system prompt, as a Markdown
  * agent's does. `modelFor` supplies the resolved role model, never the raw Cursor slug.
  */
-export function registerAgents(ctx: Ctx, agents: readonly VendoredAgent[], modelFor: (agent: VendoredAgent) => ModelRef | undefined) {
+export function registerAgents(
+  ctx: Ctx,
+  agents: readonly VendoredAgent[],
+  modelFor: (agent: VendoredAgent) => ModelRef | undefined,
+  roleProfiles: () => readonly RoleProfile[],
+) {
   return ctx.agent.transform((editor) => {
     for (const agent of agents) {
       if (editor.get(agent.id)) continue
@@ -185,6 +201,27 @@ export function registerAgents(ctx: Ctx, agents: readonly VendoredAgent[], model
         if (model) info.model = Model.Ref.parse(`${model.providerID}/${model.id}${model.variant ? `#${model.variant}` : ""}`)
         info.permissions.push(...WORKER_RULES, ...(EXTRA_RULES[agent.id] ?? []))
       })
+    }
+    // A hidden variant inherits the exact base profile and permissions. Aliases deliberately have no fixed model.
+    const profiles = roleProfiles()
+    for (const id of ["general", "poteto-agent", "explore"]) {
+      const base = editor.get(id)
+      if (!base || base.mode === "primary") continue
+      for (const profile of profiles) {
+        const variant = roleAgentID(id, profile.role, profile.seat)
+        if (editor.get(variant)) continue
+        editor.update(variant, (info) => {
+          const { id: baseID, name, model, ...settings } = base
+          Object.assign(info, settings, {
+            mode: "subagent",
+            hidden: true,
+            description: roleAgentDescription(id, profile.role, profile.seat),
+            permissions: [...base.permissions, ...WORKER_RULES],
+          })
+          if (profile.model) info.model = Model.Ref.parse(formatRef(profile.model))
+          else delete info.model
+        })
+      }
     }
   })
 }

@@ -37,7 +37,11 @@ describe.skipIf(!enabled)("real model smoke", () => {
 
   test("a read-only /poteto-mode task runs on the real model", async () => {
     const session = await server.client.session.create({ ...at(server), title: "poteto smoke" })
-    await server.client.session.command({ sessionID: session.id, name: "poteto-mode", text: "How does add() in src/calc.mjs work? Answer in two sentences. Do not change any file." })
+    await server.client.session.command({
+      sessionID: session.id,
+      name: "poteto-mode",
+      text: "Use the read-only Investigation playbook. Use OpenCode's read tool to inspect src/calc.mjs, then explain how add() works. Do not change any file.",
+    })
     await server.client.experimental.session.wait({ sessionID: session.id })
     const calls = await toolCalls(server, session.id)
     console.log("TOOLS", JSON.stringify(calls.map((part) => [part.name, part.state.status, JSON.stringify(part.state.input).slice(0, 160)])))
@@ -47,5 +51,8 @@ describe.skipIf(!enabled)("real model smoke", () => {
     const last = messages.filter((message) => message.type === "assistant").at(-1)
     console.log("FINAL", JSON.stringify(last && "content" in last ? last.content : "").slice(0, 1500))
     expect(calls.every((part) => part.state.status !== "error" || !part.name.startsWith("pstack_"))).toBe(true)
+    expect(calls.some((part) =>
+      part.name === "read" && part.state.status === "completed" && String(part.state.input?.path).endsWith("src/calc.mjs"),
+    )).toBe(true)
   }, 600_000)
 })

@@ -269,7 +269,7 @@ ${configPath}
 Trigger:
 
 \`\`\`json
-{ "source_channel_id": "${CHANNEL}", "message_ts": "${ts}", "thread_ts": "" }
+{ "source_channel_id": "${CHANNEL}", "ts": "${ts}" }
 \`\`\`
 
 This is a new top-level report in the configured source Slack channel. Treat the source channel and root thread timestamp as immutable. If either is missing or does not match configuration, stop without posting or writing to the issue tracker.
@@ -291,7 +291,7 @@ ${configPath}
 Trigger:
 
 \`\`\`json
-{ "source_channel_id": "${CHANNEL}", "message_ts": "${ts}", "thread_ts": "" }
+{ "source_channel_id": "${CHANNEL}", "ts": "${ts}" }
 \`\`\`
 
 This is a new top-level report in the configured source Slack channel, in repository https://github.com/${E2E_REPO} (default branch main), with the GitHub Issues tracker, the configured control adapter and feature map, and draft pull requests only.

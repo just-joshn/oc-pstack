@@ -19,14 +19,14 @@ Open a `todowrite` list with one entry per phase before launching anything.
 
 1. State the done predicate and the artifact or report the swarm must return.
 2. Choose the shape. Partition into slices, race N workers on identical briefs, or mix both. For a race or mixed shape, declare `first pass`, `rank all`, or `best-of` before spawning.
-3. Pick the worker model from the `swarm workers` line in `~/.config/opencode/pstack-models.md`. If the rule or that line is missing, use `claude-opus-5-5-high-fast`. For `auto` or `inherit-parent`, omit `model` so the workers run on the parent model. If `pstack_spawn` rejects a model, use the default and say so. If it rejects the default, use the closest valid slug of the same family from its error message. For a model race, name each arm's model up front. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.
+3. Pick the worker model from the `swarm workers` role in `pstack/models.json` (`pstack_models` with `read`). If the rule or that line is missing, use `claude-opus-5-5-high-fast`. For `auto` or `inherit-parent`, omit `model` so the workers run on the parent model. If `pstack_spawn` rejects a model, use the default and say so. If it rejects the default, use the closest valid slug of the same family from its error message. For a model race, name each arm's model up front. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.
 4. Give each worker its own writable output when it writes. When workers verify or measure commits, each brief names the exact SHAs. A measurement brief also names the method (sample count, what one sample is, order). The worker records both in its result.
 
 ## Phase B: Fan out
 
-Spawn all N workers in one message with `pstack_spawn`, `agent: "general"`, `role: "swarm workers"` for the step 3 model (left unset for `auto` or `inherit-parent`), and an isolated `host`, a provisioned remote OpenCode host. Without one, give each worker its own `worktree` and say that the run used local isolation in place of cloud workers. Run a worker in place, with no `host` or `worktree`, only when it needs access to something on the user's computer.
+Spawn all N workers in one message with `pstack_spawn`, `agent: "general"`, `role: "swarm workers"` for the step 3 model, and `host: "auto"` (or a named provisioned remote host). Run a worker locally only when the task requires access to something on the user's computer; say what it needs and give writable workers isolated worktrees. If the required remote placement is unavailable, report `BLOCKED`, not a local substitute.
 
-When a worker must start from a non-default pushed branch, pass it as `ref`.
+For each remote worker, pass the pushed branch as `ref` and the exact expected `sha`, including when the branch is the default.
 
 Every brief stands alone. Include the goal, scope, exact slice or race arm, how to verify, and what to report. Reports use `PASS`, `ISSUES`, or `BLOCKED` with evidence. A worker that can prove a defect reports `ISSUES` and lists every issue it can prove, not only the first.
 

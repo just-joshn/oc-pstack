@@ -14,7 +14,7 @@ let roleFile: string
 beforeAll(async () => {
   // A broad allow rule for the grant action: pstack still asks the operator every time.
   server = await startServer({ config: { permissions: [{ action: "pstack_grant", resource: "*", effect: "allow" }] } })
-  roleFile = path.join(server.env.XDG_CONFIG_HOME!, "opencode", "pstack-models.md")
+  roleFile = path.join(server.env.XDG_CONFIG_HOME!, "opencode", "pstack", "models.json")
 }, 120_000)
 
 afterAll(async () => {
@@ -68,7 +68,7 @@ test("pstack_run records a run's lifecycle and refuses transitions the run canno
     "completed", // block
     "completed", // resume
     "error", // self-verdict
-    "completed", // independent verdict
+    "error", // a verifier with no recorded worker is not proof
     "completed", // complete
     "error", // resume a complete run
     "completed", // status
@@ -82,7 +82,7 @@ test("pstack_run records a run's lifecycle and refuses transitions the run canno
   expect(resultText(calls[7]!)).toContain("block needs the dead end in reason")
   expect(resultText(calls[8]!)).toContain("(blocked: the upstream API is down)")
   expect(resultText(calls[10]!)).toContain("A session cannot record itself as an independent verifier")
-  expect(resultText(calls[11]!)).toContain("ses_independent is not a worker this run recorded")
+  expect(resultText(calls[11]!)).toContain("ses_independent is not a recorded worker of this run")
   expect(resultText(calls[13]!)).toContain("cannot resume")
   const first = resultText(calls[14]!)
   for (const line of [
@@ -93,7 +93,7 @@ test("pstack_run records a run's lifecycle and refuses transitions the run canno
     "phase: red",
     "checkpoint: abc123",
     "trail: .pstack/trail.tsv",
-    "- PASS for patch p1 at h1 by ses_independent: ran the repro",
+    "verdicts: none",
   ])
     expect(first).toContain(line)
   expect(resultText(calls[17]!)).toContain("(stopped: the operator stopped it)")
@@ -116,12 +116,13 @@ test("pstack_models detect lists the chat models and reports no missing OpenCode
 }, 60_000)
 
 test("pstack_models read flags a role file an older setup wrote, and its retired roles", async () => {
-  await mkdir(path.dirname(roleFile), { recursive: true })
-  await writeFile(roleFile, "bug-fix: scripted/tiered#medium\nhardest tasks: claude-opus-4-7-thinking-max\n")
+  const legacy = path.resolve(path.dirname(roleFile), "..", "pstack-models.md")
+  await writeFile(legacy, "bug-fix: scripted/tiered#medium\nhardest tasks: claude-opus-4-7-thinking-max\n")
   const session = await newSession("read old")
   await promptAndWait(server, session.id, call("pstack_models", { action: "read" }))
   const text = resultText((await toolCalls(server, session.id, "pstack_models"))[0]!)
-  expect(text).toContain('It has no "# defaults: 3" line, so an older setup wrote it. Its lines still apply; rerun /setup-pstack.')
+  expect(text).toContain("Defaults revision is missing, not 3")
+  expect(text).toContain(`Legacy Markdown role file; setup writes the confirmed choices to ${roleFile}.`)
   expect(text).toContain("Retired roles setup drops: hardest tasks: claude-opus-4-7-thinking-max")
   expect(text).toContain("bug-fix: scripted/tiered#medium → scripted/tiered#medium")
   // A role with no line keeps its upstream default, which this server cannot run, so it falls back and says so.
@@ -129,7 +130,9 @@ test("pstack_models read flags a role file an older setup wrote, and its retired
 }, 60_000)
 
 test("pstack_models write refuses unconfirmed values and leaves the file alone", async () => {
-  const before = await readFile(roleFile, "utf8")
+  await mkdir(path.dirname(roleFile), { recursive: true })
+  const before = '{"defaults":3,"roles":{"bug-fix":"scripted/tiered#medium"}}'
+  await writeFile(roleFile, before)
   const session = await newSession("write invalid")
   await promptAndWait(
     server,
@@ -198,6 +201,12 @@ test("pstack_models write replaces the role file, retargets poteto-agent and ref
     return agent?.model ? agent : undefined
   })
   expect(poteto.model).toMatchObject({ providerID: "scripted", id: "tiered", variant: "high" })
+  const profiles = (await server.client.agent.list(at(server))).data
+  const runner = profiles.find((entry) => entry.id === "pstack-general-arena-runners-1")
+  const inherited = profiles.find((entry) => entry.id === "pstack-general-arena-runners-2")
+  expect(runner).toMatchObject({ hidden: true, model: { providerID: "scripted", id: "tiered", variant: "xhigh" } })
+  expect(inherited?.hidden).toBe(true)
+  expect(inherited?.model).toBeUndefined()
 
   const entry = await eventually(async () => {
     const list = await server.client.experimental.session.instructions.entry.list({ sessionID: persistent.id })
@@ -255,6 +264,7 @@ test("a held run's workers make zero writes while its owner is unrestricted, and
   const spawn = (await toolCalls(server, owner.id, "pstack_spawn"))[0]!
   expect(spawn.state.status, resultText(spawn)).toBe("completed")
   const worker = String(spawn.state.metadata?.sessionID)
+  const directory = String(spawn.state.metadata?.directory)
   await settle(server, [owner.id, worker])
 
   await promptAndWait(server, owner.id, call("pstack_run", { action: "hold", reason: "operator says stop writing" }))
@@ -272,15 +282,26 @@ test("a held run's workers make zero writes while its owner is unrestricted, and
     [followUp([call("write", { path: "held.txt", content: "x" }), "REPLY tried while held"].join("\n")), call("write", { path: "owner.txt", content: "owner" })].join("\n"),
   )
   await settle(server, [owner.id, worker])
+  const heldSpawn = (await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!
+  expect(heldSpawn.state.status).toBe("error")
+  expect(resultText(heldSpawn)).toContain("no workers can start or resume")
+  await promptAndWait(server, worker, call("write", { path: "held.txt", content: "x" }))
   const heldWrite = (await toolCalls(server, worker, "write")).at(-1)!
   expect(heldWrite.state.status).toBe("error")
   expect(resultText(heldWrite)).toContain("zero writes until the operator releases it")
-  expect(await exists(path.join(server.project, "held.txt"))).toBe(false)
+  expect(await exists(path.join(directory, "held.txt"))).toBe(false)
   expect((await toolCalls(server, owner.id, "write")).at(-1)?.state.status).toBe("completed")
   expect(await exists(path.join(server.project, "owner.txt"))).toBe(true)
 
-  // Released, the run is paused: the worker writes again, but still cannot ask the operator for a grant.
-  await promptAndWait(server, owner.id, call("pstack_run", { action: "release" }))
+  // A model cannot release a hold without the operator, even when it controls the owner session.
+  const denied = await promptAnswering(server, owner.id, call("pstack_run", { action: "release" }), () => "reject")
+  expect(denied.map((request) => request.action)).toEqual(["pstack_release"])
+  expect((await pstackStatus(server, owner.id)).run?.status).toBe("held")
+  const approved = await promptAnswering(server, owner.id, [
+    call("pstack_run", { action: "release" }),
+    call("pstack_run", { action: "resume" }),
+  ].join("\n"), () => "once")
+  expect(approved.map((request) => request.action)).toEqual(["pstack_release"])
   await promptAndWait(
     server,
     owner.id,
@@ -288,7 +309,7 @@ test("a held run's workers make zero writes while its owner is unrestricted, and
   )
   await settle(server, [owner.id, worker])
   expect((await toolCalls(server, worker, "write")).at(-1)?.state.status).toBe("completed")
-  expect(await exists(path.join(server.project, "released.txt"))).toBe(true)
+  expect(await exists(path.join(directory, "released.txt"))).toBe(true)
   const grant = (await toolCalls(server, worker, "pstack_grant")).at(-1)!
   expect(grant.state.status).toBe("error")
   expect(resultText(grant)).toContain("A pstack worker cannot ask the operator for a grant")

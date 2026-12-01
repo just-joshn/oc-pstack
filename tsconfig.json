@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "scripts", "test"]
+  "include": ["src", "scripts", "skills/create-skill/validate.ts", "automations/benny/check-verdict.ts", "test"]
 }

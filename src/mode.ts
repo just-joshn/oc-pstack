@@ -12,6 +12,7 @@
 import path from "node:path"
 import { Message } from "@opencode/ai"
 import { Skill } from "@opencode/plugin"
+import { requireTodo } from "./models.js"
 import type { CommandInput, CommandSpec, VendoredSkill } from "./resources.js"
 import { type Ctx, OPEN_STATUSES, type RunRecord, type RunStore } from "./run-state.js"
 
@@ -76,9 +77,10 @@ export class ModeController {
 
   async execute(input: CommandInput) {
     const args = parseModeArgs(input.prompt.text)
-    if (args.kind === "on") return this.turnOn(input, args.rest)
     if (args.kind === "off") return this.turnOff(input, args.rest)
     if (args.kind === "empty" && !hasAttachments(input.prompt)) throw new Error(USAGE)
+    await requireTodo(this.ctx)
+    if (args.kind === "on") return this.turnOn(input, args.rest)
     return this.startRun(input, args.rest)
   }
 

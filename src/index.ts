@@ -9,10 +9,12 @@
 import { Plugin } from "@opencode/plugin"
 import { Authorization } from "./authorization.js"
 import { Continuation } from "./continuation.js"
+import { registerHistoryTool } from "./history.js"
 import { ModeController } from "./mode.js"
-import { catalogFrom, type ModelRef, readRoleFile, registerModelsTool, resolveRole, roleFilePath } from "./models.js"
+import { catalogFrom, DEFAULTS, type ModelRef, PANEL_ROLES, readRoleFile, registerModelsTool, requireTodo, resolveRole, ROLES } from "./models.js"
 import {
   type CommandSpec,
+  type CommandInput,
   describeCollisions,
   findCollisions,
   loadAgents,
@@ -20,11 +22,12 @@ import {
   registerAgents,
   registerCommands,
   registerSkills,
+  type RoleProfile,
   skillCommand,
 } from "./resources.js"
-import { PstackRpc } from "./rpc.js"
+import { PstackRpc, release } from "./rpc.js"
 import { OPEN_STATUSES, registerRunTool, type RunRecord, RunStore } from "./run-state.js"
-import { parseWorkerOptions, Workers } from "./workers.js"
+import { parseWorkerOptions, WORKER_RULES_PATH, Workers } from "./workers.js"
 
 const WATCHED = [
   "session.execution.started",
@@ -35,8 +38,8 @@ const WATCHED = [
   "model.updated",
 ] as const
 
-const HOLD_NOTICE = (run: RunRecord) =>
-  `The operator put pstack run ${run.id} on ${run.status === "stopped" ? "stop" : "hold"}${run.reason ? ` (${run.reason})` : ""}. Make zero writes from now on: no edits, commits, pushes, merges or spawns. Report where you stand, keep your brief, and wait for the operator to release the run.`
+const STAND_DOWN = (run: RunRecord) =>
+  `Pstack run ${run.id} is ${run.status}${run.reason ? ` (${run.reason})` : ""}. Make zero writes from now on: no edits, commits, pushes, merges or spawns. Report where you stand and keep your brief.`
 
 export default Plugin.define({
   id: "oc-pstack",
@@ -50,8 +53,9 @@ export default Plugin.define({
 
     // ---- role models for agent profiles: poteto-agent defaults to the code role's model, as upstream's does
     let agentModels = new Map<string, ModelRef>()
+    let profiles: RoleProfile[] = []
     const refreshAgentModels = async () => {
-      const [roleFile, models] = await Promise.all([readRoleFile(roleFilePath()), ctx.model.list().catch(() => undefined)])
+      const [roleFile, models] = await Promise.all([readRoleFile(), ctx.model.list().catch(() => undefined)])
       if (!models) return
       const catalog = catalogFrom(models.data)
       const next = new Map<string, ModelRef>()
@@ -59,8 +63,20 @@ export default Plugin.define({
         const resolved = resolveRole({ role: "feature, refactoring", roleFile, catalog })
         if (resolved.ref) next.set("poteto-agent", resolved.ref)
       }
-      const changed = next.size !== agentModels.size || [...next].some(([id, ref]) => JSON.stringify(agentModels.get(id)) !== JSON.stringify(ref))
+      const nextProfiles = ROLES.flatMap((role) => {
+        const values = roleFile.roles[role] ?? DEFAULTS[role]
+        const count = PANEL_ROLES.has(role) ? values.length : 1
+        return Array.from({ length: count }, (_, index) => {
+          const seat = index + 1
+          const resolved = resolveRole({ role, seat, roleFile, catalog })
+          return { role, seat, ...(resolved.ref ? { model: resolved.ref } : {}) }
+        })
+      })
+      const changed =
+        JSON.stringify([...next]) !== JSON.stringify([...agentModels]) ||
+        JSON.stringify(nextProfiles) !== JSON.stringify(profiles)
       agentModels = next
+      profiles = nextProfiles
       if (changed) await ctx.agent.reload()
     }
 
@@ -68,7 +84,7 @@ export default Plugin.define({
     const continuation = new Continuation(ctx, store)
     const authorization = new Authorization(ctx, store)
     const modelsText = async () => {
-      const roleFile = await readRoleFile(roleFilePath())
+      const roleFile = await readRoleFile()
       if (!roleFile.exists)
         return `No pstack role file exists at ${roleFile.path}, so every role uses its skill default until /setup-pstack writes one. pstack_spawn resolves a role to a model on this server when you pass role.`
       const lines = Object.entries(roleFile.roles).map(([role, values]) => `${role}: ${values!.join(", ")}`)
@@ -77,16 +93,24 @@ export default Plugin.define({
         ...lines,
       ].join("\n")
     }
+    const standDown = async (run: RunRecord) => {
+      await store.revokeGrants(run.id)
+      return workers.halt(run, STAND_DOWN(run))
+    }
     const mode = new ModeController(ctx, {
       store,
       skill: potetoMode,
       modelsText,
-      onRunClosed: (run) => continuation.disarm(run, `run ${run.status}`),
+      onRunClosed: async (run) => {
+        await continuation.disarm(run, `run ${run.status}`)
+        if (run.status === "stopped") {
+          const failures = await standDown(run)
+          if (failures.length) throw new Error(`Could not stand down run ${run.id}: ${failures.join("; ")}`)
+        }
+      },
     })
     const ensureRun = async (sessionID: string) => {
-      const run = await store.createRun(sessionID)
-      const current = await store.getMode(sessionID)
-      await store.putMode(sessionID, { mode: current?.mode ?? null, runID: run.id })
+      const run = await store.ensureRun(sessionID)
       await mode.ensureModelsEntry(sessionID).catch(() => undefined)
       return run
     }
@@ -94,11 +118,31 @@ export default Plugin.define({
 
     // ---- resources
     await registerSkills(ctx, skills)
-    await registerAgents(ctx, agents, (agent) => agentModels.get(agent.id))
+    await registerAgents(ctx, agents, (agent) => agentModels.get(agent.id), () => profiles)
     // `/poteto-mode` has its own executor. Every other skill, `/setup-pstack` included, gets the slash command Cursor
     // gives it, which admits the arguments with the skill attached.
     const existingCommands = new Set((await ctx.command.list()).data.map((command) => command.name))
-    const commands: CommandSpec[] = [mode.command(), ...skills.filter((skill) => skill.id !== potetoMode.id).map((skill) => skillCommand(ctx, skill))]
+    const modeCommand = mode.command()
+    const commands: CommandSpec[] = [
+      {
+        ...modeCommand,
+        execute: async (input) => {
+          if (await authorization.isWorker(input.sessionID)) throw new Error("The parent owns poteto mode for this run.")
+          await modeCommand.execute(input)
+        },
+      },
+      ...skills.filter((skill) => skill.id !== potetoMode.id).map((skill) => {
+        const command = skillCommand(ctx, skill)
+        if (!["setup-pstack", "figure-it-out", "arena", "swarm"].includes(skill.id)) return command
+        return {
+          ...command,
+          execute: async (input: CommandInput) => {
+            await requireTodo(ctx)
+            await command.execute(input)
+          },
+        }
+      }),
+    ]
     await registerCommands(ctx, commands, existingCommands)
     // Collisions are read from the final registries at the caller's location, after every source's transform ran.
     const collisionsAt = async (sessionID?: string) => {
@@ -108,21 +152,18 @@ export default Plugin.define({
 
     // ---- tools
     await workers.registerTool()
+    await registerHistoryTool(ctx, store, workers)
     await registerRunTool(ctx, store, {
       opened: (run) => mode.ensureModelsEntry(run.sessionID),
       closed: async (run) => {
         await continuation.disarm(run, `run ${run.status}`)
         if (!OPEN_STATUSES.has(run.status)) await mode.endRun(run)
       },
-      held: async (run) => {
-        await store.revokeGrants(run.id)
-        for (const worker of await store.listWorkers(run.id)) {
-          if (worker.host || !["running", "idle", "placed"].includes(worker.state)) continue
-          await ctx.session.synthetic({ sessionID: worker.id, text: HOLD_NOTICE(run), description: "pstack: hold" }).catch(() => undefined)
-        }
-      },
+      held: standDown,
       recordAutomation: (run, automationID, purpose) => continuation.record(run, automationID, purpose),
       disarmAutomation: (run, automationID, reason) => continuation.disarmOne(run, automationID, reason),
+      schedule: (run, input, context) => continuation.schedule(run, input, context),
+      auditWorkers: (run) => workers.refreshRemoteProgress(run),
       forget: (sessionID) => authorization.forget(sessionID),
     })
     await registerModelsTool(ctx, {
@@ -136,10 +177,17 @@ export default Plugin.define({
 
     // ---- hooks
     await ctx.session.hook("experimental.idle", (event) => continuation.idle(event.sessionID, event.background))
-    await ctx.session.hook("context", (event) => mode.contextHook(event))
+    await ctx.session.hook("context", async (event) => {
+      await mode.contextHook(event)
+      await continuation.checkQueuedWake(event)
+    })
     await ctx.session.hook("fork", (event) => mode.forkHook(event.sessionID))
     await ctx.session.hook("prompt", async (event) => {
+      await continuation.prepareWake(event)
       if (event.prompt.skills?.some((skill) => pstackSkills.has(skill.id))) await mode.ensureModelsEntry(event.sessionID)
+    })
+    await ctx.tool.hook("execute.before", async (event) => {
+      if (event.tool === "shell") await authorization.checkShell(event.sessionID, event.input)
     })
     await ctx.tool.hook("execute.after", async (event) => {
       if (event.tool !== "skill" || event.status !== "completed") return
@@ -148,8 +196,14 @@ export default Plugin.define({
     })
     await ctx.permission.hook("evaluate", (event) => authorization.evaluate(event))
 
-    // ---- read-only status
+    // ---- status and provisioned worker control
     await ctx.rpc.register(PstackRpc, {
+      identity: async () => ({ ...release, workerRules: WORKER_RULES_PATH }),
+      workerTree: async (input) => {
+        const { sessionID, runID } = input as { sessionID: string; runID: string }
+        return workers.hostedTree(sessionID, runID)
+      },
+      controlWorker: async (input) => workers.controlHostedWorker(input as Parameters<Workers["controlHostedWorker"]>[0]),
       status: async (input) => {
         const { sessionID } = input as { sessionID: string }
         const record = await store.getMode(sessionID)
@@ -186,7 +240,9 @@ export default Plugin.define({
           }
           await workers.onEvent(event)
           if (event.type === "session.deleted") {
+            const run = await store.runForSession(ctx, event.data.sessionID)
             await continuation.sessionDeleted(event.data.sessionID)
+            if (run && run.sessionID === event.data.sessionID && !run.mirrored) await standDown({ ...run, status: "stopped" })
             authorization.forget(event.data.sessionID)
           }
         } catch (error) {

@@ -42,7 +42,7 @@ afterAll(async () => {
 test("the checkout's shipped tree verifies against the pinned snapshot and every substitution", async () => {
   const result = await check(ROOT)
   expect(result.code, result.output).toBe(0)
-  expect(result.output).toContain("verified: 613 verbatim, 52 adapted, 6 excluded, 218 substitutions")
+  expect(result.output).toContain("verified: 611 verbatim, 54 adapted, 6 excluded, 236 substitutions")
 }, 60_000)
 
 test("a copy verifies too, so each negative control below isolates its own change", async () => {
