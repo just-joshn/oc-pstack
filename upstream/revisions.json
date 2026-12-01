@@ -814,6 +814,7 @@
         "arena.runners-file",
         "arena.runners-spawn",
         "arena.fanout",
+        "arena.checkout-output",
         "arena.judge",
         "arena.judge-reject",
         "arena.unknown-parent-vendor"
@@ -1715,6 +1716,7 @@
         "setup-pstack.question",
         "setup-pstack.effort-token",
         "setup-pstack.opus-fast",
+        "setup-pstack.panel-tiers",
         "setup-pstack.write",
         "setup-pstack.example",
         "setup-pstack.confirm"

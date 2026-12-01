@@ -194,6 +194,22 @@ describe("resolution", () => {
     expect(resolved.notes.join("\n")).toContain("fell back to anthropic/claude-opus-5-5#xhigh, the nearest available model of the same family")
   })
 
+  test("OpenCode 2.4.3's Claude mode needs the underlying model and fast request overlay", () => {
+    const base = info("anthropic", "claude-opus-5-5", LADDER, { modelID: "claude-opus-5-5" })
+    const nameOnly = info("anthropic", "claude-opus-5-5-fast", LADDER, { modelID: base.id })
+    const advertised = { ...nameOnly, body: { speed: "fast" } }
+    expect(ref("bug-fix", { catalog: catalogFrom([base, nameOnly]) })).toMatchObject({
+      source: "fallback",
+      text: "anthropic/claude-opus-5-5#xhigh",
+    })
+    const catalog = catalogFrom([base, advertised])
+    expect(ref("bug-fix", { catalog })).toMatchObject({ source: "default", text: "anthropic/claude-opus-5-5-fast#xhigh" })
+    expect(ref("arena runners", { catalog, seat: 2 })).toMatchObject({
+      source: "default",
+      text: "anthropic/claude-opus-5-5-fast#high",
+    })
+  })
+
   test("a rejected model falls back to the default, then the same family, then the parent", () => {
     const missing = ref("feature, refactoring", { roleFile: roleFile("feature, refactoring: anthropic/claude-opus-9#xhigh\n") })
     expect(missing).toMatchObject({ source: "fallback", text: "anthropic/claude-opus-5-5-fast#xhigh" })

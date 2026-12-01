@@ -138,7 +138,7 @@ rules:
     find: |-
       Copy its steps into the todolist tool first.
     replace: |-
-      Copy its steps into the `todowrite` tool first.
+      Before inspecting the project or acting, copy the playbook steps into the `todowrite` tool, including for read-only work.
 
   # ---------------------------------------------------------------- agents (spec sections 2, 8)
   - id: poteto-agent.general
@@ -266,7 +266,7 @@ rules:
     find: |-
       Enumerate the model slugs you can pass to a `Task` subagent in this session. That is the dependable source. If Cursor also exposes a models API or CLI that lists the user's entitled models, prefer it for completeness. If you cannot detect any, ask the user to paste the slugs they have access to.
     replace: |-
-      Call `pstack_models` with `detect`. It lists the chat models this OpenCode server can run as `provider/model` references, each with its variants and any fast speed model the catalog links to it. That is the dependable source. A detected slug is one of those references with one of its variants, written `provider/model#variant`, and its variant is its effort token. `detect` also lists the OpenCode features pstack needs that are off, so tell the user about each one. If `todowrite` is missing, stop setup and ask the user to enable `experimental.todo: true`. If you cannot detect any models, ask the user to paste the references they have access to.
+      Call `pstack_models` with `detect`. It lists the server's enabled chat models as `provider/model` references, each with its variants and any fast speed model the catalog links to it. Use that catalog for references; listing a model or speed mode does not verify account access. A detected slug is one of those references with one of its variants, written `provider/model#variant`, and its variant is its effort token. `detect` also lists the OpenCode features pstack needs that are off, so tell the user about each one. If `todowrite` is missing, stop setup and ask the user to enable `experimental.todo: true`. If you cannot detect any models, ask the user to paste the references they have access to.
   - id: setup-pstack.load
     file: pstack/skills/setup-pstack/SKILL.md
     count: 1
@@ -316,11 +316,20 @@ rules:
     file: pstack/skills/setup-pstack/SKILL.md
     count: 1
     spec: "7 (do not infer fast-tier equivalence from a name)"
-    why: "The fast tier is a separate catalog model whose speed metadata names its base."
+    why: "OpenCode can publish a separate Claude catalog mode with the same API model ID and a documented fast request overlay. Provider access is distinct from catalog mapping."
     find: |-
       Opus 5.5 always runs its `-fast` slug, so every Opus 5.5 value ends in `-fast`.
     replace: |-
-      Opus 5.5 always runs its fast speed model, so every Opus 5.5 value names the fast model that `detect` links to Opus 5.5. When `detect` shows none, mark the role as needing a choice.
+      Opus 5.5 defaults request the fast speed model that `detect` links to Opus 5.5. If that fast tier is missing or the provider does not grant access, disclose the gap and mark the role as needing a choice.
+  - id: setup-pstack.panel-tiers
+    file: pstack/skills/setup-pstack/SKILL.md
+    count: 1
+    spec: "Default model configuration"
+    why: "Preserves the upstream standard-speed Fable and Gemini defaults even when a route offers another speed."
+    find: |-
+      Fable 5.2 and Gemini have no fast slug, so never write one.
+    replace: |-
+      Fable 5.2 and Gemini use standard speed in these defaults; do not substitute a fast tier for them.
   - id: setup-pstack.write
     file: pstack/skills/setup-pstack/SKILL.md
     count: 1
@@ -396,6 +405,15 @@ rules:
       Spawn all N subagents in one message with `run_in_background: true`, each with
     replace: |-
       Set `directory` to each worker's prepared worktree or separate temporary output directory. Spawn all N subagents with `pstack_spawn` in one message, each with
+  - id: arena.checkout-output
+    file: pstack/skills/arena/SKILL.md
+    count: 1
+    spec: "Arena · synthesis workflow (separate outputs; hidden rubric)"
+    why: "The live runners were given a common scratch path outside their checkout, where edit was correctly denied."
+    find: |-
+      instructions to produce the artifact and a short rationale naming the alternatives it considered and what it rejected.
+    replace: |-
+      instructions to produce the artifact and a short `rationale.md` naming the alternatives it considered and what it rejected. Both outputs must be inside the candidate's own `directory`. Give the candidates the same brief with checkout-relative output paths and keep the rubric in the parent session. Shared grounding is read-only. The parent reads the two outputs from each candidate's recorded directory.
   - id: arena.judge
     file: pstack/skills/arena/SKILL.md
     count: 1
@@ -476,7 +494,7 @@ rules:
     find: |-
       Spawn each adversary as `generalPurpose`.
     replace: |-
-      Spawn each adversary as `general`, with `pstack_spawn` and `directory` set to its worktree.
+      Spawn each adversary as `general`, with `pstack_spawn`, `role: "interrogate reviewers"`, its entry's `seat`, and `directory` set to its worktree.
 
   # ---------------------------------------------------------------- other routed skills
   - id: no-comments.spawn
@@ -779,7 +797,7 @@ rules:
     find: |-
       2. Pick the wake mechanism using Cursor's `/loop` command (a built-in, not a pstack skill).
     replace: |-
-      2. Pick the wake mechanism using `pstack_run` with `schedule`. It creates a native OpenCode automation bound to this session and run. Record the predicate and playbook first. Use an `every` trigger for a heartbeat, or an `event` trigger only when a connected MCP server advertises the event and the operator authorizes the watch. Report blocked scheduling if automations are disabled; do not claim a wake ran.
+      2. Record the predicate and playbook with `pstack_run` action `update` on the run `/poteto-mode` already opened. If no run exists, use `start` once. Before the first iteration, pick the wake mechanism with action `schedule` on that run. It creates a native OpenCode automation bound to this session and run. Use an `every` trigger for a heartbeat, or an `event` trigger only when a connected MCP server advertises the event and the operator authorizes the watch. Report blocked scheduling if automations are disabled; do not claim a wake ran.
   - id: autonomous-run.question
     file: pstack/skills/poteto-mode/playbooks/autonomous-run.md
     count: 1

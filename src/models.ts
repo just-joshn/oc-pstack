@@ -235,6 +235,7 @@ export async function writeRoleFile(file: string, text: string) {
 /** The fields of the server's `Model.Info` that resolution reads. */
 export interface ModelInfoLike {
   readonly id: string
+  readonly modelID?: string
   readonly providerID: string
   readonly canonical?: string
   readonly type?: string
@@ -242,6 +243,7 @@ export interface ModelInfoLike {
   readonly name: string
   readonly capabilities: { readonly tools: boolean }
   readonly variants: ReadonlyArray<{ readonly id: string }>
+  readonly body?: Readonly<Record<string, unknown>>
   readonly experimental?: { readonly speed?: { readonly base: string; readonly id: string; readonly faster: boolean } }
   readonly enabled: boolean
   readonly status?: string
@@ -296,16 +298,25 @@ export function vendorOf(model: { readonly id: string; readonly family?: string;
 export function catalogFrom(infos: readonly ModelInfoLike[]): CatalogModel[] {
   return infos
     .filter((info) => info.enabled && (info.type === undefined || info.type === "chat") && info.capabilities.tools)
-    .map((info) => ({
-      providerID: info.providerID,
-      id: info.id,
-      name: info.name,
-      family: info.family ?? familyOf(info.id),
-      vendor: vendorOf(info),
-      variants: info.variants.map((variant) => variant.id),
-      ...(info.experimental?.speed ? { speed: info.experimental.speed } : {}),
-      ...(info.status ? { status: info.status } : {}),
-    }))
+    .map((info) => {
+      // 2.4.3 exposes Claude's catalog modes as separate IDs for the same Messages API model.
+      const speed = info.experimental?.speed ?? (
+        info.providerID === "anthropic" && info.modelID?.startsWith("claude-") &&
+        info.modelID !== info.id && info.body?.speed === "fast"
+          ? { base: info.modelID, id: "fast", faster: true }
+          : undefined
+      )
+      return {
+        providerID: info.providerID,
+        id: info.id,
+        name: info.name,
+        family: info.family ?? familyOf(info.id),
+        vendor: vendorOf(info),
+        variants: info.variants.map((variant) => variant.id),
+        ...(speed ? { speed } : {}),
+        ...(info.status ? { status: info.status } : {}),
+      }
+    })
 }
 
 // ------------------------------------------------------------------------------------------------- values
@@ -585,7 +596,7 @@ export function validateRoles(roles: Readonly<Record<string, readonly string[]>>
 export const ModelsInput = Schema.Struct({
   action: Schema.Literals(["detect", "read", "write"]).annotate({
     description:
-      "detect: the chat models this server can run, with variants and fast speed models, and any OpenCode feature pstack needs that is off. read: the role file and what each role resolves to now. write: replace the role file.",
+      "detect: the server's enabled chat catalog, including variants and listed speed modes, and any OpenCode feature pstack needs that is off. read: the role file and what each role resolves to now. write: replace the role file.",
   }),
   budget: Schema.optionalKey(Schema.Literals(["large", "medium", "small"])).annotate({ description: "For write: the chosen budget label." }),
   roles: Schema.optionalKey(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)]))).annotate({
@@ -640,7 +651,12 @@ export function registerModelsTool(ctx: Ctx, hooks: ModelsHooks) {
             : ["OpenCode features pstack needs that are off:", ...missing.map(([id, fix]) => `- ${id}: ${fix}`)].join("\n"),
           "experimental.subagent_depth is not visible to plugins. Owners that delegate need at least 2.",
           ...notes,
-          models.length === 0 ? "No chat model that runs tools is available." : ["Chat models that run tools:", ...models.map((model) => describeModel(model, models))].join("\n"),
+          models.length === 0
+            ? "No chat model that runs tools is available."
+            : [
+                "Enabled chat catalog (tools supported). Listing a model or speed mode does not verify account access.",
+                ...models.map((model) => describeModel(model, models)),
+              ].join("\n"),
         ].join("\n\n"),
         metadata: { models: models.map((model) => `${model.providerID}/${model.id}`), missing: missing.map(([id]) => id) },
       }

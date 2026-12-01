@@ -19,7 +19,7 @@ Every candidate gets the same prompt, so the prompt is the contract.
 
 ## Phase B: Fan out
 
-Set `directory` to each worker's prepared worktree or separate temporary output directory. Spawn all N subagents with `pstack_spawn` in one message, each with the task, the path to the shared grounding, its own output path, and instructions to produce the artifact and a short rationale naming the alternatives it considered and what it rejected.
+Set `directory` to each worker's prepared worktree or separate temporary output directory. Spawn all N subagents with `pstack_spawn` in one message, each with the task, the path to the shared grounding, its own output path, and instructions to produce the artifact and a short `rationale.md` naming the alternatives it considered and what it rejected. Both outputs must be inside the candidate's own `directory`. Give the candidates the same brief with checkout-relative output paths and keep the rubric in the parent session. Shared grounding is read-only. The parent reads the two outputs from each candidate's recorded directory.
 
 If a candidate produces no output, proceed with N-1 and note the dropout.
 
