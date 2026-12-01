@@ -1,7 +1,7 @@
 /**
  * One private world per end-to-end scenario: the packed package installed from its tarball, a clone of the disposable
- * GitHub repository, OpenCode running as that world's own background service on the operator's OpenAI access, and a
- * role file that puts every pstack role on the chosen OpenAI model.
+ * GitHub repository, OpenCode running as that world's own background service, and a role file that puts each pstack
+ * role on the selected live test model.
  *
  * GitHub access is confined to the disposable repository: git gets a credential helper scoped to its URL, and `gh` is
  * a wrapper (`gh-confined.ts`) that runs the real gh with the operator's keyring login. No token is ever in the
@@ -9,14 +9,14 @@
  */
 import { rmSync } from "node:fs"
 import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir, userInfo } from "node:os"
 import path from "node:path"
-import { renderRoleFile, ROLES } from "../../src/models"
+import { EFFORTS, type Effort, renderRoleFile, roleFilePath, ROLES, writeRoleFile } from "../../src/models"
 import { PACKAGE_ROOT, run, type Server, startServer } from "../integration/harness"
-import { useOpenAI } from "./openai"
+import { admitPlaybookModel, E2E_MODEL, playbookModel } from "./model"
 
 export const E2E_REPO = process.env.OC_PSTACK_E2E_GITHUB_REPO ?? ""
-export const E2E_MODEL = process.env.OC_PSTACK_E2E_MODEL ?? "gpt-6-luna"
+export { E2E_MODEL }
 
 let installed: Promise<string> | undefined
 let installFolder: string | undefined
@@ -28,7 +28,17 @@ export function installedPackage() {
     installFolder = work
     // A fallback for a plain script; `bun test` does not run exit handlers, so callers also dispose it themselves.
     process.on("exit", () => rmSync(work, { recursive: true, force: true }))
-    const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", BUN_INSTALL_CACHE_DIR: path.join(PACKAGE_ROOT, ".tmp", "bun-install-cache") }
+    const home = path.join(work, "home")
+    await mkdir(home)
+    const env = {
+      PATH: process.env.PATH ?? "",
+      HOME: home,
+      XDG_CONFIG_HOME: path.join(home, ".config"),
+      XDG_CACHE_HOME: path.join(home, ".cache"),
+      XDG_DATA_HOME: path.join(home, ".local", "share"),
+      XDG_STATE_HOME: path.join(home, ".local", "state"),
+      BUN_INSTALL_CACHE_DIR: path.join(work, "cache"),
+    }
     await run("bun", ["pm", "pack", "--destination", work, "--quiet"], PACKAGE_ROOT, env)
     const tarball = path.join(work, (await readdir(work)).find((name) => name.endsWith(".tgz"))!)
     const app = path.join(work, "app")
@@ -47,9 +57,16 @@ export async function disposeInstalledPackage() {
   installed = undefined
 }
 
-/** Every role on the chosen OpenAI model, at the levels the "small" budget starts from. */
-export function e2eRoles(model = E2E_MODEL): Record<string, string[]> {
-  const ref = (level: string) => `openai/${model}#${level}`
+/** Every role on the chosen model, at or below the levels the fixture asks for. */
+function e2eRoles(variants: readonly string[]): Record<string, string[]> {
+  const model = playbookModel()
+  const base = `${model.providerID}/${model.id}`
+  const ref = (level: Effort) => {
+    if (variants.length === 0) return base
+    const offered = EFFORTS.slice(0, EFFORTS.indexOf(level) + 1).findLast((effort) => variants.includes(effort))
+    if (!offered) throw new Error(`${base} has no variant at or below ${level} for the playbook fixture.`)
+    return `${base}#${offered}`
+  }
   return Object.fromEntries(
     ROLES.map((role) => [
       role,
@@ -68,8 +85,8 @@ async function confinedGitHub(root: string) {
   const bin = path.join(root, "bin")
   await mkdir(bin, { recursive: true })
   const realGh = await realpath(Bun.which("gh") ?? "gh")
-  const realHome = await realpath(homedir())
-  const ghConfig = process.env.GH_CONFIG_DIR ?? path.join(process.env.XDG_CONFIG_HOME ?? path.join(realHome, ".config"), "gh")
+  const realHome = await realpath(userInfo().homedir)
+  const ghConfig = process.env.GH_CONFIG_DIR ?? path.join(realHome, ".config", "gh")
   const wrapper = path.join(bin, "gh")
   await writeFile(
     wrapper,
@@ -81,6 +98,8 @@ async function confinedGitHub(root: string) {
     ].join("\n"),
   )
   await chmod(wrapper, 0o755)
+  // Force the disposable GitHub fixture to exercise the recorded gh path.
+  await writeFile(path.join(bin, "origin"), "#!/bin/sh\nexit 127\n", { mode: 0o755 })
   const helper = path.join(bin, "git-credential-e2e")
   // The keyring item is found only under the operator's real HOME, so the real gh alone runs with it.
   await writeFile(
@@ -130,16 +149,14 @@ export interface World extends Server {
 export async function startWorld(options: WorldOptions = {}): Promise<World> {
   if (!E2E_REPO) throw new Error("Set OC_PSTACK_E2E_GITHUB_REPO to the disposable repository (owner/name).")
   const plugin = await installedPackage()
-  const realHome = await realpath(homedir())
+  const realHome = await realpath(userInfo().homedir)
   const url = `https://github.com/${E2E_REPO}`
   const start = (pluginConfig: unknown, projectFiles?: Record<string, string>) => startServer({
-    provider: "openai",
-    model: `openai/${E2E_MODEL}`,
+    model: E2E_MODEL,
     service: true,
     plugin: pluginConfig,
     clone: `${url}.git`,
     ...(projectFiles ? { projectFiles } : {}),
-    homeFiles: { ".config/opencode/pstack/models.json": renderRoleFile("small", options.roles ?? e2eRoles()) },
     gitconfig: (root) => {
       const helper = path.join(root, "bin", "git-credential-e2e")
       return [
@@ -165,12 +182,17 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
       await confinedGitHub(root)
     },
   })
+  const configureRoles = async (server: Server) => {
+    const info = await admitPlaybookModel(server)
+    const roles = options.roles ?? e2eRoles(info.variants.map((variant) => variant.id))
+    await writeRoleFile(roleFilePath(server.env), renderRoleFile("small", roles))
+  }
   let host: Server | undefined
   let server: Server | undefined
   try {
     if (options.remote) {
       host = await start({ package: plugin, options: { subagent_depth: 2 } })
-      await useOpenAI(host, E2E_MODEL)
+      await configureRoles(host)
     }
     const config = host
       ? {
@@ -187,7 +209,7 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
         }
       : plugin
     server = await start(config, options.projectFiles)
-    await useOpenAI(server, E2E_MODEL)
+    await configureRoles(server)
     const owner = server
     return {
       ...owner,

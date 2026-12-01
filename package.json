@@ -36,6 +36,7 @@
     "test:vendored": "bun scripts/vendored-tests.ts",
     "test:e2e": "bun test --timeout 1800000 test/e2e",
     "test:e2e:playbooks": "bun test/e2e/playbooks.ts",
+    "test:e2e:providers": "bun test/e2e/providers.ts",
     "vendor": "bun scripts/vendor.ts",
     "vendor:check": "bun scripts/vendor.ts --check"
   },

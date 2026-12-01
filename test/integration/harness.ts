@@ -1,8 +1,8 @@
 /**
  * Starts a private OpenCode server for one test file: its own HOME and XDG directories, a throwaway git project, and
  * a loopback port. The plugin is installed the way the README says, in the (isolated) global opencode.jsonc, so every
- * location, worktrees included, loads it. The only model is a local scripted endpoint, and a policy denies every other
- * provider, so no test reaches a real model. Nothing touches the user's real OpenCode setup.
+ * location, worktrees included, loads it. By default the only provider is a local scripted endpoint. The opt-in
+ * end-to-end runner can select a live model explicitly. Nothing touches the user's real OpenCode setup.
  */
 import { type ChildProcess, spawn } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
@@ -66,12 +66,7 @@ export interface StartOptions {
   readonly projectFiles?: Record<string, string>
   /** Extra variables for the server process, given the fixture's root folder. */
   readonly env?: (root: string) => Record<string, string>
-  /**
-   * The only provider the server may use: the local scripted endpoint (default), or OpenAI for opt-in end-to-end runs,
-   * which also need a credential (`test/e2e/openai.ts`).
-   */
-  readonly provider?: "scripted" | "openai"
-  /** The default model for the OpenAI provider. */
+  /** Opt-in live model for end-to-end tests. Otherwise the server uses only the local scripted provider. */
   readonly model?: string
   /**
    * Run the server as the environment's own background service (`opencode service start`) instead of `opencode serve`,
@@ -115,6 +110,7 @@ async function prepare(options: StartOptions): Promise<Prepared> {
     XDG_DATA_HOME: path.join(home, ".local", "share"),
     XDG_STATE_HOME: path.join(home, ".local", "state"),
     XDG_CACHE_HOME: path.join(home, ".cache"),
+    TMPDIR: path.join(root, "tmp"),
     GIT_AUTHOR_NAME: "test",
     GIT_AUTHOR_EMAIL: "test@example.invalid",
     GIT_COMMITTER_NAME: "test",
@@ -123,7 +119,7 @@ async function prepare(options: StartOptions): Promise<Prepared> {
     GIT_CONFIG_NOSYSTEM: "1",
     ...options.env?.(root),
   }
-  for (const directory of [env.XDG_CONFIG_HOME!, env.XDG_DATA_HOME!, env.XDG_STATE_HOME!, env.XDG_CACHE_HOME!, project])
+  for (const directory of [env.XDG_CONFIG_HOME!, env.XDG_DATA_HOME!, env.XDG_STATE_HOME!, env.XDG_CACHE_HOME!, env.TMPDIR!, project])
     await mkdir(directory, { recursive: true })
   await writeFile(env.GIT_CONFIG_GLOBAL!, `[init]\n\tdefaultBranch = main\n${options.gitconfig?.(root) ?? ""}`)
   for (const [file, content] of Object.entries(options.homeFiles ?? {})) {
@@ -146,6 +142,7 @@ async function prepare(options: StartOptions): Promise<Prepared> {
     await run("git", ["commit", "-q", "-m", options.clone ? "fixture files" : "init"], project, env)
   }
   const model = await startScriptedModel()
+  const provider = options.model?.split("/", 1)[0] ?? "scripted"
   const configFile = path.join(env.XDG_CONFIG_HOME!, "opencode", "opencode.jsonc")
   await mkdir(path.dirname(configFile), { recursive: true })
   await writeFile(
@@ -154,22 +151,12 @@ async function prepare(options: StartOptions): Promise<Prepared> {
       {
         $schema: "https://opencode.ai/config.json",
         plugins: [options.plugin ?? PACKAGE_ROOT],
-        ...(options.provider === "openai"
-          ? {
-              model: options.model ?? "openai/gpt-6-luna",
-              policies: [
-                { action: "provider.use", resource: "*", effect: "deny" },
-                { action: "provider.use", resource: "openai", effect: "allow" },
-              ],
-            }
-          : {
-              model: "scripted/test",
-              providers: scriptedProvider(model.baseURL),
-              policies: [
-                { action: "provider.use", resource: "*", effect: "deny" },
-                { action: "provider.use", resource: "scripted", effect: "allow" },
-              ],
-            }),
+        model: options.model ?? "scripted/test",
+        ...(options.model ? {} : { providers: scriptedProvider(model.baseURL) }),
+        policies: [
+          { action: "provider.use", resource: "*", effect: "deny" },
+          { action: "provider.use", resource: provider, effect: "allow" },
+        ],
         experimental: { todo: true, subagent_depth: 2, ...options.experimental },
         ...options.config,
       },

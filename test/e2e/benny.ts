@@ -47,7 +47,7 @@ function config(options: { adapter: string; control: string; artifacts: string; 
   const tracker = options.linear
     ? { type: "linear", team: "ENG", project: "Intake", bug: "Bug", performance: "Performance", status: "Triage" }
     : { type: "github-issues", team: "n/a for GitHub Issues", project: "n/a for GitHub Issues", bug: options.label, performance: options.label, status: "open" }
-  const model = `openai/${E2E_MODEL}#medium`
+  const model = `${E2E_MODEL.split("#", 1)[0]}#medium`
   return `schema_version: 1
 
 automations:

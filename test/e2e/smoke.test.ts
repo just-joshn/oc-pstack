@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { at, type Server, startServer, toolCalls } from "../integration/harness"
-import { useOpenAI } from "./openai"
+import { admitPlaybookModel, E2E_MODEL } from "./model"
 
 const enabled = process.env.OC_PSTACK_E2E_OPENAI === "1"
 let server: Server
@@ -12,13 +12,13 @@ let server: Server
 describe.skipIf(!enabled)("real model smoke", () => {
   beforeAll(async () => {
     server = await startServer({
-      provider: "openai",
+      model: E2E_MODEL,
       projectFiles: {
         "src/calc.mjs": "export function add(a, b) {\n  return a + b\n}\n",
         "package.json": '{ "name": "calc", "type": "module" }\n',
       },
     })
-    await useOpenAI(server)
+    await admitPlaybookModel(server)
   }, 180_000)
 
   afterAll(async () => {

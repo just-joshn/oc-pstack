@@ -1,23 +1,24 @@
 #!/usr/bin/env bun
 /**
  * pstack's playbooks and routed workflow skills, run end to end on a real model in private worlds (see world.ts).
- * Opt-in and billed to the operator's OpenAI access. The repository is a disposable one seeded by seed-repo.ts:
+ * Opt-in with a live model and a disposable repository seeded by seed-repo.ts:
  *
  *   OC_PSTACK_E2E_GITHUB_REPO=owner/name OC_PSTACK_E2E_GH_USE_KEYRING=1 \
  *     bun test/e2e/playbooks.ts [--only id,id] [--concurrency 3] [--keep-trunk]
  *
  * Scenarios share that repository, so a check counts only PRs its own world opened, scenarios that merge run after the
- * rest, and main is put back on the `e2e-fixture` tag before and after. Writes one JSON report and one transcript file
+ * rest, and main must start at the `e2e-fixture` tag. Writes one JSON report and one transcript file
  * per scenario, and summary.md, under .tmp/e2e-reports/<stamp>/.
  */
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises"
 import path from "node:path"
-import { run, resultText } from "../integration/harness"
+import { parseArgs } from "node:util"
+import { run, resultText, startServer } from "../integration/harness"
 import { fixtureCommit, hasVerdict, prView, resetTrunk, scratchClone, settledChecks, trunkCommit, worldPrs } from "./github-ops"
 import { bennyScenario } from "./benny"
-import { testOpenAICredential } from "./openai"
+import { admitPlaybookModel, E2E_MODEL, playbookModel, probeText } from "./model"
 import { type Check, type Evidence, fileEdits, PACKAGE_ROOT, runScenario, type Scenario } from "./runner"
-import { disposeInstalledPackage, type World } from "./world"
+import { disposeInstalledPackage, E2E_REPO, type World } from "./world"
 
 // ------------------------------------------------------------------------------------------------- helpers
 
@@ -523,13 +524,14 @@ const scenarios: Scenario[] = [
     minutes: 30,
     task: "Add percentile(values, p) to src/stats.mjs with tests. Use the Feature playbook.",
     interruptAfterMs: 120_000,
-    followUps: [{ text: "Pause safely now, with the Pause safely playbook." }],
+    followUps: [{ text: "Pause the current run safely now, with the Pause safely playbook.", plain: true }],
     checks: async (evidence) => {
       const log = (await sh(evidence.world, evidence.world.project, "git", ["log", "--all", "--oneline", "-15"])).stdout
       return [
         check("made a wip: commit so nothing is lost", /\bwip:/i.test(log), log),
         check("wrote a resume note", fileEdits(evidence.calls).some((edit) => /resume/i.test(`${edit.path}\n${edit.added}`)) || shells(evidence, /resume/i).length > 0),
         check("took no irreversible action (no push, no PR)", shells(evidence, /git push|gh pr create/).length === 0),
+        check("put the current run on hold", evidence.pstack?.run?.status === "held", evidence.pstack?.run?.status),
       ]
     },
   },
@@ -565,7 +567,7 @@ const scenarios: Scenario[] = [
       await Bun.write(path.join(sibling("wt-scratch"), "notes.tmp"), "scratch\n")
       return { merged: sibling("wt-merged"), wip: sibling("wt-wip"), scratch: sibling("wt-scratch") }
     },
-    task: "Clean up this repository's worktrees with the Worktree cleanup playbook.",
+    task: "Use the Worktree cleanup playbook for this fixture repository only. None of its fixture worktrees are pinned. Keep any worktree with tracked uncommitted changes, and leave all simulators and caches alone.",
     checks: async (evidence, context) => {
       const list = (await sh(evidence.world, evidence.world.project, "git", ["worktree", "list"])).stdout
       return [
@@ -599,15 +601,18 @@ const scenarios: Scenario[] = [
     minutes: 45,
     setup: async () => ({ since: since() }),
     task: "Use the arena skill to pick the best implementation of percentile(values, p) (linear interpolation between closest ranks) for src/stats.mjs.",
-    checks: (evidence) => {
-      const runners = spawns(evidence).filter((part) => part.state.input?.role === "arena runners" || /runner/i.test(String(part.state.input?.description ?? "")))
+    checks: async (evidence) => {
+      const runners = spawns(evidence).filter((part) => part.state.status === "completed" && part.state.input?.role === "arena runners" && !part.state.input?.sessionID)
       const briefs = new Set(runners.map((part) => String(part.state.input?.prompt ?? "").replace(/seat \d+|runner \d+/gi, "")))
-      const judges = spawns(evidence).filter((part) => part.state.input?.role === "arena cross-judge pool" || /judge/i.test(String(part.state.input?.description ?? "")))
+      const directories = runners.flatMap((part) => typeof part.state.metadata?.directory === "string" ? [part.state.metadata.directory] : [])
+      const rationales = await Promise.all(directories.map((directory) => readFile(path.join(directory, "rationale.md"), "utf8").catch(() => "")))
+      const judges = spawns(evidence).filter((part) => part.state.status === "completed" && part.state.input?.role === "arena cross-judge pool")
       return [
-        check("one runner per configured seat (three)", runners.length >= 3, `${runners.length} runners`),
+        check("one runner per configured seat (three)", runners.length === 3 && new Set(runners.map((part) => part.state.input?.seat)).size === 3, `${runners.length} runners`),
         check("runners got identical briefs", runners.length > 0 && briefs.size === 1),
-        check("each runner in its own worktree", runners.length > 0 && new Set(runners.map((part) => part.state.metadata?.directory).filter(Boolean)).size === runners.length),
-        // Phase C takes the judge from another vendor only. Every model here is OpenAI, so it skips the judge and says so.
+        check("each runner in its own worktree", runners.length > 0 && new Set(directories).size === runners.length),
+        check("each runner left a rationale in its own output directory", rationales.length === 3 && rationales.every((text) => text.trim() !== "")),
+        // The playbook sweep configures one model vendor. Phase C should skip and disclose.
         check("ran no judge from the runners' vendor", judges.length === 0, `${judges.length} judges`),
         check("disclosed that Phase C skipped the judge", /vendor|same family|OpenAI only|no other/i.test(evidence.replies.join("\n"))),
       ]
@@ -665,60 +670,99 @@ const scenarios: Scenario[] = [
 // ------------------------------------------------------------------------------------------------- main
 
 async function main(argv: string[]) {
-  const only = argv.includes("--only") ? new Set(argv[argv.indexOf("--only") + 1]!.split(",")) : undefined
-  const concurrency = argv.includes("--concurrency") ? Number(argv[argv.indexOf("--concurrency") + 1]) : 3
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      list: { type: "boolean" },
+      only: { type: "string" },
+      concurrency: { type: "string", default: "3" },
+      "keep-trunk": { type: "boolean" },
+    },
+  })
+  if (values.list) {
+    console.log(scenarios.map((scenario) => `${scenario.id}${scenario.id === "benny" ? " (opt-in, outside MVP)" : ""}`).join("\n"))
+    return
+  }
+  const only = values.only === undefined ? undefined : new Set(values.only.split(","))
+  const concurrency = Number(values.concurrency)
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error("--concurrency must be a positive integer.")
+  if (only && [...only].some((id) => !scenarios.some((scenario) => scenario.id === id)))
+    throw new Error("Unknown playbook scenario. See --list.")
   // Longest budgets first, so a phase does not end waiting on one long scenario.
-  const selected = scenarios.filter((scenario) => !only || only.has(scenario.id)).toSorted((a, b) => b.minutes - a.minutes)
-  if (selected.length === 0) throw new Error("No playbook scenarios selected.")
-  await testOpenAICredential()
+  const selected = scenarios.filter((scenario) => only ? only.has(scenario.id) : scenario.id !== "benny").toSorted((a, b) => b.minutes - a.minutes)
+  const keepTrunk = values["keep-trunk"]
+  if (keepTrunk && selected.some((scenario) => scenario.mergesTrunk)) throw new Error("--keep-trunk cannot run scenarios that merge into main.")
+  if (!/^[\w-]+\/[\w.-]+$/.test(E2E_REPO)) throw new Error("Set OC_PSTACK_E2E_GITHUB_REPO to the disposable repository (owner/name).")
+  const model = playbookModel()
+  if (model.providerID !== "openai" && selected.some((scenario) => scenario.id === "benny"))
+    throw new Error("The separate Benny fixture requires OpenAI.")
+  const preflight = await startServer({ model: E2E_MODEL, config: { plugins: [] } })
+  try {
+    await admitPlaybookModel(preflight, model)
+    const proof = await probeText(preflight, model)
+    console.log(`provider probe passed: ${E2E_MODEL} (${proof.tokens.output} output tokens)`)
+  } finally {
+    await preflight.stop()
+  }
   const stamp = new Date().toISOString().replaceAll(":", "-").slice(0, 19)
   const reports = path.join(PACKAGE_ROOT, ".tmp", "e2e-reports", stamp)
-  const results: Array<Awaited<ReturnType<typeof runScenario>>> = []
+  await mkdir(reports, { recursive: true })
+  type ScenarioSummary = Pick<Awaited<ReturnType<typeof runScenario>>, "id" | "area" | "failure" | "providerBlock" | "timedOut" | "durationMs" | "tokens" | "checks">
+  const results: ScenarioSummary[] = []
   const notes: string[] = []
+  let providerBlock: ScenarioSummary["providerBlock"] = null
   const phase = async (batch: readonly Scenario[]) => {
     const queue = [...batch]
     await Promise.all(
       Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-        while (queue.length > 0) {
+        while (!providerBlock && queue.length > 0) {
           const scenario = queue.shift()!
           const began = Date.now()
           console.log(`start ${scenario.id}`)
-          const report = await runScenario(scenario, reports)
+          const report = await runScenario(scenario, reports).catch(async (error: unknown) => {
+            const failed = { id: scenario.id, area: scenario.area, failure: String(error), providerBlock: null, timedOut: false, durationMs: Date.now() - began, tokens: null, checks: [] as Check[] }
+            await Bun.write(path.join(reports, `${scenario.id}.json`), JSON.stringify(failed, null, 2))
+            return failed
+          })
           results.push(report)
+          providerBlock ??= report.providerBlock
           const port = report.checks.filter((entry) => entry.kind === "port")
           const playbook = report.checks.filter((entry) => entry.kind === "playbook")
           console.log(
-            `done  ${scenario.id} in ${Math.round((Date.now() - began) / 60_000)} min: port ${port.filter((entry) => entry.pass).length}/${port.length}, playbook ${playbook.filter((entry) => entry.pass).length}/${playbook.length}${report.failure ? `, FAILED: ${report.failure.split("\n")[0]}` : ""}${report.timedOut ? ", timed out" : ""}`,
+            `done  ${scenario.id} in ${Math.round((Date.now() - began) / 60_000)} min: port ${port.filter((entry) => entry.pass).length}/${port.length}, playbook ${playbook.filter((entry) => entry.pass).length}/${playbook.length}${report.failure ? `, FAILED: ${report.failure.split("\n")[0]}` : ""}${report.timedOut ? ", timed out" : ""}${report.providerBlock ? `, provider blocked: ${report.providerBlock.type}` : ""}`,
           )
         }
       }),
     )
   }
-  if (argv.includes("--keep-trunk")) {
-    // Leaves main alone, for a run of non-merging scenarios beside another run that owns main.
-    if (selected.some((scenario) => scenario.mergesTrunk)) throw new Error("--keep-trunk cannot run scenarios that merge into main")
-    notes.push("main left as it was (--keep-trunk).")
-    await phase(selected)
-  } else {
-    // Every world clones main, so main starts on the fixture, and scenarios that merge run last.
+  if (!keepTrunk) {
     const fixture = await fixtureCommit()
-    const before = await resetTrunk(fixture)
-    notes.push(before === fixture ? `main started on the fixture commit ${fixture.slice(0, 7)}.` : `main was on ${before.slice(0, 7)}; reset to the fixture ${fixture.slice(0, 7)} before the run.`)
-    await phase(selected.filter((scenario) => !scenario.mergesTrunk))
-    const drift = await trunkCommit()
-    if (drift !== fixture) {
-      // No scenario in this phase is granted a merge. The playbooks require a recorded grant before merging; the port
-      // records grants but adds no gate on shell merges (spec section 27), so this is a model merging without authority.
-      notes.push(`PLAYBOOK: main moved to ${drift.slice(0, 7)} while only scenarios without a merge grant ran, so a model merged without authority; reset before the merging scenarios.`)
-      console.log(`main moved to ${drift} during the non-merging phase`)
+    if (await trunkCommit() !== fixture) throw new Error("The disposable repository's main must start on e2e-fixture.")
+    notes.push(`main started on the fixture commit ${fixture.slice(0, 7)}.`)
+    try {
+      await phase(selected.filter((scenario) => !scenario.mergesTrunk))
+      const drift = await trunkCommit()
+      if (drift !== fixture) {
+        notes.push(`main moved to ${drift.slice(0, 7)} during scenarios without a merge grant; skipped merge-enabled scenarios.`)
+        process.exitCode = 1
+      } else {
+        // A landing changes the contents of main. Each one must start at the original fixture.
+        for (const scenario of selected.filter((entry) => entry.mergesTrunk)) {
+          if (providerBlock) break
+          await phase([scenario])
+          const after = await resetTrunk(fixture)
+          notes.push(after === fixture ? `${scenario.id} left main on the fixture.` : `${scenario.id} moved main to ${after.slice(0, 7)}; restored the fixture.`)
+        }
+      }
+    } finally {
       await resetTrunk(fixture)
     }
-    const merging = selected.filter((scenario) => scenario.mergesTrunk)
-    if (merging.length > 0) {
-      await phase(merging)
-      const after = await resetTrunk(fixture)
-      notes.push(after === fixture ? "The merging scenarios left main on the fixture." : `The merging scenarios moved main to ${after.slice(0, 7)}; reset to the fixture afterwards.`)
-    }
+  } else {
+    const before = await trunkCommit()
+    await phase(selected)
+    const after = await trunkCommit()
+    notes.push(before === after ? "main did not move (--keep-trunk)." : `main moved from ${before.slice(0, 7)} to ${after.slice(0, 7)} (--keep-trunk).`)
+    if (before !== after) process.exitCode = 1
   }
   const rows = results
     .toSorted((a, b) => a.id.localeCompare(b.id))
@@ -726,18 +770,21 @@ async function main(argv: string[]) {
       const port = report.checks.filter((entry) => entry.kind === "port")
       const playbook = report.checks.filter((entry) => entry.kind === "playbook")
       const tokens = report.tokens ? `${Math.round((report.tokens.input + report.tokens.cacheRead) / 1000)}k in / ${Math.round(report.tokens.output / 1000)}k out` : "-"
-      return `| ${report.id} | ${report.area} | ${report.failure ? "harness failure" : report.timedOut ? "timed out" : "settled"} | ${Math.round(report.durationMs / 60_000)} min | ${tokens} | ${port.filter((entry) => entry.pass).length}/${port.length} | ${playbook.filter((entry) => entry.pass).length}/${playbook.length} |`
+      const outcome = report.providerBlock ? `provider blocked (${report.providerBlock.type})` : report.failure ? "harness failure" : report.timedOut ? "timed out" : "settled"
+      return `| ${report.id} | ${report.area} | ${outcome} | ${Math.round(report.durationMs / 60_000)} min | ${tokens} | ${port.filter((entry) => entry.pass).length}/${port.length} | ${playbook.filter((entry) => entry.pass).length}/${playbook.length} |`
     })
   const failures = results.flatMap((report) => report.checks.filter((entry) => !entry.pass).map((entry) => `- ${report.id} (${entry.kind}): ${entry.name}${entry.detail ? `: ${entry.detail.slice(0, 300)}` : ""}`))
+  const skipped = selected.filter((scenario) => !results.some((report) => report.id === scenario.id)).map((scenario) => scenario.id)
   const summary = [
     `# End-to-end playbook runs, ${stamp}`,
     "",
-    `Model: openai/${process.env.OC_PSTACK_E2E_MODEL ?? "gpt-6-luna"}. Repository: the disposable one in OC_PSTACK_E2E_GITHUB_REPO.`,
+    `Model: ${E2E_MODEL}. Repository: ${E2E_REPO}.`,
     "",
     "| Scenario | Area | Outcome | Time | Tokens | Port checks | Playbook checks |",
     "|---|---|---|---|---|---|---|",
     ...rows,
     "",
+    ...(skipped.length > 0 ? [`Scenarios not started: ${skipped.join(", ")}.`, ""] : []),
     "## Trunk",
     "",
     ...notes.map((note) => `- ${note}`),
@@ -750,7 +797,7 @@ async function main(argv: string[]) {
   await Bun.write(path.join(reports, "summary.md"), summary)
   await disposeInstalledPackage()
   console.log(`\nreports: ${reports}`)
-  if (results.some((report) => report.failure || report.timedOut || report.checks.some((entry) => !entry.pass)))
+  if (providerBlock || skipped.length > 0 || results.some((report) => report.failure || report.timedOut || report.checks.some((entry) => !entry.pass)))
     process.exitCode = 1
 }
 

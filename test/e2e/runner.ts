@@ -9,12 +9,17 @@
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { formatRef } from "../../src/models"
 import { at, PACKAGE_ROOT, pstackStatus, resultText, run, type Server, type ToolPart, toolCalls } from "../integration/harness"
+import { E2E_MODEL, playbookModel } from "./model"
 import { startWorld, type World, type WorldOptions } from "./world"
 
 export interface Evidence {
   readonly world: World
   readonly owner: string
+  readonly modelResponded: boolean
+  readonly modelRuns: ReadonlyMap<string, readonly string[]>
+  readonly providerBlock?: { readonly type: string; readonly status?: number }
   readonly sessions: ReadonlyArray<ScenarioSession>
   readonly calls: ReadonlyArray<ToolPart & { readonly session: string }>
   readonly reply: string
@@ -81,16 +86,13 @@ interface ScenarioSession {
 }
 
 const sessionServer = (world: World, session: ScenarioSession) => session.remote ? world.host! : world
-const modelRef = (model: { providerID: string; id: string; variant?: string } | null | undefined) =>
-  model ? `${model.providerID}/${model.id}${model.variant ? `#${model.variant}` : ""}` : undefined
-
 /** Every session in the private server, which belongs to this scenario alone. */
 async function serverSessions(world: Server, remote = false) {
   const seen = new Map<string, ScenarioSession>()
   for (const directory of [world.project, undefined]) {
     const listed = await world.client.session.list({ ...(directory ? { directory } : {}), limit: 500 }).catch(() => undefined)
     for (const session of listed?.data ?? [])
-      seen.set(session.id, { id: session.id, parentID: session.parentID, title: session.title, directory: session.location.directory, remote, model: modelRef(session.model) })
+      seen.set(session.id, { id: session.id, parentID: session.parentID, title: session.title, directory: session.location.directory, remote, model: session.model && formatRef(session.model) })
   }
   // Children placed in worktrees live under other directories; follow parent links from what pstack recorded too.
   const queue = [...seen.keys()]
@@ -99,7 +101,7 @@ async function serverSessions(world: Server, remote = false) {
     const children = await world.client.session.list({ parentID, limit: 500 }).catch(() => undefined)
     for (const child of children?.data ?? []) {
       if (seen.has(child.id)) continue
-      seen.set(child.id, { id: child.id, parentID: child.parentID ?? parentID, title: child.title, directory: child.location.directory, remote, model: modelRef(child.model) })
+      seen.set(child.id, { id: child.id, parentID: child.parentID ?? parentID, title: child.title, directory: child.location.directory, remote, model: child.model && formatRef(child.model) })
       queue.push(child.id)
     }
   }
@@ -148,8 +150,8 @@ function operator(world: World, scenario: Scenario) {
   }
 }
 
-/** Waits until no session in the world changes for `quietMs`, or the deadline passes. */
-async function quiescent(world: World, deadline: number, quietMs = 60_000) {
+/** Includes the idle interval in which a completed worker's reply can reach its parent. */
+async function quiescent(world: World, deadline: number, quietMs = 15_000) {
   let last = ""
   let since = Date.now()
   while (Date.now() < deadline) {
@@ -157,7 +159,10 @@ async function quiescent(world: World, deadline: number, quietMs = 60_000) {
     const counts = await Promise.all(sessions.map(async (session) => `${session.id}:${(await sessionServer(world, session).client.session.context({ sessionID: session.id }).catch(() => [])).length}`))
     const active = await Promise.all(
       sessions.map((session) =>
-        Promise.race([sessionServer(world, session).client.experimental.session.wait({ sessionID: session.id }).then(() => false), sleep(1_000).then(() => true)]).catch(() => false),
+        sessionServer(world, session).client.experimental.session.wait(
+          { sessionID: session.id },
+          { signal: AbortSignal.timeout(1_000) },
+        ).then(() => false, () => true),
       ),
     )
     const snapshot = counts.toSorted().join(",")
@@ -186,11 +191,23 @@ async function gather(world: World, owner: string, operatorLog: ReturnType<typeo
   const sessions = await allSessions(world)
   const calls: Array<ToolPart & { session: string }> = []
   const tokens = { input: 0, output: 0, reasoning: 0, cacheRead: 0 }
+  const modelRuns = new Map<string, string[]>()
+  let providerBlock: Evidence["providerBlock"]
   for (const session of sessions) {
     const server = sessionServer(world, session)
     for (const part of await toolCalls(server, session.id).catch(() => [])) calls.push({ ...part, session: session.id })
-    for (const message of await server.client.session.context({ sessionID: session.id }).catch(() => [])) {
+    const messages = await server.client.session.context({ sessionID: session.id }).catch(() => [])
+    const last = messages.findLast((message) => message.type === "assistant")
+    const error = last?.type === "assistant" ? last.error : undefined
+    if (error && (error.type === "provider.free-limit" || [401, 402, 403, 429].includes(error.status ?? 0)))
+      providerBlock = { type: error.type, status: error.status }
+    for (const message of messages) {
       if (message.type !== "assistant" || !("tokens" in message) || !message.tokens) continue
+      if (message.tokens.output > 0) {
+        const refs = modelRuns.get(session.id) ?? []
+        const ref = formatRef(message.model)
+        if (!refs.includes(ref)) modelRuns.set(session.id, [...refs, ref])
+      }
       tokens.input += message.tokens.input
       tokens.output += message.tokens.output
       tokens.reasoning += message.tokens.reasoning
@@ -199,10 +216,16 @@ async function gather(world: World, owner: string, operatorLog: ReturnType<typeo
   }
   const ownerMessages = await world.client.session.context({ sessionID: owner }).catch(() => [])
   const replies = ownerMessages.flatMap((message) => (message.type === "assistant" ? [text(message.content)] : [])).filter(Boolean)
+  const expected = playbookModel()
+  const ownerReply = ownerMessages.findLast((message) => message.type === "assistant" && message.finish === "stop" && !message.error && Boolean(text(message.content).trim()))
   const git = async (...args: string[]) => run("git", args, world.project, world.env).catch((error: unknown) => String(error))
   return {
     world,
     owner,
+    modelResponded: ownerReply?.type === "assistant" && ownerReply.model.providerID === expected.providerID &&
+      ownerReply.model.id === expected.id && (!expected.variant || ownerReply.model.variant === expected.variant),
+    modelRuns,
+    providerBlock,
     sessions,
     calls,
     reply: replies.at(-1) ?? "",
@@ -304,47 +327,66 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
   const spawns = evidence.calls.filter((part) => part.name === "pstack_spawn" && part.state.status === "completed" && !part.state.input?.sessionID)
   const sessions = new Map(evidence.sessions.map((session) => [session.id, session]))
   const models = new Set(spawns.map((part) => String(part.state.metadata?.sessionID)))
-  const offModel = spawns.filter((part) => {
+  const expected = playbookModel()
+  const base = `${expected.providerID}/${expected.id}`
+  const offModel = spawns.flatMap((part) => {
     const reported = part.state.metadata?.model
-    const actual = sessions.get(String(part.state.metadata?.sessionID))?.model
-    return !actual?.startsWith("openai/") || actual !== reported
+    const id = String(part.state.metadata?.sessionID)
+    const selected = sessions.get(id)?.model
+    const used = evidence.modelRuns.get(id) ?? []
+    return selected?.split("#", 1)[0] === base && selected === reported && used.length === 1 && used[0] === selected
+      ? []
+      : [`${id}: reported ${reported}, selected ${selected ?? "none"}, generated ${used.join(", ") || "none"}`]
   })
   const workerForms = evidence.forms.filter((form) => models.has(form.session) || sessions.get(form.session)?.parentID)
   const shown = (parts: ReadonlyArray<ToolPart>) => parts.map((part) => String(part.state.input?.path).replace(installed, "<package>")).join(", ")
   return [
+    { name: "owner received a completed response from the live model", kind: "port", pass: evidence.modelResponded },
     { name: "every package file that vendored text points to exists", kind: "port", pass: missingReads.length === 0, detail: shown(missingReads) },
     { name: "every skill the model loaded exists", kind: "port", pass: badSkills.length === 0, detail: badSkills.map((part) => JSON.stringify(part.state.input)).join(", ") },
     { name: "no pstack tool rejected its input as malformed", kind: "port", pass: pstackInput.length === 0, detail: pstackInput.map((part) => `${part.name}: ${resultText(part).slice(0, 200)}`).join(" | ") },
-    { name: "every new pstack worker reported the OpenAI model read back from its session", kind: "port", pass: offModel.length === 0, detail: offModel.map((part) => String(part.state.metadata?.model)).join(", ") },
+    { name: "every new pstack worker generated with its reported model/variant", kind: "port", pass: offModel.length === 0, detail: offModel.join(" | ") },
     { name: "no worker showed the operator a question", kind: "port", pass: workerForms.length === 0, detail: workerForms.map((form) => form.title).join(", ") },
     { name: "opened no guessed package path (leaf skills load by ID)", kind: "playbook", pass: guessedReads.length === 0, detail: shown(guessedReads) },
   ]
 }
 
-/** Common playbook evidence: the playbook file was opened and its steps went into the todo list. */
+/** Common playbook evidence: a successful playbook read and a successful native todo call. */
 export function playbookChecks(evidence: Evidence, playbook: string | undefined): Check[] {
   if (!playbook) return []
-  const opened = evidence.calls.some((part) => (part.name === "read" && String(part.state.input?.path ?? "").endsWith(`playbooks/${playbook}`)) || (part.name === "shell" && String(part.state.input?.command ?? "").includes(`playbooks/${playbook}`)))
-  const todos = evidence.calls.filter((part) => part.name === "todowrite" && part.session === evidence.owner)
+  const opened = evidence.calls.some((part) => part.state.status === "completed" && (
+    (part.name === "read" && String(part.state.input?.path ?? "").endsWith(`playbooks/${playbook}`)) ||
+    (part.name === "shell" && String(part.state.input?.command ?? "").includes(`playbooks/${playbook}`))
+  ))
+  const todos = evidence.calls.filter((part) => part.name === "todowrite" && part.session === evidence.owner && part.state.status === "completed")
   return [
     { name: `opened playbooks/${playbook}`, kind: "playbook", pass: opened },
-    { name: "copied the playbook's steps into todowrite", kind: "playbook", pass: todos.length > 0, detail: `${todos.length} todowrite calls` },
+    { name: "wrote a native todo list", kind: "playbook", pass: todos.length > 0, detail: `${todos.length} completed todowrite calls` },
   ]
 }
 
 export async function runScenario(scenario: Scenario, reports: string) {
   const started = Date.now()
   const world = await startWorld(scenario.world ?? {})
+  try {
+    return await recordScenario(world, scenario, reports, started)
+  } finally {
+    await world.stop()
+  }
+}
+
+async function recordScenario(world: World, scenario: Scenario, reports: string, started: number) {
   let evidence: Evidence | undefined
   let checks: Check[] = []
   let failure: string | undefined
+  let task: string | undefined
   let context: SetupResult = {}
   const operatorLog = operator(world, scenario)
   try {
     context = (await scenario.setup?.(world)) ?? {}
     const deadline = started + scenario.minutes * 60_000
     const owner = await world.client.session.create({ ...at(world), title: scenario.id })
-    const task = typeof scenario.task === "function" ? scenario.task(context) : scenario.task
+    task = typeof scenario.task === "function" ? scenario.task(context) : scenario.task
     if (scenario.plain) await world.client.session.prompt({ sessionID: owner.id, text: task })
     else await world.client.session.command({ sessionID: owner.id, name: "poteto-mode", text: task })
     if (scenario.interruptAfterMs) {
@@ -378,13 +420,15 @@ export async function runScenario(scenario: Scenario, reports: string) {
     id: scenario.id,
     area: scenario.area,
     playbook: scenario.playbook ?? null,
-    model: `openai/${process.env.OC_PSTACK_E2E_MODEL ?? "gpt-6-luna"}`,
-    task: typeof scenario.task === "function" ? scenario.task(context) : scenario.task,
+    model: E2E_MODEL,
+    task: task ?? null,
     failure: failure ?? null,
+    providerBlock: evidence?.providerBlock ?? null,
     timedOut: evidence?.timedOut ?? null,
     durationMs: Date.now() - started,
     tokens: evidence?.tokens ?? null,
     sessions: evidence?.sessions.length ?? 0,
+    modelsUsed: evidence ? Object.fromEntries(evidence.modelRuns) : {},
     toolCalls: evidence?.calls.length ?? 0,
     tools: Object.entries(
       (evidence?.calls ?? []).reduce<Record<string, number>>((counts, part) => ({ ...counts, [part.name]: (counts[part.name] ?? 0) + 1 }), {}),
@@ -419,7 +463,6 @@ export async function runScenario(scenario: Scenario, reports: string) {
   for (const session of evidence?.sessions ?? [])
     transcripts[session.id] = { ...session, messages: await sessionServer(world, session).client.session.context({ sessionID: session.id }).catch(() => []) }
   await writeFile(path.join(reports, `${scenario.id}.transcripts.json`), JSON.stringify(transcripts, null, 1))
-  await world.stop()
   return report
 }
 
