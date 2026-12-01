@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Bundle `/create-skill` with a validator for skill metadata, local references, and links to other skills.
+- Add `pstack_history` for project-scoped session history, worker transcripts, and worktree inventory.
+- Add `pstack_run schedule` for run-bound native timers and authorized MCP event watches.
+
+### Changed
+
+- `/setup-pstack` writes `pstack/models.json` and still reads the legacy Markdown config when JSON is absent. Setup and todo-dependent commands check that OpenCode's todo tool is enabled.
+- Writable workers get separate checkouts by default. Shipping, Autopilot, and Swarm's remote path verify the repository, pushed ref, exact commit, and worker host before starting. Missing required remote placement blocks the run.
+- Holds interrupt nested workers and disarm scheduled wakes. Releasing a hold requires operator approval. Arena admits only read-only judges from a confirmed different model vendor.
+- Benny checks Slack verdicts against the original thread and configured triage author before acting on them.
+- Pin the vendored source to `43fc4fd` and document verification against all 42 flowcharts and the remaining deployment gaps in [CONFORMANCE.md](./CONFORMANCE.md).
+
 ## 0.1.0 - 2026-12-01
 
 Initial version of `oc-pstack`, a native OpenCode 2.4.3 server plugin based on Cursor pstack 0.15.50 and Cursor Team Kit 1.2.0.

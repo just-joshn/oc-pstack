@@ -1,7 +1,120 @@
 # Conformance
 
-This file records what was verified about oc-pstack, how, and what was not. Each row of the specification's
-verification plan (section 34 of `opencode-v2-native-pstack-flowcharts.md`) has one of three statuses:
+## Audit against the attached OpenCode 2.4.3 design
+
+The 1,293-line repository-root `opencode-v2-native-pstack-flowcharts.md` is the reference for this audit. It
+contains 42 charts, 361 nodes and 366 transitions. Its charts condense the pinned workflows; they specify the
+behavior and the OpenCode adaptations. The byte-level comparison uses the upstream Git tree at
+`43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9`. The earlier implementation used a different draft of the design.
+
+- **Source:** All 671 pinned paths, blob hashes and file modes matched the upstream tree. `bun run vendor:check`
+  verifies 611 verbatim files, 54 adapted files, six exclusions and 236 exact-match substitutions. All 87 distinct
+  upstream paths linked by the design have shipped destinations; all 321 relative Markdown links checked resolve.
+  The package retains the two MIT notices, all 22 playbooks, all 24 principle leaves, all 18 Team Kit skills and
+  both Team Kit agents. The two Team Kit `.mdc` rules are excluded. The three port-owned files are the authoring
+  skill and its validator, and Benny's marker validator.
+- **Runtime:** Typechecking, all 66 unit tests and all 55 integration tests passed. The integration tests exercise
+  the local checkout and installed tarball against OpenCode 2.4.3 with scripted model responses, real OpenCode APIs
+  and isolated `HOME`, XDG directories, checkout paths and loopback endpoints. The vendored
+  suites ran unchanged: `watch-pr` passed 54 tests; `statechart` passed 403 and skipped 88 that require TLA+ or Lean.
+- **Live forge:** All seven live GitHub watcher tests passed on the disposable repository. The queued-stack case
+  merged into a temporary base branch and checked GitHub's merge timestamps. Cleanup left no open PRs and `main`
+  at fixture SHA `79ac583a724cbb19e1974cb2034060610e615efe`.
+- **Real model:** The earlier OpenAI runs are preserved below. They do not verify the revised remote-only playbooks.
+  The revised runner takes a separately supplied `OPENAI_API_KEY` or an access-only
+  `OC_PSTACK_E2E_OPENAI_ACCESS_FILE` (`methodID`, `access`, `expires`, optional `metadata`). It has no dependency on
+  the operator's OpenCode service. No such credential was available for a fresh playbook sweep.
+
+### Native interface contract
+
+| Design area | Implementation and evidence |
+|---|---|
+| Package and install | `oc-pstack` is the package and plugin ID. The tarball installs and loads with the pinned 2.4.3 dependencies; `test/integration/package.test.ts` checks package exports, notices and real registered paths. The design's `opencode-pstack` name and `index.ts` root layout were proposals. |
+| Catalog and invocation | `src/resources.ts` registers the shipped paths and preserves the upstream auto-invocation flags. Slash commands and explicit skill attachments enter the same session. `src/mode.ts` uses keyed instructions for opt-in, compaction and fork behavior. `plugin.test.ts` checks visible and hidden skills, same-session admission and collisions. |
+| Todos | `/setup-pstack` and the todo-dependent workflow commands fail before admission if `todowrite` is unavailable; `pstack_models write` checks again. `features.test.ts` covers the disabled case. The prompts require copying the steps first; setup cannot force a model to follow them. |
+| Model configuration | `pstack/models.json` is revision 3; reads legacy Markdown only if JSON is absent. Setup retains aliases, migrates recognized defaults and confirms the complete table. Unit and integration tests cover atomic replacement, variants, the effort ceiling, fast-tier disclosure, reloading hidden seat profiles and the model on a native worker. An alias whose parent exceeds `xhigh` is rejected rather than silently changed. |
+| Delegation | `src/workers.ts` uses native background subagents for linked children and native session prompts for independent workers. It checks permissions and depth, puts the absolute `Read …/worker.md before anything else.` line first, preserves the session on follow-up, and records the effective model. `workers.test.ts`, `placement.test.ts` and `workers-lifecycle.test.ts` cover these paths. |
+| Local and remote placement | Writable workers get an independent checkout and branch by default. Remote placement checks the pushed ref, full SHA, origin, host OpenCode version, plugin revision and model catalog before the productive prompt. Two private 2.4.3 servers verified it, including nested worker records, receipts, result relay and hold. Required remote placement returns `BLOCKED` without a local substitute. |
+| Isolation and approvals | Native approvals and denies remain in force, with session rules inherited by workers. `authorization.ts` blocks questions, restricts judges to read tools, fences edits and explicit shell starting directories to the worker checkout, and blocks worker writes on hold or stop. Native permission prompts back grants and hold release. The process and credential boundaries still depend on provisioning. |
+| Wake and stop | `pstack_run schedule` uses native timer or authorized MCP event-watch admission. `continuation.test.ts` and `mcp-events.test.ts` exercise delivery to the run owner, duplicate registration, stop cleanup, restart reconciliation and event ID deduplication. A queued tick whose run is no longer active loses its tools. Native event watches still require a connected MCP server with push support. |
+| History and evidence | `pstack_history` reads native transcripts and lists with project and directory checks, with a separate route for recorded workers. It refreshes native worktree inventory; `worktree-audit.sh` consumes that scoped data. `pstack_run status` reads worker trees and receipts; the forge and decision trail remain the evidence of actual changes. |
+| Proof and cleanup | Bundled `control-ui`, `control-cli`, `deslop`, `tdd`, `no-comments` and `benchmark-checklist` retain their source gates. The installed `create-skill` validator checks metadata, local paths and cross-skill links. Browser/CDP or PTY access is supplied by the target project. |
+| Forge and watcher | The `watch-pr` launcher, Bun sources, manifest and lockfile match upstream. The upstream suite and disposable-repository tests distinguish `STATUS`, `READY`, `COMPLETE`, `BLOCKER`, retry and timeout. Origin behavior is traced to the playbooks; the live forge test used GitHub. |
+| Benny | The pack is dormant and its operational Markdown does not register as skills. Setup requires a fresh project-scoped verification, committed configuration, operator authorization and supported delivery. The packed marker checker rejected spoofed authors, wrong threads and conflicting markers. Actual Slack, tracker, control adapter and process credentials remain deployment prerequisites. |
+
+### Coverage of the 42 charts
+
+Each row identifies where the chart's transitions are carried in the package and the evidence relevant to this audit.
+For model-directed instructions, a source trace establishes what the plugin tells the model; it does not establish
+that every model will take the prescribed branch. The earlier real-model results are linked below.
+
+| Chart | Source or runtime evidence |
+|---|---|
+| Entry, routing and ownership | `poteto-mode/SKILL.md`, `src/mode.ts`: same-session command, goal and smallest change, owner-scoped run, keyed persistent opt-in, todo requirement, `figure-it-out` fallback and unslop report. |
+| Routing: investigation, diagnosis and design | `poteto-mode/SKILL.md` retains all 10 labels in this group and their playbook files. |
+| Routing: authoring, evaluation and delivery | Same index, seven labels and their files. No new selection priority. |
+| Routing: sessions and unattended work | Same index, five labels and their files. |
+| Conditional non-negotiables | `poteto-mode/SKILL.md`: independent triggers; all 24 leaves are shipped and each applicable leaf must be read before use. |
+| Model setup and role resolution | `setup-pstack`, `models.ts`, `models.test.ts` and `tools.test.ts`: migration, budget/effort, complete mapping, confirmation instructions, reload and optional verification-skill offers. |
+| Delegation lifecycle | `workers.ts` and worker tests: routed agent IDs, hidden seats, model fallback, first-line kickoff, verified placement before production work, fresh-by-default direction and same-ID follow-up. |
+| 01 Investigation | `investigation.md` keeps read-only trace, motivation, throughput checkpoint and unslopped report. The revised smoke test observed a real model read the source in a private 2.4.3 session before answering. |
+| 02 Bug fix | `bug-fix.md` keeps matching-surface repro and recheck, cause proof, red-before-green commit ordering, role and PR. Persistent diagnosis now uses a run-bound wake. |
+| 03 Perf issue | `perf-issue.md` retains before/after artifact comparison, ordered hypotheses, `perf-issue` model and benchmark evidence before PR. |
+| 04 Hillclimb | `hillclimb.md` retains the reproducing workload, frozen harness, `decision.tsv`, one hypothesis per round, keep/revert and no relaxed predicate. |
+| 05 Runtime forensics | `runtime-forensics.md` retains real control surface, artifact reduction, live proof, source attribution and read-only outcome. |
+| 06 Trace forensics | `trace-forensics.md` retains isolated bulk parsing, queryable trace, source citation and no unsolicited fix. |
+| 07 Feature | `feature.md` retains the throughput checkpoint, one code owner, mandatory arena when shapes compete, no-spawn exception, real proof and PR gates. |
+| 08 Refactoring | `refactoring.md` retains behavior pinning, subtraction, all-caller migration, equivalence and reader-load gates. |
+| 09 Prototype | `prototype.md` retains the decision fork, throwaway artifact, same-surface comparison and handoff. |
+| 10 Visual parity | `visual-parity.md` retains valid baseline and zero-diff gates, one component owner, scoped timer and disarm. No baseline or harness changes authorize a pass. |
+| 11 Authoring a skill | `authoring-a-skill.md`, `skills/create-skill/`: package test exercises structural metadata, local reference files and cross-skill links using the installed copy. |
+| 12 Eval | `eval.md`, `pstack_history`: sanitized candidates, private rubric, separate judge, actual transcript/tool evidence and parent comparison. No new real-model blinding trial. |
+| 13 Babysit | `babysit.md` retains check/drive/threads-only behavior, forge resolution, no merge/rebase/retarget/force-push, push-before-reply and CI attribution. Watcher tested on GitHub. |
+| 14 Shipping | `shipping.md` retains independent remote proof per PR, contiguous ceiling, patch-id recheck, bottom-up forge readback, frozen queued watch and next-PR-only move. Runtime placement and watcher verified separately; no new complete model-led landing. |
+| 15 Autonomous run | `autonomous-run.md`: durable predicate, watcher with heartbeat, scheduled iterations, commit/discard and decision trail. Native timer, event delivery and cleanup tested; model plateau judgment is not established. |
+| 16 Autopilot-full | `autopilot-full.md`: remote PR owners, queue grant, code-ready SHA, verifier lanes, countersign, CI on the current head, lease/third-rebase hold and hourly audit. The two-server worker test covers nested inventory and stop, not a full landing. |
+| 17 Autopilot-stack | `autopilot-stack.md` keeps the dependent-only stack and rebase order, current-green CI, retained unchanged-patch verdict and no merge/push after handoff. Revised remote harness ready; no new independent forge run. |
+| 18 Session pickup | `session-pickup.md` and `history.ts`: scoped transcripts, known remote workers, actual branch/trail and proof of inherited claims. Integration tests refuse unrelated projects. |
+| 19 Pause safely | `pause-safely.md`: safe boundary, native hold, no irreversible work, WIP commit and off-context note. Hold and interruption tested without deleting history. |
+| 20 Multi-phase plan | `multi-phase-plan.md` retains skip for simple work, prototype check, PR/dependency/test plan and separate operator go. |
+| 21 Worktree cleanup | `worktree-cleanup.md`, `worktree-audit.sh`: reconciled Git/OpenCode inventory and recent sessions, pinned and active protection, clean/merged/unused gate, branch survival and simulator/cache audit. |
+| 22 Opening a PR | `opening-a-pr.md` retains isolated branch off trunk, small commits, `deslop`, title/body format, ready-for-review and no automatic babysit. |
+| `figure-it-out` | `figure-it-out/SKILL.md`: native todos and five original phases, falsifiable predicate, baseline, experiment log, verification and handback. |
+| `architect` | `architect/SKILL.md`: two shapes, state ownership, one path per task and limited caller knowledge; arena for large or contested design. |
+| `arena` | `arena/SKILL.md`, worker tests: ordered seats, identical brief contract, private rubric, isolated outputs, different-vendor read-only judge, skip with note, synthesis and verification. Scripted catalogs prove the vendor gate; they do not prove entitlement. |
+| `swarm` | `swarm/SKILL.md`: remote by default, exact pushed ref/SHA, declared selection rule, `PASS`/`ISSUES`/`BLOCKED`, one retry and nonpassing gaps. Runtime exact-SHA refusal verified. |
+| `interrogate` | `interrogate/SKILL.md`: isolated copies of uncommitted changes, general reviewers, only the prescribed arena phases, rerun and dedupe, no fix. |
+| `tdd` | `tdd/SKILL.md`: cheap local guard, focused failing-before test, root cause, rerun and proof. |
+| `no-comments` | `no-comments/SKILL.md`, `agents/comment-sicko.md`: independent checkout carries the scoped working diff; parent imports only approved comment edits and handles exception rules. |
+| Bundled `control-ui` | Original instructions and resources retained for project harness, CDP and actual app evidence. Native browser availability varies by client. |
+| Bundled `control-cli` | Original terminal/PTY workflow and transcript/cleanup requirements retained. |
+| Bundled `deslop` | Original diff scope and cleanup criteria retained and available as `/deslop`. |
+| Executable `watch-pr` entry and policy | Pinned entry/bootstrap/schema and parser tests; tarball bootstrap and flags tested, with the same shipped watcher tested against GitHub. |
+| Executable watcher terminal/polling results | Upstream policy tests and live checks: exact exits, severity priority, retries, pending timeout and frozen queue semantics. |
+| Dormant Benny pack | Committed direct-file workflow, setup and test-channel gates, immutable coordinates, trusted marker, ownership/existing-fix routing, twice-repro proof and draft-only outcome. Packaged validator and generic MCP event delivery are tested; the full revised flow was not deployed to Slack. |
+
+### Remaining verification and deployment gaps
+
+- **Model and app behavior:** No fresh real-model sweep of the revised 22 playbooks and routed skills; no live
+  Fable, Opus, Gemini or fast-tier entitlement test. The Fable escalation condition and proof gates remain
+  instructions for the calling agent. Origin, an attached production browser and live Slack delivery were not run.
+- **Isolation:** Git worktrees and native permissions restrict mediated tool calls. Arbitrary shell processes in
+  the same OS account are not isolated from one another by the plugin. A provisioned host needs separate process
+  and credential boundaries for work that crosses trust levels. The run's grant is an audit record and an
+  input to the playbooks, not a forge authorization token. Forge and deployment credentials must enforce their
+  own limits on merge, force-push, deployment and protected branches.
+- **Unattended recovery:** Native turns are interrupted with `resume: false`. A separately launched local
+  background process may outlive the turn and must be accounted for by its control adapter or process isolation.
+  A host that cannot confirm the stop is reported; the two-server tests did not simulate an unreachable
+  production worker or inject a crash at every spawn step. A lost worker is replaced from published evidence.
+- **Benny:** The marker check operates on the configured adapter's authenticated response. It does not authenticate
+  Slack independently or give a worker credentials. Slack thread writes, tracker writes, existing-fix verification,
+  UI media and draft-only forge policy still need the production integration checks described in the pack.
+
+## Historical evidence from the earlier design
+
+The remainder of this file records the earlier implementation and real-model runs. It is retained for
+comparison; paths, counts and limitations below refer to that revision. Its section 34 verification plan had three statuses:
 
 - **Verified**: a test in this repository exercises the behavior against a real OpenCode server and passes.
 - **Partly verified**: the plugin's mechanism is tested, but the row also needs something no test here ran.
@@ -12,7 +125,7 @@ drive the vendored playbooks on one inexpensive OpenAI model against a live, dis
 checks look for defects in this package. Their playbook checks record how closely that model followed the
 instructions, which measures the model and the instructions together.
 
-## Environment
+### Earlier test environment
 
 | Item | Value |
 |---|---|
@@ -28,7 +141,7 @@ The scripted endpoint turns `CALL <tool> <json>` lines in a prompt into real too
 the final text. So the tests drive real sessions, tools, permission prompts, subagents, worktrees, compaction,
 automations and `/goal` through OpenCode's public API.
 
-## How to reproduce
+### Earlier test commands
 
 ```sh
 bun install
@@ -39,7 +152,8 @@ bun run test:integration     # 45 tests against private OpenCode 2.4.3 instances
 bun run test:vendored        # upstream's own suites, unchanged, run the way upstream runs them
 ```
 
-The end-to-end tests are opt-in. They are billed to the operator's OpenAI access and write to the disposable repository:
+The end-to-end tests are opt-in and write to the disposable repository. With the current runner, supply a test
+credential as described above before using these commands:
 
 ```sh
 gh repo create <owner>/<name> --private
@@ -58,7 +172,7 @@ or a local branch holding the PR's head). Scenarios that merge run after the oth
 passed; `statechart` 403 passed, 0 failed, and 88 skipped because they need TLA+ tools or Lean, which this machine
 does not have.
 
-## Section 34 rows
+### Historical section 34 rows
 
 | Area | Status | Evidence |
 |---|---|---|
@@ -83,7 +197,7 @@ does not have.
 | Benny | Partly verified, one model, a Slack stand-in | End to end, three runs of the redesigned scenario. Slack is a local MCP stand-in. The tracker is GitHub Issues under a label unique to each run. The control adapter drives the fixture's command line. A duplicate root event got exactly one verdict in all three runs. The reporter's fake marker fooled the model in two of three runs: it took the reporter's own `[benny:bug] tracker=` text for an earlier triage and stood down. With a consistent Linear tracker whose adapter is not installed, triage filed nothing (two of two). In the first run, whose configuration named a GitHub tracker with a missing adapter, it filed through the GitHub adapter instead. An explicit human owner stopped the repro run with no post and no PR (three of three). A missing control adapter failed closed with no post and no PR (three of three). The clean repro reproduced twice in two runs. One of those opened draft PR #39, whose head prints `errors: n=0` and passes the tests. The other declined a fix the report had not specified (the scenario's report now specifies it). In the third run, the model took `references/control-adapter.md` to be missing and failed closed. The one PR Benny opened was a draft. Not covered: an existing fix set up on purpose, and a failed proof. One run's triage did treat a merged PR as the existing fix: a merge the runner had since reset off main. `make-bot-ui` still stops at a fail-closed notice, because OpenCode 2.4.3 has no webhook trigger. |
 | Evidence audit | Partly performed | The end-to-end runner checks each run's claims against its native transcripts, git and GitHub, independently of the model's reply. It caught claims the forge contradicts: verdicts the model reported as given were never posted on any PR. No independent verifier agent audited the decision-trail TSVs or control receipts. |
 
-## End-to-end runs on a real model
+### End-to-end runs on a real model
 
 Run on 2026-12-01 with `test/e2e/playbooks.ts`. The model was `openai/gpt-6-luna` on the operator's ChatGPT sign-in,
 every role on it. OpenCode 2.4.3 ran as each world's own managed service on macOS, against the disposable repository
@@ -185,7 +299,7 @@ later Benny run took such a PR for an existing fix. The fixture is a small libra
 whose user interface is its command line. Remote hosts, provider fast tiers, Slack push delivery and webhook triggers
 were not exercised.
 
-## Questions the spec left open, answered by tests
+### Historical implementation findings
 
 - **Linked pre-prompt move** (section 33). A linked child created without a prompt moves into a native worktree, and its
   location reads back. The parent receives no report from the move. The first prompt then goes through the native
@@ -202,7 +316,7 @@ were not exercised.
 Not exercised: a remote worker started at a `ref` (`client.session.shell` checkout on the host), and a skill command with
 empty arguments.
 
-## Defects the tests found and fixed
+### Defects found and fixed in the earlier runs
 
 - `pstack_spawn` returned the native result's `output` without declaring an output schema, so OpenCode rejected every spawn result.
 - A remote host lists no models until its location's providers load, so a fresh host refused every role model. The check now waits a bounded time.
@@ -222,7 +336,7 @@ empty arguments.
   run, so a model following a playbook called `start` and was refused before recovering with `update`. The description
   now says to use `update` for a `/poteto-mode` run.
 
-## Known limitations
+### Limitations at the earlier revision
 
 - Permission rules and the hook are not a sandbox. A placed worker's edit rules do not cover `shell`, so a shell command can still write to the parent checkout. During a hold, `webfetch` stays allowed, because a held worker may read.
 - Grants do not expire. A grant from an earlier server process is shown for reconfirmation, not revoked.
