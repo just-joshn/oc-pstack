@@ -595,10 +595,8 @@ export class Workers {
     if (owner.status !== "active")
       throw new Error(`Run ${owner.id} is ${owner.status}; no workers can start or resume.`)
     if (owner.mirrored || marker?.depth !== undefined) await this.assertDepth(caller.id)
-    if (input.exclude && input.exclude.length > 0) {
-      for (const excluded of input.exclude)
-        owner = (await this.deps.store.recordRejectedModel(owner.id, excluded)) ?? owner
-    }
+    for (const excluded of input.exclude ?? [])
+      owner = (await this.deps.store.recordRejectedModel(owner.id, excluded)) ?? owner
     const rejected = new Set([...(owner.rejectedModels ?? []), ...(input.exclude ?? [])])
     const placements = [input.host, input.directory, input.worktree ? "worktree" : undefined].filter(Boolean)
     if (placements.length > 1) throw new Error("Choose one placement: host, directory, or worktree.")
@@ -1763,7 +1761,7 @@ export class Workers {
             await this.relayFinished(worker, await roundOf(transcript), event)
           }
         } catch {
-          if (controller.signal.aborted) break
+          // A dropped stream reconnects below with backoff.
         }
         if (controller.signal.aborted) break
         await delay(backoffMs, undefined, { signal: controller.signal }).catch(() => undefined)

@@ -61,6 +61,9 @@ const HOLD_ALLOWED: ReadonlySet<string> = new Set([
 ])
 const READ_ONLY = new Set(["read", "glob", "grep", "skill", "todowrite", "external_directory"])
 
+const frozenMessage = (run: RunRecord) =>
+  `pstack run ${run.id} is ${run.status}: zero writes until the operator releases it. Report where you stand and keep your brief.`
+
 const isMachinePath = (value: string) => /^[A-Za-z0-9_.-]+:/.test(value) && !/^[A-Za-z]:[\\/]/.test(value)
 
 async function insideCanonical(directory: string, resource: string) {
@@ -147,11 +150,17 @@ export class Authorization {
       return
     }
     if (HOLD_ALLOWED.has(event.action)) return
-    const run = await this.runOf(event.sessionID)
-    if (!run || (run.status !== "held" && run.status !== "stopped" && run.status !== "complete")) return
-    if (!(await this.isWorker(event.sessionID))) return
+    const run = await this.frozenWorkerRun(event.sessionID)
+    if (!run) return
     event.effect = "deny"
-    event.message = `pstack run ${run.id} is ${run.status}: zero writes until the operator releases it. Report where you stand and keep your brief.`
+    event.message = frozenMessage(run)
+  }
+
+  /** The run of a worker whose run is held, stopped or complete, where it must make zero writes. */
+  private async frozenWorkerRun(sessionID: string) {
+    const run = await this.runOf(sessionID)
+    if (!run || (run.status !== "held" && run.status !== "stopped" && run.status !== "complete")) return undefined
+    return (await this.isWorker(sessionID)) ? run : undefined
   }
 
   /**
@@ -166,46 +175,24 @@ export class Authorization {
     if (boundary?.held && UNCHECKED_WRITE_SET.has(tool))
       throw new Error("This remote pstack worker is held: zero writes until the operator releases it.")
     if (UNCHECKED_WRITE_SET.has(tool)) {
-      const run = await this.runOf(sessionID)
-      if (
-        run &&
-        (run.status === "held" || run.status === "stopped" || run.status === "complete") &&
-        (await this.isWorker(sessionID))
-      )
-        throw new Error(
-          `pstack run ${run.id} is ${run.status}: zero writes until the operator releases it. Report where you stand and keep your brief.`,
-        )
+      const run = await this.frozenWorkerRun(sessionID)
+      if (run) throw new Error(frozenMessage(run))
     }
-    if (tool === "cd" && boundary?.directory && session) {
-      const options =
-        typeof input === "object" && input !== null
-          ? (input as { path?: unknown; directory?: unknown; dir?: unknown })
-          : undefined
-      const candidate = options?.path ?? options?.directory ?? options?.dir
-      if (typeof candidate === "string") {
-        const resolved = isMachinePath(candidate) ? candidate : path.resolve(session.location.directory, candidate)
-        if (!(await insideCanonical(boundary.directory, resolved)))
-          throw new Error(`This pstack worker must stay inside its own checkout at ${boundary.directory}.`)
-      }
-      return
-    }
-    if (tool === "shell") await this.checkShell(sessionID, input)
-  }
-
-  /** Native shell permission scans commands, but a placed worker also needs a checkout-scoped starting directory. */
-  async checkShell(sessionID: string, input: unknown) {
-    const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
-    if (!session) return
-    const boundary = await workerBoundary(this.ctx, this.store, session)
-    if (!boundary?.directory) return
-    const workdir =
-      typeof input === "object" && input !== null && "workdir" in input && typeof input.workdir === "string"
-        ? input.workdir
-        : undefined
-    const target = workdir === undefined ? session.location.directory : workdir
+    if (!session || !boundary?.directory) return
+    const options = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {}
+    let target: unknown
+    let message: string
+    if (tool === "cd") {
+      target = options.path ?? options.directory ?? options.dir
+      message = `This pstack worker must stay inside its own checkout at ${boundary.directory}.`
+    } else if (tool === "shell") {
+      // Native shell permission scans commands, but a placed worker also needs a checkout-scoped starting directory.
+      target = typeof options.workdir === "string" ? options.workdir : session.location.directory
+      message = `This pstack worker must start its shell in its own checkout at ${boundary.directory}.`
+    } else return
+    if (typeof target !== "string") return
     const resolved = isMachinePath(target) ? target : path.resolve(session.location.directory, target)
-    if (!(await insideCanonical(boundary.directory, resolved)))
-      throw new Error(`This pstack worker must start its shell in its own checkout at ${boundary.directory}.`)
+    if (!(await insideCanonical(boundary.directory, resolved))) throw new Error(message)
   }
 
   forget(sessionID?: string) {
