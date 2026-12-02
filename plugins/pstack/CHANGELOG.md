@@ -1,0 +1,75 @@
+# Changelog
+
+## Unreleased
+
+### Adherence to `opencode-v2-native-pstack-flowcharts.md`
+
+- The plugin now follows the design verbatim. `test/unit/flowcharts.test.ts` requires every node label, edge condition and obligation paragraph of the 42 charts in the shipped files, in chart order, along with the design's package layout, skill set, commands, agents, configuration example and default model table.
+- **Breaking:** the package moved to `plugins/pstack/`, named `opencode-pstack`, with `index.ts` exporting `Plugin.define({ id: "pstack", setup })`. Configure it as `"plugins": ["./plugins/pstack"]`. The RPC ID and session metadata keys are now `pstack`.
+- **Breaking:** removed the Team Kit skills and agents the design does not list (`check-compiler-errors`, `fix-ci`, `fix-merge-conflicts`, `get-pr-comments`, `loop-on-ci`, `make-pr-easy-to-review`, `new-branch-and-pr`, `pr-review-canvas`, `review-and-ship`, `run-smoke-tests`, `thermo-nuclear-code-quality-review`, `verify-this`, `weekly-review`, `what-did-i-get-done`, `workflow-from-chats`, and the `ci-watcher` and `thermo-nuclear-code-quality-review` agents). `control-ui`, `control-cli`, `deslop` and `create-skill` stay bundled.
+- Add `commands/`, one explicit same-session command per indexed skill and `/deslop`. Principle leaves are no longer slash commands.
+- Register a hidden native agent for each role, panel seat and job level, carrying its model; `inherit-parent` and `auto` carry none and inherit the parent's. The final model fallback omits the model instead of pinning the parent's.
+- Read the role file from the directory `opencode debug paths config` reports, including `OPENCODE_CONFIG_DIR`.
+- Playbooks and skills now state each chart's steps and branches, for example: the native todo list is copied first; test-first comes before the fix; Perf issue and Hillclimb end by opening a PR; Babysit checks conflicts and CI only in `drive`; Shipping retargets only the next PR; Autopilot-full holds at a third rebase; Autopilot-stack restacks above a changed lower PR.
+- `tdd` restores the cheap-test guard, `deslop` diffs against main, `control-ui` documents the optional native desktop browser, and `references/watch-pr.md` documents the watcher's contract.
+- `worktree-audit.sh` no longer fetches or writes refs. It holds untracked scratch and checkouts used by active sessions or live workers, compares paths canonically, and treats a closed, unmerged PR as unmerged.
+- Restore `watch-pr`'s `package.json`, `bun.lock` and `tsconfig.json` to the pinned revision.
+- Arena and Eval candidates may use a sanitized temporary directory outside any checkout, even from a repository session.
+- The `create-skill` validator also checks supporting files named in code spans and skills named for loading.
+
+### Added
+
+- Add `scripts/derive-rules.ts`, which turns direct edits of vendored files into exact-match substitution rules and checks that `bun scripts/vendor.ts` reproduces them byte for byte.
+- Bundle `/create-skill` with a validator for skill metadata, local references, and links to other skills.
+- Add `pstack_history` for project-scoped session history, worker transcripts, and worktree inventory.
+- Add `pstack_run schedule` for run-bound native timers and authorized MCP event watches.
+- Add `bun run test:e2e:providers` to check the OpenCode catalog and verify provider access, including Claude's reported Fast speed.
+
+### Changed
+
+- `/setup-pstack` writes `pstack/models.json` and still reads the legacy Markdown config when JSON is absent. Setup and todo-dependent commands check that OpenCode's todo tool is enabled.
+- Writable workers get separate checkouts by default. Shipping, Autopilot, and Swarm's remote path verify the repository, pushed ref, exact commit, and worker host before starting. Missing required remote placement blocks the run.
+- Holds interrupt nested workers and disarm scheduled wakes. Releasing a hold requires operator approval. Arena admits only read-only judges from a confirmed different model vendor.
+- Benny checks Slack verdicts against the original thread and configured triage author before acting on them.
+- Pin the vendored source to `43fc4fd` and document verification against all 42 flowcharts and the remaining deployment gaps in [CONFORMANCE.md](./CONFORMANCE.md).
+- The live playbook runner covers the 25 MVP scenarios by default, verifies the model before starting, and stops admitting new cases on provider quota errors. Benny remains opt-in.
+
+### Fixed
+
+- Recognize OpenCode 2.4.3's advertised Claude Fast mode from its underlying model ID and request settings. `/setup-pstack` distinguishes catalog availability from account entitlement.
+- Keep Arena artifacts and rationales in each candidate's checkout, and assign Interrogate reviewers their configured seats.
+- Make the native todo step explicit for read-only playbooks and schedule Autonomous run wakes on the run `/poteto-mode` already opened.
+- Use native OpenCode subagent frontmatter and preserve the configured agent's permissions when pstack selects a role model. Follow-ups to older workers retain their session and model.
+- Resolve placed workers after the destination loads its agents and models. A cancelled placement cleans up the unstarted worker.
+- Honor `metadata.opencode/autoinvoke` precedence and native skill permissions. `/poteto-mode --on` follows the current location's skill definition, including project overrides.
+- Document the supported local-directory install and use `@skill-id` for skills authored outside the plugin.
+- Importing `opencode-pstack/rpc` loads only the RPC contract, not the run-state implementation.
+- Document the per-host `headers` option that remote OpenCode servers need for Basic auth.
+- A continuation round that records its run as complete, blocked or held keeps its own steps and tools. OpenCode runs the context hook for every tool-driven step, so only a wake whose round has not started is cancelled.
+- A plain rejection of a native `subagent` call reaches OpenCode unchanged, so it ends the step as OpenCode documents.
+- Placement passes the tool's cancellation signal to the session requests its cleanup can undo.
+- `pstack_models write` checks the role file's directory against `external_directory` before its `edit` rule, as OpenCode's file tools do.
+- Persistent mode admits a prompt without `poteto-mode` only when the location, a policy or the user refuses the skill. Other failures propagate.
+- A read-only worker's session denies the OpenCode tools that change state without requesting a permission, such as worktree creation, automations and session changes.
+- Read a model's `canonical` field as the built-in provider it inherits from, and restrict Fable outside panels on the Claude Agent route too.
+- A `/poteto-mode <task>` sent with queue delivery adds no compaction pointer to the work that runs before it.
+- Correct OpenCode wording in the bundled text: hidden skills also load by ID or `@skill-id`, the role file is in OpenCode's global config directory, `opencode api` selects a location with `location[directory]`, automation tools are Code Mode tools, and an alias role passes the parent's model.
+
+## 0.1.0 - 2026-12-01
+
+Initial version of `oc-pstack`, a native OpenCode 2.4.3 server plugin based on Cursor pstack 0.15.50 and Cursor Team Kit 1.2.0.
+
+### Added
+
+- Run any of the 22 pstack playbooks with `/poteto-mode`, either for one task or as a persistent session mode. Playbooks use OpenCode's native to-do lists and subagents.
+- Choose models and reasoning budgets by role with `/setup-pstack`. Arena, Swarm, and Interrogate use those roles for parallel attempts, delegation, and independent review.
+- Place workers in the current checkout, native Git worktrees, prepared directories, or configured OpenCode hosts.
+- Track runs and workers across restarts, request operator approval for gated actions, and continue runs through idle hooks, timers, or authorized MCP event watches.
+- Bundle `watch-pr` for GitHub PRs and stacks, and the opt-in Benny automation pack for Slack issue triage and reproduction.
+- Ship all 18 Team Kit skills and both of its agents, with upstream licenses and a reproducible record of the port's substitutions.
+
+### Known limitations
+
+- Benny requires an MCP server that pushes Slack message events. OpenCode 2.4.3 has no webhook trigger for `make-bot-ui`.
+- Worker file edit rules do not sandbox shell commands.
+- The initial end-to-end playbook runs used a single OpenAI model. See [CONFORMANCE.md](./CONFORMANCE.md) for the latest results and coverage limits.
