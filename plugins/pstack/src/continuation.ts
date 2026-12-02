@@ -34,11 +34,18 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 export class Continuation {
   private readonly scheduling = new Set<string>()
+  /** Timer automations currently running or queued for an active tick, preventing overlapping ticks. */
+  private readonly activeTimerTicks = new Set<string>()
   constructor(
     private readonly ctx: Ctx,
     private readonly store: RunStore,
     private readonly cleanupStopped?: (run: RunRecord) => Promise<void>,
   ) {}
+
+  /** Clears active-tick tracking once a session finishes or interrupts a turn. */
+  sessionSettled(sessionID: string) {
+    for (const key of this.activeTimerTicks) if (key.startsWith(`${sessionID}:`)) this.activeTimerTicks.delete(key)
+  }
 
   /** The `experimental.idle` hook: model work ended and nothing is pending. */
   async idle(sessionID: string, background: readonly IdleWork[]) {
@@ -214,8 +221,14 @@ export class Continuation {
       ? await this.store.getRun(wakeRunID)
       : await this.automationRun(event.sessionID, automation.id)
     if (!wake && !run) return
-    if (!run || !(await this.isArmed(run, event.sessionID, automation.id)))
-      throw new Error("That pstack wake is no longer armed.")
+    const record = run ? await this.armedAutomation(run, event.sessionID, automation.id) : undefined
+    if (!run || !record) throw new Error("That pstack wake is no longer armed.")
+    if (record.trigger === "timer") {
+      const tickKey = `${event.sessionID}:${automation.id}`
+      if (this.activeTimerTicks.has(tickKey))
+        throw new Error("A tick for this pstack timer is already active; skipping overlapping tick.")
+      this.activeTimerTicks.add(tickKey)
+    }
     if (wake) {
       event.prompt.text = `${continuationText(run)}\nRe-read the playbook and verify its gates before acting.\n${event.prompt.text.slice(wake[0].length)}`
       for (const attachments of [event.prompt.files, event.prompt.agents, event.prompt.skills]) {
@@ -233,12 +246,15 @@ export class Continuation {
     }
   }
 
-  private async isArmed(run: RunRecord, sessionID: string, automationID: string) {
-    return (
-      run.sessionID === sessionID &&
-      run.status === "active" &&
-      (await this.store.listAutomations(run.id)).some((entry) => entry.id === automationID && entry.state === "armed")
+  private async armedAutomation(run: RunRecord, sessionID: string, automationID: string) {
+    if (run.sessionID !== sessionID || run.status !== "active") return undefined
+    return (await this.store.listAutomations(run.id)).find(
+      (entry) => entry.id === automationID && entry.state === "armed",
     )
+  }
+
+  private async isArmed(run: RunRecord, sessionID: string, automationID: string) {
+    return (await this.armedAutomation(run, sessionID, automationID)) !== undefined
   }
 
   /**
@@ -246,27 +262,31 @@ export class Continuation {
    * tool-driven step of a round, so a round that has started keeps its steps even if it closed its own run.
    */
   async checkQueuedWake(event: SessionContext) {
-    const index = event.messages.findLastIndex((message) => message.role === "user")
-    // The message at `index` is the wake itself, so an assistant message from there on means its round has started.
-    if (event.messages.slice(index).some((message) => message.role === "assistant")) return
-    const metadata = event.messages[index]?.metadata
-    const wake = metadata?.["pstack-wake"]
-    const idle = metadata?.source === "pstack" && typeof metadata.round === "number"
-    const runID = isRecord(wake) ? wake.runID : idle ? metadata.runID : undefined
-    if (typeof runID !== "string") return
-    const run = await this.store.getRun(runID)
-    if (
-      run &&
-      (isRecord(wake) && typeof wake.automationID === "string"
-        ? await this.isArmed(run, event.sessionID, wake.automationID)
-        : run.status === "active" && run.wake.idle && run.sessionID === event.sessionID)
-    )
-      return
-    event.messages.splice(
-      index,
-      event.messages.length - index,
-      Message.user("This queued pstack wake was cancelled. End this turn without doing work."),
-    )
+    const lastAssistant = event.messages.findLastIndex((message) => message.role === "assistant")
+    const tailStart = lastAssistant + 1
+    let cancelled = false
+    for (let index = tailStart; index < event.messages.length; index++) {
+      const message = event.messages[index]!
+      if (message.role !== "user") continue
+      const metadata = message.metadata
+      const wake = metadata?.["pstack-wake"]
+      const idle = metadata?.source === "pstack" && typeof metadata.round === "number"
+      const runID = isRecord(wake) ? wake.runID : idle ? metadata.runID : undefined
+      if (typeof runID !== "string") continue
+      const run = await this.store.getRun(runID)
+      const active =
+        run !== undefined &&
+        (isRecord(wake) && typeof wake.automationID === "string"
+          ? await this.isArmed(run, event.sessionID, wake.automationID)
+          : run.status === "active" && run.wake.idle && run.sessionID === event.sessionID)
+      if (!active) {
+        if (isRecord(wake) && typeof wake.automationID === "string")
+          this.activeTimerTicks.delete(`${event.sessionID}:${wake.automationID}`)
+        event.messages[index] = Message.user("This queued pstack wake was cancelled. End this turn without doing work.")
+        cancelled = true
+      }
+    }
+    if (!cancelled) return
     for (const tool of Object.keys(event.tools)) delete event.tools[tool]
   }
 
@@ -296,9 +316,11 @@ export class Continuation {
     const armed = (await this.store.listAutomations(run.id)).filter(
       (automation) => automation.state === "armed" || automation.deletePending,
     )
+    for (const automation of armed) this.activeTimerTicks.delete(`${run.sessionID}:${automation.id}`)
     const results = await Promise.allSettled(armed.map((automation) => this.disarmOne(run, automation.id, reason)))
-    if (run.wake.idle)
-      await this.store.updateRun(run.id, (current) => ({ ...current, wake: { ...current.wake, idle: false } }))
+    await this.store.updateRun(run.id, (current) =>
+      current.wake.idle ? { ...current, wake: { ...current.wake, idle: false } } : current,
+    )
     const failed = results.flatMap((result, index) => (result.status === "rejected" ? [armed[index]!.id] : []))
     if (failed.length > 0) throw new Error(`Could not delete ${failed.join(", ")}.`)
   }
@@ -392,7 +414,7 @@ export function continuationText(run: RunRecord) {
     `<pstack-continuation run="${run.id}" round="${run.wake.round}">`,
     "This pstack run is still active, and its done predicate is not recorded as met.",
     ...(run.goal ? [`Goal: ${run.goal}`] : []),
-    ...(run.playbook ? [`Playbook: ${run.playbook}`] : []),
+    ...(run.playbook ? [`Playbook: ${run.playbook}`, "Re-read the playbook and verify its gates before acting."] : []),
     ...(run.predicate ? [`Done predicate: ${run.predicate}`] : []),
     ...(run.phase ? [`Phase: ${run.phase}`] : []),
     "Check that the predicate still needs work. Take the next atomic step the playbook calls for, verify it against the predicate, and append its row to the decision trail.",

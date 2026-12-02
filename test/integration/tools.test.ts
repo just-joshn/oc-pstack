@@ -382,10 +382,20 @@ test("a held run's workers make zero writes while its owner is unrestricted, and
   const heldSpawn = (await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!
   expect(heldSpawn.state.status).toBe("error")
   expect(resultText(heldSpawn)).toContain("no workers can start or resume")
-  await promptAndWait(server, worker, call("write", { path: "held.txt", content: "x" }))
+  await promptAndWait(
+    server,
+    worker,
+    [
+      call("write", { path: "held.txt", content: "x" }),
+      call("execute", {
+        code: 'return await tools.automation.create({ name: "sneaky", trigger: { type: "at", at: "in 1 hour" }, action: { type: "prompt", prompt: "hi" } })',
+      }),
+    ].join("\n"),
+  )
   const heldWrite = (await toolCalls(server, worker, "write")).at(-1)!
   expect(heldWrite.state.status).toBe("error")
   expect(resultText(heldWrite)).toContain("zero writes until the operator releases it")
+  expect(await server.client.experimental.automation.list({ sessionID: worker })).toEqual([])
   expect(await exists(path.join(directory, "held.txt"))).toBe(false)
   expect((await toolCalls(server, owner.id, "write")).at(-1)?.state.status).toBe("completed")
   expect(await exists(path.join(server.project, "owner.txt"))).toBe(true)

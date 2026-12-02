@@ -12,12 +12,42 @@
  * Permission rules and this hook are not a sandbox. Real trust boundaries need external isolation.
  */
 import path from "node:path"
-import { realpath } from "node:fs/promises"
 import { Schema } from "effect"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
+import { canonicalPath } from "./models.js"
 import { boot, type Ctx, RELEASE_ACTION, type RunRecord, type RunStore, workerBoundary } from "./run-state.js"
 
 export const GRANT_ACTION = "pstack_grant"
+
+/**
+ * OpenCode tools that change state without requesting a permission, so `permission.hook("evaluate")` never sees them.
+ * Denied via session rules for read-only judges and enforced dynamically in `tool.hook("execute.before")` for held,
+ * stopped, completed, and read-only workers.
+ */
+export const UNCHECKED_WRITE_ACTIONS = [
+  "opencode_worktree_create",
+  "opencode_session_rename",
+  "opencode_session_move",
+  "opencode_session_interrupt",
+  "opencode_artifact_create",
+  "opencode_artifact_update",
+  "opencode_artifact_delete",
+  "automation_create",
+  "automation_pause",
+  "automation_resume",
+  "automation_delete",
+  "browser",
+  "cd",
+  "machine_unforward",
+  "console_watch_watch",
+  "console_watch_unwatch",
+] as const
+
+/** Cross-session transcript readers that call no permission check and could break Arena/Eval judge blinding. */
+export const BLINDING_READ_ACTIONS = ["opencode_session_search", "opencode_session_read"] as const
+
+const UNCHECKED_WRITE_SET: ReadonlySet<string> = new Set(UNCHECKED_WRITE_ACTIONS)
+const BLINDING_READ_SET: ReadonlySet<string> = new Set(BLINDING_READ_ACTIONS)
 
 /** What a held worker may still do: read, search, plan its report, and send that report. */
 const HOLD_ALLOWED: ReadonlySet<string> = new Set([
@@ -31,8 +61,12 @@ const HOLD_ALLOWED: ReadonlySet<string> = new Set([
 ])
 const READ_ONLY = new Set(["read", "glob", "grep", "skill", "todowrite", "external_directory"])
 
-function inside(directory: string, resource: string) {
-  const relative = path.relative(directory, path.resolve(directory, resource))
+const isMachinePath = (value: string) => /^[A-Za-z0-9_.-]+:/.test(value) && !/^[A-Za-z]:[\\/]/.test(value)
+
+async function insideCanonical(directory: string, resource: string) {
+  if (isMachinePath(resource)) return false
+  const [root, target] = await Promise.all([canonicalPath(directory), canonicalPath(path.resolve(directory, resource))])
+  const relative = path.relative(root, target)
   return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
 }
 
@@ -82,10 +116,13 @@ export class Authorization {
       return
     }
     const directory = scope?.directory
-    if (directory && event.action === "edit" && event.resources.some((resource) => !inside(directory, resource))) {
-      event.effect = "deny"
-      event.message = `This pstack worker can edit only its own checkout at ${directory}.`
-      return
+    if (directory && event.action === "edit") {
+      const checks = await Promise.all(event.resources.map((resource) => insideCanonical(directory, resource)))
+      if (checks.some((ok) => !ok)) {
+        event.effect = "deny"
+        event.message = `This pstack worker can edit only its own checkout at ${directory}.`
+        return
+      }
     }
     if (scope?.held && !HOLD_ALLOWED.has(event.action)) {
       event.effect = "deny"
@@ -117,15 +154,58 @@ export class Authorization {
     event.message = `pstack run ${run.id} is ${run.status}: zero writes until the operator releases it. Report where you stand and keep your brief.`
   }
 
+  /**
+   * Dynamic enforcement in `tool.hook("execute.before")` for tools that bypass `permission.assert` (direct and Code
+   * Mode), plus checkout-scoped `shell` and `cd` guards for placed workers.
+   */
+  async checkTool(sessionID: string, tool: string, input: unknown) {
+    const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
+    const boundary = await workerBoundary(this.ctx, this.store, session)
+    if (boundary?.readOnly && (UNCHECKED_WRITE_SET.has(tool) || BLINDING_READ_SET.has(tool)))
+      throw new Error("This pstack judge is read-only: no writes, shell, subagents, session search, or MCP tools.")
+    if (boundary?.held && UNCHECKED_WRITE_SET.has(tool))
+      throw new Error("This remote pstack worker is held: zero writes until the operator releases it.")
+    if (UNCHECKED_WRITE_SET.has(tool)) {
+      const run = await this.runOf(sessionID)
+      if (
+        run &&
+        (run.status === "held" || run.status === "stopped" || run.status === "complete") &&
+        (await this.isWorker(sessionID))
+      )
+        throw new Error(
+          `pstack run ${run.id} is ${run.status}: zero writes until the operator releases it. Report where you stand and keep your brief.`,
+        )
+    }
+    if (tool === "cd" && boundary?.directory && session) {
+      const candidate =
+        typeof input === "object" && input !== null
+          ? ((input as { path?: unknown; directory?: unknown; dir?: unknown }).path ??
+            (input as { directory?: unknown }).directory ??
+            (input as { dir?: unknown }).dir)
+          : undefined
+      if (typeof candidate === "string") {
+        const resolved = isMachinePath(candidate) ? candidate : path.resolve(session.location.directory, candidate)
+        if (!(await insideCanonical(boundary.directory, resolved)))
+          throw new Error(`This pstack worker must stay inside its own checkout at ${boundary.directory}.`)
+      }
+      return
+    }
+    if (tool === "shell") await this.checkShell(sessionID, input)
+  }
+
   /** Native shell permission scans commands, but a placed worker also needs a checkout-scoped starting directory. */
   async checkShell(sessionID: string, input: unknown) {
-    if (typeof input !== "object" || input === null || !("workdir" in input) || typeof input.workdir !== "string")
-      return
-    const session = await this.ctx.session.get({ sessionID })
+    const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
+    if (!session) return
     const boundary = await workerBoundary(this.ctx, this.store, session)
     if (!boundary?.directory) return
-    const directory = await realpath(path.resolve(session.location.directory, input.workdir))
-    if (!inside(boundary.directory, directory))
+    const workdir =
+      typeof input === "object" && input !== null && "workdir" in input && typeof input.workdir === "string"
+        ? input.workdir
+        : undefined
+    const target = workdir === undefined ? session.location.directory : workdir
+    const resolved = isMachinePath(target) ? target : path.resolve(session.location.directory, target)
+    if (!(await insideCanonical(boundary.directory, resolved)))
       throw new Error(`This pstack worker must start its shell in its own checkout at ${boundary.directory}.`)
   }
 

@@ -341,6 +341,77 @@ describe("resolution", () => {
     expect(DEFAULTS_VERSION).toBe(3)
     expect(Object.keys(DEFAULTS)).toEqual([...ROLES])
   })
+
+  test("regional Bedrock prefixes preserve vendor identity and Fable panel restrictions", () => {
+    const bedrock = catalogFrom([
+      {
+        providerID: "amazon-bedrock",
+        id: "us.anthropic.claude-opus-5-5",
+        name: "Bedrock Opus",
+        capabilities: { tools: true },
+        variants: [{ id: "high" }, { id: "xhigh" }],
+        enabled: true,
+      },
+      {
+        providerID: "amazon-bedrock",
+        id: "us.anthropic.claude-fable-5-2",
+        name: "Bedrock Fable",
+        capabilities: { tools: true },
+        variants: [{ id: "high" }],
+        enabled: true,
+      },
+    ])
+    expect(bedrock.map((model) => [model.id, model.vendor, model.family])).toEqual([
+      ["us.anthropic.claude-opus-5-5", "anthropic", "claude"],
+      ["us.anthropic.claude-fable-5-2", "anthropic", "claude-fable"],
+    ])
+    const roleFile = parseRoleFile("bug-fix: amazon-bedrock/us.anthropic.claude-fable-5-2#high\n", "/x/models.md")
+    const resolved = resolveRole({ role: "bug-fix", roleFile, catalog: bedrock })
+    expect(resolved.ref?.id).toBe("us.anthropic.claude-opus-5-5")
+    expect(resolved.notes.join("\n")).toContain("outside a panel, Fable requires")
+  })
+
+  test("rejected references are never retried across the fallback chain", () => {
+    const roleFile = parseRoleFile("bug-fix: anthropic/claude-opus-5-5-fast#xhigh\n", "/x/models.md")
+    const resolved = resolveRole({
+      role: "bug-fix",
+      roleFile,
+      catalog: FULL,
+      rejected: new Set(["anthropic/claude-opus-5-5-fast#xhigh"]),
+    })
+    expect(resolved.ref).toEqual({ providerID: "anthropic", id: "claude-opus-5-5", variant: "xhigh" })
+    expect(resolved.notes.join("\n")).toContain("already rejected in this run")
+    expect(() =>
+      resolveRole({
+        model: "anthropic/claude-opus-5-5#xhigh",
+        roleFile: parseRoleFile("", "/x/models.md", false),
+        catalog: FULL,
+        rejected: new Set(["anthropic/claude-opus-5-5#xhigh"]),
+      }),
+    ).toThrow("already rejected")
+  })
+
+  test("toggle-only thinking models can be written without a variant without hitting a catch-22", () => {
+    const toggleCatalog = catalogFrom([
+      {
+        providerID: "custom",
+        id: "toggle-model",
+        name: "Toggle",
+        capabilities: { tools: true },
+        variants: [{ id: "thinking" }],
+        enabled: true,
+      },
+    ])
+    const roles = Object.fromEntries(ROLES.map((role) => [role, ["custom/toggle-model"]]))
+    expect(validateRoles(roles, toggleCatalog)).toEqual([])
+    expect(validateRoles({ ...roles, "bug-fix": ["custom/toggle-model#thinking"] }, toggleCatalog)).toEqual([
+      {
+        role: "bug-fix",
+        value: "custom/toggle-model#thinking",
+        problem: "uses variant thinking, which cannot be checked against the xhigh ceiling",
+      },
+    ])
+  })
 })
 
 describe("writing", () => {

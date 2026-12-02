@@ -282,5 +282,39 @@ test("the continuation names the run, its goal, predicate and phase, and pstack'
   ])
     expect(text).toContain(line)
   expect(text).toContain("A plateau is not a stop: pivot past it, and never relax the predicate.")
+  expect(text).toContain("Re-read the playbook and verify its gates before acting.")
   expect(text.endsWith("</pstack-continuation>")).toBe(true)
+})
+
+test("a timer allows only a single active tick until the session settles", async () => {
+  const { continuation, run } = await setup()
+  await continuation.record(run, "aut_a", "heartbeat")
+  const wake = (): SessionPrompt => ({
+    sessionID: "ses_owner" as SessionPrompt["sessionID"],
+    messageID: "msg_tick" as SessionPrompt["messageID"],
+    delivery: "steer",
+    metadata: { automation: { id: "aut_a" } },
+    prompt: { text: `pstack wake ${run.id}\nCheck status.` },
+  })
+  await continuation.prepareWake(wake())
+  await expect(continuation.prepareWake(wake())).rejects.toThrow("already active")
+  continuation.sessionSettled("ses_owner")
+  await expect(continuation.prepareWake(wake())).resolves.toBeUndefined()
+})
+
+test("checkQueuedWake neutralizes a cancelled wake even when another user message follows it", async () => {
+  const { continuation, store, run } = await setup()
+  await continuation.record(run, "aut_a", "heartbeat")
+  await store.updateRun(run.id, (current) => ({ ...current, status: "held" }))
+  const turn = {
+    sessionID: "ses_owner",
+    messages: [
+      { ...Message.user("Queued timer tick"), metadata: { "pstack-wake": { runID: run.id, automationID: "aut_a" } } },
+      Message.user("<pstack-worker-result>worker report</pstack-worker-result>"),
+    ],
+    tools: { shell: { description: "Run shell", input: { type: "object" } } },
+  } as unknown as SessionContext
+  await continuation.checkQueuedWake(turn)
+  expect(Object.keys(turn.tools)).toEqual([])
+  expect(JSON.stringify(turn.messages[0])).toContain("This queued pstack wake was cancelled")
 })

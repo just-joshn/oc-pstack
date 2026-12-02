@@ -246,7 +246,7 @@ export async function writeRoleFile(file: string, text: string) {
 }
 
 /** A path's canonical form. A path that does not exist yet resolves through its nearest existing ancestor. */
-async function canonicalPath(target: string): Promise<string> {
+export async function canonicalPath(target: string): Promise<string> {
   const resolved = await realpath(target).catch(() => undefined)
   if (resolved) return resolved
   const parent = path.dirname(target)
@@ -329,12 +329,12 @@ const VENDORS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^glm\b/, "zhipu"],
 ]
 
-/** Upstream arena rule: by prefix, longest match wins, after dropping a leading `cursor-`. */
+const STRIP_MODEL_PREFIX =
+  /^(?:cursor-|(?:(?:us|eu|ap|global)\.)?(?:anthropic|meta|mistral|amazon|google|deepseek|cohere)\.)/
+
+/** Upstream arena rule: by prefix, longest match wins, after dropping provider/region prefixes and leading `cursor-`. */
 export function familyOf(id: string) {
-  const name = id
-    .toLowerCase()
-    .replace(/^.*\//, "")
-    .replace(/^cursor-/, "")
+  const name = id.toLowerCase().replace(/^.*\//, "").replace(STRIP_MODEL_PREFIX, "")
   if (name.startsWith("claude-fable-")) return "claude-fable"
   if (name.startsWith("claude-")) return "claude"
   if (name.startsWith("gemini-")) return "gemini"
@@ -370,10 +370,7 @@ export function vendorOf(model: {
 }) {
   for (const field of [model.id, model.family]) {
     if (!field) continue
-    const name = field
-      .toLowerCase()
-      .replace(/^.*\//, "")
-      .replace(/^(?:cursor-|anthropic\.)/, "")
+    const name = field.toLowerCase().replace(/^.*\//, "").replace(STRIP_MODEL_PREFIX, "")
     for (const [pattern, vendor] of VENDORS) if (pattern.test(name)) return vendor
   }
   return (model.canonical === undefined ? undefined : FIRST_PARTY.get(model.canonical)) ?? "unknown"
@@ -387,7 +384,7 @@ export function catalogFrom(infos: readonly ModelInfoLike[]): CatalogModel[] {
       // 2.4.3 exposes Claude's catalog modes as separate IDs for the same Messages API model.
       const speed =
         info.experimental?.speed ??
-        (info.providerID === "anthropic" &&
+        ((info.providerID === "anthropic" || info.canonical === "anthropic") &&
         info.modelID?.startsWith("claude-") &&
         info.modelID !== info.id &&
         info.body?.speed === "fast"
@@ -541,6 +538,7 @@ function nearest(
   parsed: Exclude<Parsed, { kind: "alias" }>,
   catalog: readonly CatalogModel[],
   want: string | undefined,
+  options: { readonly allow?: (ref: ModelRef) => boolean } = {},
 ): Concrete {
   const base =
     parsed.kind === "ref"
@@ -548,14 +546,15 @@ function nearest(
       : modelForSlug(parsed.base, catalog)
   const family = base?.family ?? familyOf(parsed.kind === "ref" ? parsed.id : parsed.base)
   const target = want ?? (parsed.kind === "ref" ? parsed.variant : parsed.effort) ?? "xhigh"
-  const options = catalog.flatMap((model) => {
+  const candidates = catalog.flatMap((model) => {
     if (model.family !== family && familyOf(model.id) !== family) return []
     const choice = chooseVariant(model.variants, target)
     if (!choice.ok) return []
     const ref = { providerID: model.providerID, id: model.id, ...(choice.variant ? { variant: choice.variant } : {}) }
+    if (options.allow && !options.allow(ref)) return []
     return [{ ref, exact: model === base, effort: rankOf(choice.variant) ?? -1 }]
   })
-  const ref = options.toSorted((a, b) => Number(b.exact) - Number(a.exact) || b.effort - a.effort)[0]?.ref
+  const ref = candidates.toSorted((a, b) => Number(b.exact) - Number(a.exact) || b.effort - a.effort)[0]?.ref
   if (!ref) return { notes: [] }
   return { ref, notes: [`fell back to ${formatRef(ref)}, the nearest available model of the same family`] }
 }
@@ -570,6 +569,8 @@ export interface ResolveInput {
   readonly catalog: readonly CatalogModel[]
   /** The calling session's model: what `auto` and `inherit-parent` inherit, checked against the xhigh ceiling. */
   readonly parent?: ModelRef
+  /** References already rejected in this run; never retried across the fallback chain. */
+  readonly rejected?: ReadonlySet<string>
 }
 
 export interface Resolved {
@@ -616,6 +617,8 @@ function omitModel(reason: string, value: string | undefined, notes: string[]): 
  */
 export function resolveRole(input: ResolveInput): Resolved {
   const notes: string[] = []
+  const rejected = input.rejected
+  const isRejected = (ref: ModelRef) => rejected?.has(formatRef(ref)) === true
   if (input.model !== undefined) {
     const parsed = parseValue(input.model)
     if (!parsed)
@@ -628,6 +631,8 @@ export function resolveRole(input: ResolveInput): Resolved {
       parsed.kind === "ref" && parsed.variant ? undefined : input.effort,
     )
     if (!result.ref) throw new ResolveError(result.notes.join("; "))
+    if (isRejected(result.ref))
+      throw new ResolveError(`${formatRef(result.ref)} was already rejected in this run and will not be retried`)
     return { ref: result.ref, source: "explicit", value: input.model, notes: [...result.notes] }
   }
   if (input.role === undefined)
@@ -667,6 +672,10 @@ export function resolveRole(input: ResolveInput): Resolved {
     const result = concrete(candidate.value, parsed, input.catalog, want)
     notes.push(...result.notes)
     if (result.ref) {
+      if (isRejected(result.ref)) {
+        notes.push(`${formatRef(result.ref)} was already rejected in this run and is skipped`)
+        continue
+      }
       if (fableRestricted(result.ref)) {
         notes.push(
           `${candidate.value}: outside a panel, Fable requires an explicit request or two failed Opus 5.5 xhigh attempts of the same brief`,
@@ -678,10 +687,12 @@ export function resolveRole(input: ResolveInput): Resolved {
       return { ref: result.ref, source: candidate.source, value: candidate.value, notes }
     }
   }
-  if (parsedFirst && parsedFirst.kind !== "alias") {
-    const close = nearest(parsedFirst, input.catalog, want)
-    if (close.ref && !fableRestricted(close.ref))
-      return { ref: close.ref, source: "fallback", value, notes: [...notes, ...close.notes] }
+  const allow = (ref: ModelRef) => !fableRestricted(ref) && !isRejected(ref)
+  const familyTargets = [parsedFirst, ...(configured && fallback !== value ? [parseValue(fallback)] : [])]
+  for (const target of familyTargets) {
+    if (!target || target.kind === "alias") continue
+    const close = nearest(target, input.catalog, want, { allow })
+    if (close.ref) return { ref: close.ref, source: "fallback", value, notes: [...notes, ...close.notes] }
   }
   return omitModel(`no confirmed model for ${role}`, value, notes)
 }
@@ -724,7 +735,11 @@ export function validateRoles(
         continue
       }
       if (parsed.variant === undefined) {
-        if (model.variants.length > 0)
+        const ladder = model.variants.filter((variant) => {
+          const rank = rankOf(variant)
+          return rank !== undefined && rank <= CEILING
+        })
+        if (ladder.length > 0)
           problems.push({ role, value, problem: `needs a variant, one of ${model.variants.join(", ")}` })
         continue
       }

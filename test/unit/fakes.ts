@@ -33,6 +33,7 @@ export interface FakeSession {
   readonly id: string
   readonly parentID?: string
   readonly metadata?: Record<string, unknown>
+  readonly location?: { readonly directory: string }
   readonly model?: { readonly providerID: string; readonly id: string; readonly variant?: string }
 }
 

@@ -59,6 +59,8 @@ export interface RunRecord {
   readonly phase?: string
   readonly checkpoint?: string
   readonly trail?: string
+  /** Model references rejected at runtime in this run; never retried across the fallback chain. */
+  readonly rejectedModels?: readonly string[]
   readonly wake: {
     readonly idle: boolean
     readonly round: number
@@ -175,12 +177,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export function workerScope(metadata: Record<string, unknown> | undefined) {
   const marker = metadata?.["pstack"]
   if (!isRecord(marker) || typeof marker.parentID !== "string") return undefined
+  const depth = typeof marker.depth === "number" ? marker.depth : undefined
+  const remote = typeof marker.remote === "boolean" ? marker.remote : depth !== undefined
   return {
     parentID: marker.parentID,
     ...(typeof marker.runID === "string" ? { runID: marker.runID } : {}),
     ...(typeof marker.ownerID === "string" ? { ownerID: marker.ownerID } : {}),
     ...(typeof marker.directory === "string" ? { directory: marker.directory } : {}),
-    ...(typeof marker.depth === "number" ? { depth: marker.depth } : {}),
+    ...(depth !== undefined ? { depth } : {}),
+    remote,
     readOnly: marker.readOnly === true,
     held: marker.held === true,
   }
@@ -194,7 +199,7 @@ export async function workerBoundary(ctx: Ctx, store: RunStore, session: Session
   let current = session
   for (let depth = 0; current && depth < 64; depth++) {
     const marker = workerScope(current.metadata)
-    const local = marker?.depth
+    const local = marker?.remote
       ? { ...marker, held: (await store.workerHold(current.id))?.held ?? marker.held }
       : marker
     if (local) {
@@ -208,7 +213,7 @@ export async function workerBoundary(ctx: Ctx, store: RunStore, session: Session
           }
         : local
     }
-    const parentID: string | undefined = current.parentID ?? (local?.depth ? undefined : local?.parentID)
+    const parentID: string | undefined = current.parentID ?? (local?.remote ? undefined : local?.parentID)
     if (!parentID || parentID === current.id) break
     current = await ctx.session.get({ sessionID: parentID }).catch(() => undefined)
   }
@@ -233,6 +238,7 @@ function serialize<T>(key: string, operation: () => Promise<T>): Promise<T> {
 export class RunStore {
   /** Worker session ID to its run, so session-scoped hooks find a worker without scanning. */
   private readonly workerIndex = new Map<string, { runID: string; workerID: string }>()
+  private workerIndexScannedAt = 0
 
   constructor(private readonly storage: Storage) {}
 
@@ -406,12 +412,22 @@ export class RunStore {
   async workerForSession(sessionID: string): Promise<WorkerRecord | undefined> {
     const indexed = this.workerIndex.get(sessionID)
     if (indexed) return this.getWorker(indexed.runID, indexed.workerID)
+    if (Date.now() - this.workerIndexScannedAt < 5_000) return undefined
+    this.workerIndexScannedAt = Date.now()
     for (const entry of await this.scan<WorkerRecord>("run:")) {
       if (!entry.key.includes(":worker:")) continue
       this.workerIndex.set(entry.value.id, { runID: entry.value.runID, workerID: entry.value.id })
     }
     const found = this.workerIndex.get(sessionID)
     return found ? this.getWorker(found.runID, found.workerID) : undefined
+  }
+
+  /** Records a model reference rejected at runtime in this run so future spawns never retry it. */
+  async recordRejectedModel(runID: string, model: string) {
+    return this.updateRun(runID, (current) => ({
+      ...current,
+      rejectedModels: [...new Set([...(current.rejectedModels ?? []), model])],
+    }))
   }
 
   async putVerdict(runID: string, verdict: VerdictRecord) {
@@ -577,6 +593,10 @@ export interface RunHooks {
   readonly closed: (run: RunRecord) => Promise<void>
   /** A hold or stop: grants are revoked and each live worker gets the zero-writes order. */
   readonly held: (run: RunRecord) => Promise<readonly string[]>
+  /** A completed run: grants are revoked and any still-running worker is interrupted without waking idle ones. */
+  readonly completed?: (run: RunRecord) => Promise<readonly string[]>
+  /** A paused run: running delegated workers are interrupted with resume: false at a safe boundary. */
+  readonly paused?: (run: RunRecord) => Promise<readonly string[]>
   readonly recordAutomation: (run: RunRecord, automationID: string, purpose: string) => Promise<void>
   readonly disarmAutomation: (run: RunRecord, automationID: string, reason: string) => Promise<void>
   readonly schedule: (
@@ -657,7 +677,13 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
     if (!next) throw new Error(`Run ${run.id} changed. Read its status before retrying.`)
     const results = await Promise.allSettled([
       hooks.closed(next),
-      status === "held" || status === "stopped" || status === "complete" ? hooks.held(next) : Promise.resolve([]),
+      status === "held" || status === "stopped"
+        ? hooks.held(next)
+        : status === "complete"
+          ? (hooks.completed ?? hooks.held)(next)
+          : status === "paused"
+            ? (hooks.paused?.(next) ?? Promise.resolve([]))
+            : Promise.resolve([]),
     ])
     const [wakeCleanup, workerCleanup] = results
     const failures = workerCleanup.status === "fulfilled" ? workerCleanup.value : [String(workerCleanup.reason)]
@@ -701,7 +727,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
 
     const session = input.action === "update" ? await ctx.session.get({ sessionID: context.sessionID }) : undefined
     const scope = workerScope(session?.metadata)
-    if (session && scope?.depth && scope.runID && (input.run === undefined || scope.runID === input.run)) {
+    if (session && scope?.remote && scope.runID && (input.run === undefined || scope.runID === input.run)) {
       // A remote owner runs on a different server. Its native session carries the durable update for the root to read.
       const progress = reportedProgress(session.metadata)
       const receipts = [...new Set([...(progress.receipts ?? []), ...(input.receipt ? [input.receipt] : [])])]

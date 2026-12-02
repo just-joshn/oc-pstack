@@ -242,7 +242,15 @@ test("a move OpenCode admits but does not apply in time falls back to an indepen
   expect(independent!.parentID).toBeUndefined()
   expect(independent!.location).toEqual({ directory: target })
   expect(independent!.metadata).toEqual({
-    pstack: { runID: result.metadata.runID, parentID: "ses_parent", readOnly: false, directory: target },
+    pstack: {
+      runID: result.metadata.runID,
+      parentID: "ses_parent",
+      ownerID: "ses_parent",
+      depth: 1,
+      remote: false,
+      readOnly: false,
+      directory: target,
+    },
   })
   expect(independent!.permissions).toEqual([
     { action: "shell", resource: "*", effect: "ask" },
@@ -295,10 +303,15 @@ test("a move OpenCode refuses fails the spawn, removes the child and the worktre
   })
 })
 
-test("a ref that does not resolve removes the worktree the spawn created", async () => {
+test("a ref that does not resolve fails before creating a worktree, and a wrong SHA removes the created worktree", async () => {
   const w = world("apply")
   await expect(w.workers().spawn(spawnInput({ worktree: true, ref: "no-such-ref" }), w.context)).rejects.toThrow(
     "no-such-ref does not resolve to a commit",
+  )
+  expect(w.log.worktreesRemoved).toHaveLength(0)
+  expect(w.log.created).toEqual([])
+  await expect(w.workers().spawn(spawnInput({ worktree: true, sha: "0".repeat(40) }), w.context)).rejects.toThrow(
+    "expected 0000000000000000000000000000000000000000",
   )
   expect(w.log.worktreesRemoved).toHaveLength(1)
   expect(w.log.created).toEqual([])
@@ -431,6 +444,12 @@ test("a read-only worker's session denies the OpenCode tools that change state w
     "opencode_artifact_create",
     "automation_create",
     "browser",
+    "cd",
+    "machine_unforward",
+    "console_watch_watch",
+    "console_watch_unwatch",
+    "opencode_session_search",
+    "opencode_session_read",
   ])
     expect(rules).toContainEqual({ action, resource: "*", effect: "deny" })
 

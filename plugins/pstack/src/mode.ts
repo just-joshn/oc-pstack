@@ -48,9 +48,13 @@ export interface ModeDeps {
   readonly modelsText: () => Promise<string>
   /** Disarms a run's wakes when a newer run or `--off` closes it. */
   readonly onRunClosed: (run: RunRecord) => Promise<void>
+  /** Clears cached session-to-run lookups when a session opens or supersedes a run. */
+  readonly onRunChanged?: (sessionID: string) => void
 }
 
 export class ModeController {
+  /** Sessions that received `pstack-models` via a skill attachment without a ModeRecord. */
+  private readonly modelsSessions = new Set<string>()
   constructor(
     private readonly ctx: Ctx,
     private readonly deps: ModeDeps,
@@ -125,6 +129,7 @@ export class ModeController {
         runID: run.id,
         ...(input.delivery === "queue" ? { queued: true } : {}),
       })
+      this.deps.onRunChanged?.(sessionID)
       await this.ensureModelsEntry(sessionID)
       await this.ctx.session.prompt({
         ...prompt,
@@ -161,6 +166,7 @@ export class ModeController {
     const mode = await this.deps.store.getMode(sessionID)
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODE_ENTRY })
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODELS_ENTRY })
+    this.modelsSessions.delete(sessionID)
     const run = mode?.runID ? await this.deps.store.getRun(mode.runID) : undefined
     await this.deps.store.putMode(sessionID, { mode: null, ...(run ? { runID: run.id } : {}) })
     if (run?.status === "active") {
@@ -198,13 +204,16 @@ export class ModeController {
 
   /** Puts the role lines in the session's instructions. Unchanged text produces no announcement. */
   async ensureModelsEntry(sessionID: string) {
+    this.modelsSessions.add(sessionID)
     await this.ctx.session.instructions.entry.put({ sessionID, key: MODELS_ENTRY, value: await this.deps.modelsText() })
   }
 
   /** After the role file changes, every session with pstack state reads the new lines from its next step. */
   async refreshModelsEntries() {
     const text = await this.deps.modelsText()
+    const seen = new Set<string>()
     for (const { sessionID } of await this.deps.store.allModes()) {
+      seen.add(sessionID)
       await this.deps.store.withModeChange(sessionID, async () => {
         const mode = await this.deps.store.getMode(sessionID)
         if (!mode) return
@@ -217,6 +226,12 @@ export class ModeController {
           .catch(() => undefined)
       })
     }
+    for (const sessionID of this.modelsSessions) {
+      if (seen.has(sessionID)) continue
+      await this.ctx.session.instructions.entry
+        .put({ sessionID, key: MODELS_ENTRY, value: text })
+        .catch(() => this.modelsSessions.delete(sessionID))
+    }
   }
 
   /** The one-shot run boundary: stop applying the mode once its run completes or stops. */
@@ -225,6 +240,7 @@ export class ModeController {
       const mode = await this.deps.store.getMode(run.sessionID)
       if (mode?.runID !== run.id || mode.mode !== "one-shot") return
       await this.deps.store.putMode(run.sessionID, { mode: null, runID: run.id })
+      this.modelsSessions.delete(run.sessionID)
       await this.ctx.session.instructions.entry
         .remove({ sessionID: run.sessionID, key: MODELS_ENTRY })
         .catch(() => undefined)
@@ -283,6 +299,7 @@ export class ModeController {
       return
     }
     await this.deps.store.removeMode(sessionID)
+    this.modelsSessions.delete(sessionID)
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODE_ENTRY }).catch(() => undefined)
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODELS_ENTRY }).catch(() => undefined)
   }

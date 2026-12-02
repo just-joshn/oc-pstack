@@ -73,7 +73,7 @@ async function setup(ctx: Plugin.Context) {
     const { ref } = resolveRole({ role: "feature, refactoring", roleFile, catalog: catalogFrom(models.data) })
     const potetoChanged = (ref ? formatRef(ref) : undefined) !== (potetoModel ? formatRef(potetoModel) : undefined)
     potetoModel = ref
-    const reloaded = await roleAgents.refresh()
+    const reloaded = await roleAgents.refresh({ roleFile, models })
     if (potetoChanged && !reloaded) await ctx.agent.reload()
   }
 
@@ -95,6 +95,13 @@ async function setup(ctx: Plugin.Context) {
       ...(halted.status === "rejected" ? [String(halted.reason)] : halted.value),
     ]
   }
+  const completeRun = async (run: RunRecord) => {
+    const [grants, interrupted] = await Promise.allSettled([store.revokeGrants(run.id), workers.interruptRunning(run)])
+    return [
+      ...(grants.status === "rejected" ? [`grant revocation failed: ${String(grants.reason)}`] : []),
+      ...(interrupted.status === "rejected" ? [String(interrupted.reason)] : interrupted.value),
+    ]
+  }
   const continuation = new Continuation(ctx, store, async (run) => {
     const failures = await standDown(run)
     if (failures.length) throw new Error(`Could not stand down run ${run.id}: ${failures.join("; ")}`)
@@ -106,6 +113,7 @@ async function setup(ctx: Plugin.Context) {
       if (run.status === "stopped") await continuation.cleanStop(run)
       else await continuation.disarm(run, `run ${run.status}`)
     },
+    onRunChanged: (sessionID) => authorization.forget(sessionID),
   })
   const ensureRun = async (sessionID: string) => {
     const run = await store.ensureRun(sessionID)
@@ -169,6 +177,8 @@ async function setup(ctx: Plugin.Context) {
       if (!OPEN_STATUSES.has(run.status)) await mode.endRun(run)
     },
     held: standDown,
+    completed: completeRun,
+    paused: (run) => workers.interruptRunning(run),
     recordAutomation: (run, automationID, purpose) => continuation.record(run, automationID, purpose),
     disarmAutomation: (run, automationID, reason) => continuation.disarmOne(run, automationID, reason),
     schedule: (run, input, context) => continuation.schedule(run, input, context),
@@ -193,10 +203,12 @@ async function setup(ctx: Plugin.Context) {
   await ctx.session.hook("prompt", async (event) => {
     await continuation.prepareWake(event)
     await mode.preparePrompt(event)
+    const attachedMode = event.prompt.skills?.some((skill) => skill.id === MODE_SKILL)
+    if (attachedMode && !event.metadata?.pstack) await requireTodo(ctx)
     if (event.prompt.skills?.some((skill) => pstackSkills.has(skill.id))) await mode.ensureModelsEntry(event.sessionID)
   })
   await ctx.tool.hook("execute.before", async (event) => {
-    if (event.tool === "shell") await authorization.checkShell(event.sessionID, event.input)
+    await authorization.checkTool(event.sessionID, event.tool, event.input)
   })
   await ctx.tool.hook("execute.after", async (event) => {
     if (event.tool !== "skill" || event.status !== "completed") return
@@ -248,7 +260,14 @@ async function setup(ctx: Plugin.Context) {
           continue
         }
         await workers.onEvent(event)
+        if (
+          event.type === "session.execution.succeeded" ||
+          event.type === "session.execution.failed" ||
+          event.type === "session.execution.interrupted"
+        )
+          continuation.sessionSettled(event.data.sessionID)
         if (event.type === "session.deleted") {
+          continuation.sessionSettled(event.data.sessionID)
           try {
             await continuation.sessionDeleted(event.data.sessionID)
           } finally {
@@ -263,6 +282,9 @@ async function setup(ctx: Plugin.Context) {
     if (!controller.signal.aborted) console.warn("pstack: event subscription ended", error)
   })
 
+  // Populate role variants before returning so immediate spawns and direct subagent calls see them.
+  await refreshAgentModel().catch(() => undefined)
+
   // Reconcile what an earlier process left: gone sessions, missing automations, remote watches
   void (async () => {
     await mode.restorePersistentEntries()
@@ -273,7 +295,7 @@ async function setup(ctx: Plugin.Context) {
     if (collisions.length > 0) console.warn(`pstack: ${collisions.join("; ")}`)
   })().catch((error: unknown) => console.warn("pstack: reconciliation failed", error))
 
-  const removeWorkerLocation = registerWorkerLocation(ctx)
+  const removeWorkerLocation = registerWorkerLocation(ctx, roleAgents)
   return () => {
     removeWorkerLocation()
     controller.abort()
