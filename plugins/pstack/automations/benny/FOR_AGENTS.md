@@ -13,7 +13,7 @@
 7. **Someone clearly owns fix?** If yes, stop (step 11). If no, check for an existing change.
 8. **Existing PR/commit?** If yes, **Verify existing change, do not author over it.** If no, reproduce.
 9. **Reproduce twice on real UI; screenshots/video/read-only state cross-check.**
-10. **Confirmed repro?** If no, stop (step 11). If yes, **One bounded root-cause fix; practical regression tests; optional TDD.** Then **Before/after proof passes?** If yes, **Draft PR only; thread evidence; no merge or deploy.** If no, stop.
+10. **Confirmed repro?** If no, stop (step 11). If yes, **One bounded root-cause fix; TDD when cheap; smoke blast radius.** Then **Before/after proof passes?** If yes, **Draft PR only; thread evidence; no merge or deploy.** If no, stop.
 11. **Stop/report evidence; no competing or unverified PR.**
 
 Subagents may help, but they lack Slack post access and Slack credentials.

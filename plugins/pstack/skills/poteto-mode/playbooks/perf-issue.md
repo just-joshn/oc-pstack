@@ -16,7 +16,7 @@
    7. Do it cheaper.
 
    When an earlier mantra meets the target, stop.
-3. **Plan substantial fixes; delegate when useful.** Plan the fix from the trace. If it involves a material design choice, `architect` first. When delegating, use your configured perf-issue model (default `claude-opus-5-5-xhigh-fast`). Pick each subagent's reasoning level for the job, per the Subagents section.
+3. **Plan fix; architect if function boundary; delegate perf-issue model.** Plan the fix from the trace. If it crosses a function boundary, `architect` first. Delegate implementation to a subagent using your configured perf-issue model (default `claude-opus-5-5-xhigh-fast`). Pick each subagent's reasoning level for the job, per the Subagents section.
    Apply the **sequence-verifiable-units** principle skill, verifying each attempt before trying the next.
 4. **Review diff; capture post-fix trace.** Capture it on the same real surface as the baseline. No unit-only proxy for a real surface.
 5. **Parse and compare artifacts; inconclusive / wrong-surface is not a pass.** Use JSON to sqlite and a diff. Flag an inconclusive or wrong-surface result.

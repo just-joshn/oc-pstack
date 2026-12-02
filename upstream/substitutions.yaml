@@ -2733,7 +2733,7 @@ rules:
       7. **Someone clearly owns fix?** If yes, stop (step 11). If no, check for an existing change.
       8. **Existing PR/commit?** If yes, **Verify existing change, do not author over it.** If no, reproduce.
       9. **Reproduce twice on real UI; screenshots/video/read-only state cross-check.**
-      10. **Confirmed repro?** If no, stop (step 11). If yes, **One bounded root-cause fix; practical regression tests; optional TDD.** Then **Before/after proof passes?** If yes, **Draft PR only; thread evidence; no merge or deploy.** If no, stop.
+      10. **Confirmed repro?** If no, stop (step 11). If yes, **One bounded root-cause fix; TDD when cheap; smoke blast radius.** Then **Before/after proof passes?** If yes, **Draft PR only; thread evidence; no merge or deploy.** If no, stop.
       11. **Stop/report evidence; no competing or unverified PR.**
 
       Subagents may help, but they lack Slack post access and Slack credentials.
@@ -3143,7 +3143,7 @@ rules:
       Spawn Comment Sicko. Act on accepted findings.
     replace: |-
 
-      **OpenCode V2 (Native):** Register comment-sicko as a scoped subagent. Preserve useful decisions and constraints, remove redundant comments, and verify any imported edit in the parent.
+      **OpenCode V2 (Native):** Register comment-sicko as subagent mode; kickoff contains exact scope and worker rule file. Restrict to comment edits and flags, inspect diff in parent, reject application code changes, enforce exception list and exact MUST KILL claims. Parent fixes accepted issues within scope.
 
       Spawn Comment Sicko. Act on accepted findings.
   - id: flowchart.skills.no-comments.2
@@ -3161,7 +3161,7 @@ rules:
     replace: |-
       1. **Spawn native subagent comment-sicko with scope.** Prepare a worktree with the scoped changes, including uncommitted edits. Record its starting diff. Spawn `pstack_spawn` with `agent: "comment-sicko"` and `directory` set to that worktree. Pass the scope. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill. Do not restate its rules.
       2. **Inspect report and diff; reject scope escapes, application edits and unjustified flags.** Inspect its report and diff against the starting state. Bring back only the accepted comment edits, then recheck the parent diff. Reject application-code edits, scope escapes, exception-protected deletions, misstated `MUST KILL` reasons, and flags that treat kept intentional code as guilty. Reshape flags on our-code surprises stay actionable. Do not restore those comments.
-      3. **Preserve non-obvious rationale and check suppressions for justification.** Keep comments that record a non-obvious decision or constraint code cannot express. A keep survives only with proof it is about something we cannot change. Audit missed scoped lint and TypeScript suppressions. Correctness or safety suppressions stay actionable `MUST KILL`s. Restore deletions only with exact exceptions and scoped proof. Before accepting thin `IMPORTANT` or `do not remove` kills or keeps, trace their symbol or run `/why` on it. If a kill is ambiguous, do not restore. If a keep is refuted or still ambiguous, delete it. Revert and rerun one rejected report with the failure named. Reject a second, report it open, and fail `/no-comments`.
+      3. **Validate exception-protected keeps and suppressions.** A keep survives only with proof it is about something we cannot change. Audit missed scoped lint and TypeScript suppressions. Correctness or safety suppressions stay actionable `MUST KILL`s. Restore deletions only with exact exceptions and scoped proof. Before accepting thin `IMPORTANT` or `do not remove` kills or keeps, trace their symbol or run `/why` on it. If a kill is ambiguous, do not restore. If a keep is refuted or still ambiguous, delete it. Revert and rerun one rejected report with the failure named. Reject a second, report it open, and fail `/no-comments`.
       4. Fix trivial accepted flags directly by deleting a dead path, dropping a parameter, or using the real API. If any fix needs a shape, run `/architect` once for the accepted set and surrounding code. Stop at the sketch. Architect shapes. Step 5 implements.
       5. **Smallest in-scope root-cause fix; remove workaround; report outside-scope remainder.** Implement the smallest root-cause fix in scope. Remove every named workaround. If the root cause is out of scope, land the smallest in-scope fix and report the rest open. The **principle-fix-root-causes** and **principle-redesign-from-first-principles** skills guide intent only. Neither authorizes widening the fence nor fixing instances outside it. Never bolt on symptom guards.
       6. Constraint comments say `do not remove`, `do not change wording`, or `talk to X before changing`. Leave keeps about things we cannot change. Offer the cheapest in-scope type, runtime, test, or CI lint. Wait for interactive approval. Unattended and eval require caller pre-approval. If approved, encode then delete. Otherwise delete, report the constraint open, and sketch out-of-scope work.
@@ -3250,7 +3250,7 @@ rules:
       The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.
     replace: |-
 
-      **OpenCode V2 (Native):** Choose the triggers that help with the task and follow the project's actual requirements. Deslop, control-ui, and control-cli are bundled with their relative resources.
+      **OpenCode V2 (Native):** All triggers are independent and can co-occur. Register deslop, control-ui and control-cli as bundled skills with the original instructions and relative resources; they are not Cursor plugin dependencies at runtime. Preserve every trigger, all 24 principle leaves and the requirement to read each applicable leaf in full. Do not add global mandatory gates beyond those prescribed.
 
       The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.
   - id: flowchart.skills.poteto-mode.3
@@ -3261,7 +3261,7 @@ rules:
     find: |-
       The remaining triggers live only here:
     replace: |-
-      For the **Current task / playbook step**, choose the triggers that help:
+      For the **Current task / playbook step**, apply every trigger that matches:
   - id: flowchart.skills.poteto-mode.4
     file: pstack/skills/poteto-mode/SKILL.md
     count: 1
@@ -3282,14 +3282,14 @@ rules:
     replace: |-
       - **empirical fork**, a fork you could settle by running something → **prototype** it per `playbooks/prototype.md` instead of asking.
       - **code** → **Name the data shape first**.
-      - **material design decision** → **architect**.
+      - **function boundary** → **architect**.
       - **fan-out** → **swarm**.
       - **bakeoff** → **arena**.
       - **contested design** → **interrogate**.
       - **prose**, your reply included → **unslop**.
       - **docs / PR / commits** → **technical-writing**.
-      - **code cleanup would help** → **/deslop (bundled native skill)**.
-      - **comment review would help** → **no-comments**.
+      - **before commit** → **/deslop (bundled native skill)**.
+      - **before review** → **no-comments**.
       - **shipping UI / IDE / CLI** → **control-ui or control-cli (bundled native skills)**.
       - **measured number** → **benchmark-checklist**.
       - **PR status** → the **Babysit** playbook, not another babysit skill or command.
@@ -3449,7 +3449,7 @@ rules:
       3. **Open PR early; build; deslop; no-comments; checks; publish code-ready SHA.** Open the PR early so CI and bots run alongside the work. The code is ready only after the slop-strip (the `deslop` skill bundled from Team Kit (`/deslop`)) and the `/no-comments` pass, so the full swarm runs on finished code. Run the repo's checks for the touched paths on the committed head before the code-ready push and before a later push that needs a verifier. Then rebase onto current trunk and report the code-ready head before self-proof, so verification runs on the base the patch lands on. Report every later head, and merge-ready once self-proof, CI, and babysit are done. Fix rounds stay on that base unless trunk conflicts, breaks CI, or lands a known concurrent change to the same files, because each rebase restarts CI.
       4. **Full swarm once at code-ready SHA; independent live proof.** Fan out independent verifiers at the code-ready SHA per the **swarm** skill. They re-run the gates, prove the load-bearing behavior live on the real surface through its control skill (such as `control-ui` or `control-cli`, bundled from Team Kit) or a named driver, and audit the diff.
       5. **Independent verdict, live lane, current green CI, receipts?** The verdict is not clean without the live lane, or before you audit the merge-ready report's receipts, because no lane trusts a claim it has not checked. Green CI must be at the current head. If no: **Fix blocking issue; major change full swarm; rebase/minor fix single verifier; wording-only none.** Another full swarm runs only for new behavior, a redesign, or a large new diff. A rebase, a merge-conflict resolution, or a minor fix gets a single verifier at the new head, and a wording-only change gets none. Then reverify appropriate lanes and ask again. Block a PR only for a problem you can show, with a failing run at the head or a doc line the PR made wrong. A problem the PR's base already has, whether trunk or the PR below it in a stack, doesn't block unless the PR copies it or newly reaches it. Only a bug a user would hit, a failed gate, or a wrong shipped doc blocks, and everything else goes in a follow-up. If yes, go to merge prep.
-      6. **Verify the current head and actual target under the project's merge workflow.** The owner merges only what you verified, tested on the trunk it lands on. Green CI alone never authorizes a merge. Once the swarm's lanes have started, merge prep rebases onto current trunk, reports the new head, and waits for green CI. Right before merging, fetch trunk and ask: **Trunk changes affect patch / checks?** Rebasing for every trunk move never ends.
+      6. **Merge prep: rebase onto trunk; report new head; green CI.** The owner merges only what you verified, tested on the trunk it lands on. Green CI alone never authorizes a merge. Once the swarm's lanes have started, merge prep rebases onto current trunk, reports the new head, and waits for green CI. Right before merging, fetch trunk and ask: **Trunk changes affect patch / checks?** Rebasing for every trunk move never ends.
          - If yes: **Rebase if needed or check merge result; third rebase hold.** Rebase and wait for CI when the code that would land was never tested, as with a conflict, a file both sides changed, or a change to which checks run for the PR. A lockfile both sides changed needs no rebase when a frozen install passes on the merge result and the packages the PR changes resolve there as on the head, because that install tests the lockfile that would land, and a failing install means the rebase must repair it. When trunk changed a caller of the patch or something the patch depends on, such as code it calls or a dependency version, run the patch's checks on the merge result. If trunk would force a third rebase of the same PR, hold and report to the root, which sequences the colliding work. Then return to the gates in step 5.
          - If no / tested merge result: **Owner merges verified patch.**
       7. **Root native automation every 1 hour audits side effects; replace stuck sessions.** On the operator's go, schedule one native wake with `pstack_run` (`schedule`, trigger `{type: "every", every: "1 hour"}`, restating the audit in `wakePrompt`) to audit this run until no delegated work is left, because long runs drift and agents stall silently. Each tick re-reads this playbook from trunk and fixes drift, such as an unreported head or an unrecorded agent, by having its owner record it, because drift is a gap in the record, not a stall. It reads the root's worker inventory from `pstack_run` (`status`) and probes every owner and leaf. Read back pushed refs and heads from the forge and inspect the decision trails. Judge each by its side effects, because status text and summaries can hide a stuck child. An agent is stuck when it errors, cannot start turns, or shows nothing new past its stuck-after runtime, and so is an owner that has neither pushed nor written a trail row by the first tick. One waiting on you or the operator is not stuck, so answer it. Replace a stuck session at once, without waiting for its stop to land. A tick that changed something for the operator ends by catching them up per the **ketchup** skill, and one that changed nothing stays quiet.
@@ -3541,9 +3541,9 @@ rules:
     find: |-
       **You own this task. Plan, review, verify.** Delegate investigation and the fix to subagents, stay in the lead. Pick each subagent's reasoning level for the job, per the Subagents section.
     replace: |-
-      **You own this task. Plan, review, verify.** Stay in the lead; delegate investigation and the fix to subagents when useful. Pick each subagent's reasoning level for the job, per the Subagents section.
+      **You own this task. Plan, review, verify.** Delegate investigation and the fix to subagents, stay in the lead. Pick each subagent's reasoning level for the job, per the Subagents section.
 
-      **OpenCode V2 (Native):** Use the matching control skill and record before-and-after proof. Add practical regression tests; test-first and delegation are available when useful. A stubborn investigation can use a native automation wake.
+      **OpenCode V2 (Native):** Use bundled control skill on the actual target. A stubborn investigation uses a native automation wake-up rather than Cursor /loop. Ask the user to reproduce only after exhausting reachable control surface with a specific limitation. Original TDD staging and failing-before proof requirements stay intact.
   - id: flowchart.skills.poteto-mode.playbooks.bug-fix.2
     file: pstack/skills/poteto-mode/playbooks/bug-fix.md
     count: 1
@@ -3562,12 +3562,12 @@ rules:
       2. **Reproduced?** If no: **Synthesize trigger / tighten conditions / instrument** until it fires, then reproduce again (step 1). If yes: continue to step 3.
       3. **Binary-search the cause; why for regression history.** Form the candidate hypotheses, then rule them out until one survives. Seed them with a trace of the affected subsystem and the **why** skill for regression history. Each pass, take the split that cuts the most remaining problem space, get runtime evidence, eliminate. When program state is unclear, add instrumentation or logging and read it as the code runs. Don't guess. Drive a long or stubborn hunt with a native automation wake (`pstack_run` with `schedule`).
       4. **Confirm surviving mechanism with runtime evidence** before any `architect` or `interrogate` fan-out.
-      5. **Plan substantial fixes; architect for material design choices.**
-      6. **Would test-first help, or did the user request it?** If yes: **tdd: failing test first**, using the **tdd** skill so the failing repro lands before the fix in git history (the **sequence-verifiable-units** principle skill). If no (the test would be expensive, integration-heavy, or unclear and the user did not ask for it): go straight to step 7.
-      7. **Implement the fix; delegate when useful.** When delegating, use your configured bug-fix model (default `claude-opus-5-5-xhigh-fast`) with a specific scope.
+      5. **Plan fix; architect if crossing function boundary.** If the fix crosses a function boundary, run `architect` first.
+      6. **Cheap local test path?** If yes: **tdd: failing test first**, using the **tdd** skill for the failing-test-first cadence. If no (**skip expensive / unclear test**: the test would be expensive, integration-heavy, or unclear): go straight to step 7.
+      7. **Delegate implementation; bug-fix model.** Delegate implementation to a subagent using your configured bug-fix model (default `claude-opus-5-5-xhigh-fast`) with a specific scope.
       8. **Verify on the same surface.** Unit tests show branch behavior, not bug absence.
-      9. **Original repro now passes?** If no: **Inconclusive or wrong-surface: flag; not a pass**. If yes: **Record evidence; commit related changes coherently**, keeping practical regression tests with the fix.
-      10. Run **Opening a PR when requested**.
+      9. **Original repro now passes?** If no: **Inconclusive or wrong-surface: flag; not a pass**. If yes: **Stage commits; failing repro before fix when applicable**, so the failing repro lands before the fix in git history. This is the canonical **sequence-verifiable-units** principle skill, the failing test first and the fix on top.
+      10. Run **Opening a PR**.
   - id: flowchart.skills.poteto-mode.playbooks.eval.1
     file: pstack/skills/poteto-mode/playbooks/eval.md
     count: 1
@@ -3610,9 +3610,9 @@ rules:
     find: |-
       **You own the design. Plan, review, verify.** Delegate implementation. Stay in the lead.
     replace: |-
-      **You own the design. Plan, review, verify.** Stay in the lead.
+      **You own the design. Plan, review, verify.** Delegate implementation. Stay in the lead.
 
-      **OpenCode V2 (Conditional):** Keep coupled work under one owner. Plan substantial work and compare or delegate independent work where useful and permitted.
+      **OpenCode V2 (Conditional):** Code-coupled work has one owner. Native general cannot spawn children and default subagent depth is one; configure capable poteto-agent owners only within supported permissions/nesting. If nested spawn is not permitted, apply the original no-spawn exception: owner implements directly with the same review separation. Parent-level fan-out remains only for independent artifacts. No arena skip where source requires it.
   - id: flowchart.skills.poteto-mode.playbooks.feature.2
     file: pstack/skills/poteto-mode/playbooks/feature.md
     count: 1
@@ -3624,8 +3624,8 @@ rules:
       3. Write the throughput checkpoint as four todo items. A dimension that genuinely does not apply (single file, no fan-out) keeps its item with `n/a: <reason>` rather than being dropped:
     replace: |-
       1. **Trace the affected subsystem.**
-      2. **Choose a data shape; architect when useful.** Name the data shape and its organizing structure per **principle-model-the-domain** (a state machine over scattered booleans, a table/registry over branching, a typed model over repeated shape assumptions) before any logic is written. Run `architect` when the shape is a material design choice.
-      3. **Plan independent work when applicable.** For substantial work, write the throughput checkpoint as four `todowrite` items. A dimension that genuinely does not apply (single file, no fan-out) keeps its item with `n/a: <reason>` rather than being dropped:
+      2. **architect for the shape.** Name the data shape and its organizing structure per **principle-model-the-domain** (a state machine over scattered booleans, a table/registry over branching, a typed model over repeated shape assumptions) before any logic is written. Run `architect` to settle it.
+      3. **Throughput checkpoint: blocking steps; independent workstreams; shared mutable state; smallest safe decomposition.** Write the throughput checkpoint as four `todowrite` items. A dimension that genuinely does not apply (single file, no fan-out) keeps its item with `n/a: <reason>` rather than being dropped:
   - id: flowchart.skills.poteto-mode.playbooks.feature.3
     file: pstack/skills/poteto-mode/playbooks/feature.md
     count: 1
@@ -3639,16 +3639,16 @@ rules:
       7. If the design is contested, `interrogate` before shipping.
       8. Run **Opening a PR**.
     replace: |-
-      4. **Would comparing alternatives help?** Ask whether the implementation admits multiple valid shapes (error handling, abstraction layer, test structure).
-         - If yes: **Compare meaningful alternatives with arena** (the **arena** skill), so the runners surface the alternatives and the cross-judge guards the pick.
-         - If no: **Implement or delegate with a success check.** When delegating, use your configured feature model (default `claude-opus-5-5-xhigh-fast`) with a specific scope: file paths, the named data shape, and success criteria. Pick each subagent's reasoning level for the job, per the Subagents section. No "standing by" reply that waits on a nested agent.
+      4. **Multiple valid implementation shapes?** Ask whether the implementation admits multiple valid shapes (error handling, abstraction layer, test structure).
+         - If yes: **arena (mandatory when multiple shapes)**. Delegate via the **arena** skill so the runners surface the alternatives and the cross-judge guards the pick. No skip-with-reason escape, and Laziness Protocol does not override it (the gain is review separation, not lines saved).
+         - If no: **Delegate code-writing using feature role.** Delegate to a subagent using your configured feature model (default `claude-opus-5-5-xhigh-fast`) with a specific scope: file paths, the named data shape, and success criteria. Pick each subagent's reasoning level for the job, per the Subagents section. No "standing by" reply that waits on a nested agent.
 
          Either way, make surgical edits, re-ground against the source for upstream-derived files, and port shared-primitive improvements to all consumers and verify each.
       5. **Review implementation; verify on matching surface.**
       6. **Inconclusive or wrong-surface?** If yes: **Flag; not a pass**. If no: continue.
-      7. **Keep coherent commits; follow the project's history workflow.** Use the **sequence-verifiable-units** principle skill, building, verifying, and committing each small unit before the next. Stack follow-ups.
+      7. **Rebase into small, ordered commits; stack follow-ups.** Use the **sequence-verifiable-units** principle skill, building, verifying, and committing each small unit before the next. Stack follow-ups.
       8. **Design contested?** If yes: run **interrogate**, then after review continue to step 9. If no: go to step 9.
-      9. Run **Opening a PR when requested**.
+      9. Run **Opening a PR**.
   - id: flowchart.skills.poteto-mode.playbooks.hillclimb.1
     file: pstack/skills/poteto-mode/playbooks/hillclimb.md
     count: 1
@@ -3763,7 +3763,7 @@ rules:
     find: |-
       Work from a git worktree off trunk, and keep unrelated work out of it. Rebase into small, landable commits. Run `/deslop`, bundled from Team Kit, over the diff before commit.
     replace: |-
-      **OpenCode V2 (Native):** Use the project’s PR workflow when the task calls for a PR. Opening a PR does not start babysit.
+      **OpenCode V2 (Preserved):** Native shell runs gh/origin and Git. Opening ready for review does not start babysit. The source describes Opening a PR as called at the end of other playbooks; read-only and explicit-stop paths do not invent PRs.
   - id: flowchart.skills.poteto-mode.playbooks.opening-a-pr.2
     file: pstack/skills/poteto-mode/playbooks/opening-a-pr.md
     count: 1
@@ -3772,11 +3772,11 @@ rules:
     find: |-
       Title: `type(scope): subject`, naming a real symbol when one carries the change. Body: a one-minute briefing under 40 lines with these `##` headings in order, dropping empty ones: `## Why`, `## What changed`, `## Scope`, `## Tradeoffs` (only rejected alternatives a reviewer would otherwise ask about), `## Blast Radius`, `## Verification`.
     replace: |-
-      1. **Resolve the actual PR base and intended push remote.** Work from a git worktree off trunk, and keep unrelated work out of it. The base is trunk unless the change depends on another PR.
-      2. **Make coherent commits and inspect staged changes.** Rebase into small, landable commits. Run `/deslop`, bundled from Team Kit, over the diff before commit, and read the staged diff before each commit.
-      3. **Use project title and template; include actual verification and remaining checks.** When the project has its own title convention or PR template, it wins. Otherwise, title: `type(scope): subject`, naming a real symbol when one carries the change, and body: a one-minute briefing under 40 lines with these `##` headings in order, dropping empty ones: `## Why`, `## What changed`, `## Scope`, `## Tradeoffs` (only rejected alternatives a reviewer would otherwise ask about), `## Blast Radius`, `## Verification`. Verification lists what you actually ran and what checks remain.
-      4. **Stack follow-ups only when they depend on another PR,** by basing them on that PR's branch.
-      5. **Open ready after verification or draft when requested.** Use the run's PR tool with `draft: false`. Without one, use `gh pr create` without `--draft`, or `origin pr create --status open` when Origin's CLI resolves the repository. Open a draft only when the operator asks for one.
+      1. **Work from git worktree off trunk; keep unrelated work out.** The base is trunk unless the change depends on another PR.
+      2. **Rebase small, landable commits; /deslop before commit.** Run `/deslop`, bundled from Team Kit, over the diff before commit, and read the staged diff before each commit.
+      3. **Title type(scope): subject; body under 40 lines; Why / What changed / Scope / Tradeoffs / Blast Radius / Verification.** When the project has its own title convention or PR template, it wins. Otherwise, title: `type(scope): subject`, naming a real symbol when one carries the change, and body: a one-minute briefing under 40 lines with these `##` headings in order, dropping empty ones: `## Why`, `## What changed`, `## Scope`, `## Tradeoffs` (only rejected alternatives a reviewer would otherwise ask about), `## Blast Radius`, `## Verification`. Verification lists what you actually ran and what checks remain.
+      4. **Stack follow-ups by base branch.** Base a follow-up on the branch of the PR it depends on.
+      5. **Open ready for review: draft: false; gh pr create or origin pr create --status open.** Use the run's PR tool with `draft: false`. Without one, use `gh pr create` without `--draft`, or `origin pr create --status open` when Origin's CLI resolves the repository. Open a draft only when the operator asks for one.
       6. **Opening a PR does not start a babysit.**
   - id: flowchart.skills.poteto-mode.playbooks.opening-a-pr.3
     file: pstack/skills/poteto-mode/playbooks/opening-a-pr.md
@@ -3826,7 +3826,7 @@ rules:
     find: |-
       3. Plan the fix from the trace. If it crosses a function boundary, `architect` first. Delegate implementation to a subagent using your configured perf-issue model (default `claude-opus-5-5-xhigh-fast`). Pick each subagent's reasoning level for the job, per the Subagents section. Review the diff. Capture a post-fix trace.
     replace: |-
-      3. **Plan substantial fixes; delegate when useful.** Plan the fix from the trace. If it involves a material design choice, `architect` first. When delegating, use your configured perf-issue model (default `claude-opus-5-5-xhigh-fast`). Pick each subagent's reasoning level for the job, per the Subagents section.
+      3. **Plan fix; architect if function boundary; delegate perf-issue model.** Plan the fix from the trace. If it crosses a function boundary, `architect` first. Delegate implementation to a subagent using your configured perf-issue model (default `claude-opus-5-5-xhigh-fast`). Pick each subagent's reasoning level for the job, per the Subagents section.
   - id: flowchart.skills.poteto-mode.playbooks.perf-issue.3
     file: pstack/skills/poteto-mode/playbooks/perf-issue.md
     count: 1
@@ -3884,7 +3884,7 @@ rules:
       If the cleanup reveals a missing feature or a real bug, split it out and ship the structural change first against the pinned contract. A redesign is allowed, but name it and route to Feature. Large or cross-cutting structural work belongs to the **figure-it-out** skill. This playbook is the focused-to-medium change.
     replace: |-
 
-      **OpenCode V2 (Preserved):** Verify behavior with existing tests or a practical characterization check. Unchanged behavior and reduced reader load are both required.
+      **OpenCode V2 (Preserved):** Pin behavior before edits; unchanged behavior and reduced reader load are both required. Native worktrees keep isolated changes.
 
       If the cleanup reveals a missing feature or a real bug, split it out and ship the structural change first against the pinned contract. A redesign is allowed, but name it and route to Feature. Large or cross-cutting structural work belongs to the **figure-it-out** skill. This playbook is the focused-to-medium change.
   - id: flowchart.skills.poteto-mode.playbooks.refactoring.2
@@ -3902,14 +3902,14 @@ rules:
       7. Confirm the change is worth keeping. The success measure is reduced reader load (**principle-minimize-reader-load**). If the diff does not lower reader load somewhere, revert it.
       8. Rebase into small ordered commits. A subtraction commit, then the reshape, then any follow-on cleanup. Shape them with the **sequence-verifiable-units** principle skill, so each behavior-preserving slice stays green before the next. Run **Opening a PR**.
     replace: |-
-      1. **Identify behavior contract and applicable tests or equivalence checks.** Trace the affected subsystem to learn the contract. Pin it with existing tests, or a practical characterization test, snapshot, or equivalence harness before structure moves. Type check and lint are not a pin.
+      1. **Pin behavior contract; characterization test / snapshot / equivalence harness.** Trace the affected subsystem to learn the contract, then write a characterization test, snapshot, or equivalence harness that captures current behavior before any structure moves. If the area has no coverage, write the pin before touching structure. Type check and lint are not a pin.
       2. **Name missing structure (or leave boring code alone)** per **principle-model-the-domain**. Boring code stays when the shape is already clear and local. The reshape must delete branches or invalid states, not add indirection.
-      3. **Name target shape; architect for material design decisions.** State what the module layout, types, and call graph should be if built today (**principle-foundational-thinking**, **principle-redesign-from-first-principles**). Run the **architect** skill when the move involves a material design decision.
+      3. **Name target shape; architect across function boundary.** State what the module layout, types, and call graph should be if built today (**principle-foundational-thinking**, **principle-redesign-from-first-principles**). If the target crosses a function boundary, run the **architect** skill for the shape before the move.
       4. **Subtract before you add.** Delete dead code, collapse one-caller wrappers, drop redundant validators, and remove orphan references before introducing the new shape (**principle-subtract-before-you-add**). The smallest change that reaches the target shape ships (**principle-laziness-protocol**). A speculative cleanup that "might help" gets reverted.
       5. **Small behavior-preserving moves; migrate all callers and delete legacy API.** Each move keeps the pin green. For API reshapes, migrate every caller and delete the old API in the same wave (**principle-migrate-callers-then-delete-legacy-apis**). No compatibility shims, no parallel old-and-new paths. Spot-check every rename against the actual files. Renames silently miss usages in strings, prose, and back-references. Delegate the mechanical edits to a subagent using your configured refactoring model (default `claude-opus-5-5-xhigh-fast`) with a specific scope (file paths, the names being moved, the behavior to hold). Pick each subagent's reasoning level for the job, per the Subagents section.
       6. **Prove behavior unchanged on real artifact**, not "it compiles" (**principle-prove-it-works**). For larger reshapes, run an equivalence check: a script that diffs old-vs-new outputs, a recorded baseline replayed against the new code, or a smoke run on the matching surface via the relevant control skill.
       7. **Confirm reduced reader load; revert if not.** The success measure is reduced reader load (**principle-minimize-reader-load**).
-      8. **Keep coherent commits; open a PR when requested.** A subtraction commit, then the reshape, then any follow-on cleanup. Shape them with the **sequence-verifiable-units** principle skill, so each behavior-preserving slice stays green before the next. When a PR is requested, run **Opening a PR**.
+      8. **Rebase small ordered commits; Opening a PR.** A subtraction commit, then the reshape, then any follow-on cleanup. Shape them with the **sequence-verifiable-units** principle skill, so each behavior-preserving slice stays green before the next. Run **Opening a PR**.
   - id: flowchart.skills.poteto-mode.playbooks.runtime-forensics.1
     file: pstack/skills/poteto-mode/playbooks/runtime-forensics.md
     count: 1
@@ -4799,6 +4799,14 @@ rules:
     replace: |-
       pstack also ships [Comment Sicko](./agents/comment-sicko.md), a reviewer that cleans up redundant comments in its assigned checkout and retains useful rationale. use [`/no-comments`](./skills/no-comments/SKILL.md) or `agent: "comment-sicko"`.
 allow:
+  - file: pstack/skills/poteto-mode/SKILL.md
+    count: 1
+    why: "Verbatim from the design's obligation paragraph."
+    match: "they are not Cursor plugin dependencies at runtime."
+  - file: pstack/skills/poteto-mode/playbooks/bug-fix.md
+    count: 1
+    why: "Verbatim from the design's obligation paragraph."
+    match: "rather than Cursor /loop."
   - file: pstack/skills/setup-pstack/SKILL.md
     count: 1
     why: "Verbatim from the design's Model setup and role resolution obligation paragraph."

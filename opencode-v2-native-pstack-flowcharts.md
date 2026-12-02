@@ -6,20 +6,20 @@ Baseline: [Cursor pstack 0.15.50 pinned commit](https://github.com/cursor/plugin
 
 ### Native interface contract (proposed, not implemented)
 
-| Area                         | Cursor baseline                                                       | OpenCode V2 target                                                                                                                                             | Parity requirement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Official evidence                                                                                                                                                                                  |
-| ---------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Package / install            | Cursor plugin manifest and /add-plugin                                | Local package with index.ts or server export; Plugin.define({ id: "pstack", setup }); native plugins array. Proposed npm name opencode-pstack (not published). | Preserve MIT notices and bundle source resources, including all skills, agents and support files; no Cursor CLI or plugin-cache dependency.                                                                                                                                                                                                                                                                                                                                                                | [plugin](https://opencode.ai/docs/build/plugins/) · [config](https://opencode.ai/docs/plugins/)                                                                                                    |
-| Skill catalog / invocation   | skills/; slash-only skills; Cursor mode                               | ctx.skill.transform plus real absolute SKILL.md paths; ctx.command.transform; explicit @skill-id or /command. Preserve autoinvoke flags.                       | Register all 24 principle leaves and listed skills. Keep non-autoinvoked skills hidden from automatic discovery but explicitly loadable; command executes in parent session. Persistent opt-in uses keyed session instruction, removed on exit.                                                                                                                                                                                                                                                            | [skills](https://opencode.ai/docs/skills/) · [commands](https://opencode.ai/docs/commands/) · [server](https://opencode.ai/docs/build/plugins/server/)                                             |
-| Todos                        | todolist tool                                                         | experimental.todo: true (native V2 feature)                                                                                                                    | Check capability at setup. Use planning and a progress list when useful for substantial or risky work.                                                                                                                                                                                                                                                                                                                                                                                                     | [migration](https://opencode.ai/docs/migrate-v1/)                                                                                                                                                  |
-| Model configuration          | ~/.cursor/rules/pstack-models.mdc; Cursor slugs                       | Proposed plugin-owned config at <OpenCode config dir>/pstack/models.json; ctx.model.list(); ctx.agent.transform and reload.                                    | Role table and budget ladder unchanged; match available provider/model#variant and speed tier explicitly. Do not fabricate entitlement or map Fable and Opus as different vendors. Setup must expose missing roles, preserve aliases and confirm changes.                                                                                                                                                                                                                                                  | [models](https://opencode.ai/docs/models/) · [agents](https://opencode.ai/docs/agents/) · [server](https://opencode.ai/docs/build/plugins/server/) · [cli](https://opencode.ai/docs/cli/)          |
-| Subagent / Task              | Task; subagent_type; run_in_background; Task resume                   | Native subagent configured agent IDs; native background sessionID; follow-up uses same sessionID. Code Mode execute can fan out independent calls.             | Keep parent ownership. No undocumented model, cloud or environment arguments. Register role/seat model variants in native agents; no fixed model for inherit-parent/auto. Use fresh agents unless original state is expensive to move.                                                                                                                                                                                                                                                                     | [tools](https://opencode.ai/docs/tools/) · [agents](https://opencode.ai/docs/agents/)                                                                                                              |
-| Project and cloud workers    | Cursor Project worker; environment: cloud; cloud_base_branch          | Configured remote OpenCode V2 service, location-bound sessions via @opencode/client/API. Native local worktree/session for required local access.              | Provision runner outside OpenCode core; exact repo/ref/SHA, isolated writable checkout, installed same package and model access. Record server+session ID, parent ID, branch, worktree, deadline and receipts. Deliver results to parent. If required placement absent, report BLOCKED. No fake managed cloud.                                                                                                                                                                                             | [api](https://opencode.ai/docs/api) · [cli](https://opencode.ai/docs/cli/) · [server](https://opencode.ai/docs/build/plugins/server/)                                                              |
-| Isolation and permissions    | agent mode; readonly judge; worker rules                              | Ordered native permissions, per-agent modes; ctx.permission.assert for custom tools; worktree/session APIs.                                                    | Retain permission prompts/denies and operator grants; no autoapproval. Deny question in delegates except stated setup/intent cases; readonly judges deny writes, side-effecting shell and MCP. Readonly verifiers that need to run checks use separately scoped execution permissions. Protect other worktrees using process/credential isolation as well as agent rules. ParentID only links child at parent location; move before work or create independent location-bound session with tracked parent. | [permissions](https://opencode.ai/docs/permissions/) · [agents](https://opencode.ai/docs/agents/) · [server](https://opencode.ai/docs/build/plugins/server/) · [api](https://opencode.ai/docs/api) |
-| Loop / wake / stop           | Cursor /loop; watcher agents; root /loop 1h                           | OpenCode native automations; timer/interval/cron; authorized MCP event watch. ctx.experimental.automation.create/list/delete available from 2.4.1.             | Bind wake to original session/run, single active tick, durable predicate and stop flag; reload playbook each root audit. Native watcher and fallback heartbeat. Stop/pause/delete on completion or operator hold. Server must remain available. No perpetual work after hold.                                                                                                                                                                                                                              | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog)                                                                                                                   |
-| Audit / history              | Cursor workspace agent-transcripts, root agent store                  | ctx.session.list/context; scoped API log when supported; ctx.storage for run registry; decision.tsv and durable push receipts.                                 | Use project+directory filters and known worker IDs. Do not scan other projects. Root audit uses actual side effects not summary text. Keep TSV, commit ordering, resume notes and existing proof obligations.                                                                                                                                                                                                                                                                                              | [server](https://opencode.ai/docs/build/plugins/server/) · [api](https://opencode.ai/docs/api)                                                                                                     |
-| Proof / cleanup dependencies | cursor-team-kit: control-ui, control-cli, deslop; Cursor create-skill | Bundle the skills and the port-owned create-skill adapter. Use the matching project harness.                                                                   | Follow the project's verification requirements. Use TDD and comment cleanup when useful; verify against the actual target.                                                                                                                                                                                                                                                                                                                                                                                 | [skills](https://opencode.ai/docs/skills/) · [tools](https://opencode.ai/docs/tools/) · [commands](https://opencode.ai/docs/commands/)                                                             |
-| Forge / watcher              | gh, Origin, Git, Bun watch-pr                                         | Same external binaries and pinned Bun/TypeScript source; native shell, V2 scheduled watcher.                                                                   | No need for Cursor CLI or Graphite. Keep exact flags, exit codes, patch-id checks, stack ceiling and no-merge variants. Check tool availability, no fake green.                                                                                                                                                                                                                                                                                                                                            | [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)                                                                                                                     |
-| Benny                        | Cursor automations; .cursor/settings.json; .cursor/automations/benny  | Dormant .opencode/automations/benny pack, native plugins array and V2 automations plus configured Slack/tracker MCP.                                           | Preserve exact marker and ownership/verification gates, draft-only exception, immutable thread and credential restrictions. No event permission bypass; fail closed when prerequisites are missing.                                                                                                                                                                                                                                                                                                        | [config](https://opencode.ai/docs/plugins/) · [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [mcp](https://opencode.ai/docs/mcp-servers/)                      |
+| Area                         | Cursor baseline                                                       | OpenCode V2 target                                                                                                                                               | Parity requirement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Official evidence                                                                                                                                                                                  |
+| ---------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Package / install            | Cursor plugin manifest and /add-plugin                                | Local package with index.ts or server export; Plugin.define({ id: "pstack", setup }); native plugins array. Proposed npm name opencode-pstack (not published).   | Preserve MIT notices and bundle source resources, including all skills, agents and support files; no Cursor CLI or plugin-cache dependency.                                                                                                                                                                                                                                                                                                                                                                | [plugin](https://opencode.ai/docs/build/plugins/) · [config](https://opencode.ai/docs/plugins/)                                                                                                    |
+| Skill catalog / invocation   | skills/; slash-only skills; Cursor mode                               | ctx.skill.transform plus real absolute SKILL.md paths; ctx.command.transform; explicit @skill-id or /command. Preserve autoinvoke flags.                         | Register all 24 principle leaves and listed skills. Keep non-autoinvoked skills hidden from automatic discovery but explicitly loadable; command executes in parent session. Persistent opt-in uses keyed session instruction, removed on exit.                                                                                                                                                                                                                                                            | [skills](https://opencode.ai/docs/skills/) · [commands](https://opencode.ai/docs/commands/) · [server](https://opencode.ai/docs/build/plugins/server/)                                             |
+| Todos                        | todolist tool                                                         | experimental.todo: true (native V2 feature)                                                                                                                      | Check capability at setup. Copy prescribed steps first, including throughput checkpoint. Do not silently remove the list.                                                                                                                                                                                                                                                                                                                                                                                  | [migration](https://opencode.ai/docs/migrate-v1/)                                                                                                                                                  |
+| Model configuration          | ~/.cursor/rules/pstack-models.mdc; Cursor slugs                       | Proposed plugin-owned config at <OpenCode config dir>/pstack/models.json; ctx.model.list(); ctx.agent.transform and reload.                                      | Role table and budget ladder unchanged; match available provider/model#variant and speed tier explicitly. Do not fabricate entitlement or map Fable and Opus as different vendors. Setup must expose missing roles, preserve aliases and confirm changes.                                                                                                                                                                                                                                                  | [models](https://opencode.ai/docs/models/) · [agents](https://opencode.ai/docs/agents/) · [server](https://opencode.ai/docs/build/plugins/server/) · [cli](https://opencode.ai/docs/cli/)          |
+| Subagent / Task              | Task; subagent_type; run_in_background; Task resume                   | Native subagent configured agent IDs; native background sessionID; follow-up uses same sessionID. Code Mode execute can fan out independent calls.               | Keep parent ownership. No undocumented model, cloud or environment arguments. Register role/seat model variants in native agents; no fixed model for inherit-parent/auto. Use fresh agents unless original state is expensive to move.                                                                                                                                                                                                                                                                     | [tools](https://opencode.ai/docs/tools/) · [agents](https://opencode.ai/docs/agents/)                                                                                                              |
+| Project and cloud workers    | Cursor Project worker; environment: cloud; cloud_base_branch          | Configured remote OpenCode V2 service, location-bound sessions via @opencode/client/API. Native local worktree/session for required local access.                | Provision runner outside OpenCode core; exact repo/ref/SHA, isolated writable checkout, installed same package and model access. Record server+session ID, parent ID, branch, worktree, deadline and receipts. Deliver results to parent. If required placement absent, report BLOCKED. No fake managed cloud.                                                                                                                                                                                             | [api](https://opencode.ai/docs/api) · [cli](https://opencode.ai/docs/cli/) · [server](https://opencode.ai/docs/build/plugins/server/)                                                              |
+| Isolation and permissions    | agent mode; readonly judge; worker rules                              | Ordered native permissions, per-agent modes; ctx.permission.assert for custom tools; worktree/session APIs.                                                      | Retain permission prompts/denies and operator grants; no autoapproval. Deny question in delegates except stated setup/intent cases; readonly judges deny writes, side-effecting shell and MCP. Readonly verifiers that need to run checks use separately scoped execution permissions. Protect other worktrees using process/credential isolation as well as agent rules. ParentID only links child at parent location; move before work or create independent location-bound session with tracked parent. | [permissions](https://opencode.ai/docs/permissions/) · [agents](https://opencode.ai/docs/agents/) · [server](https://opencode.ai/docs/build/plugins/server/) · [api](https://opencode.ai/docs/api) |
+| Loop / wake / stop           | Cursor /loop; watcher agents; root /loop 1h                           | OpenCode native automations; timer/interval/cron; authorized MCP event watch. ctx.experimental.automation.create/list/delete available from 2.4.1.               | Bind wake to original session/run, single active tick, durable predicate and stop flag; reload playbook each root audit. Native watcher and fallback heartbeat. Stop/pause/delete on completion or operator hold. Server must remain available. No perpetual work after hold.                                                                                                                                                                                                                              | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog)                                                                                                                   |
+| Audit / history              | Cursor workspace agent-transcripts, root agent store                  | ctx.session.list/context; scoped API log when supported; ctx.storage for run registry; decision.tsv and durable push receipts.                                   | Use project+directory filters and known worker IDs. Do not scan other projects. Root audit uses actual side effects not summary text. Keep TSV, commit ordering, resume notes and existing proof obligations.                                                                                                                                                                                                                                                                                              | [server](https://opencode.ai/docs/build/plugins/server/) · [api](https://opencode.ai/docs/api)                                                                                                     |
+| Proof / cleanup dependencies | cursor-team-kit: control-ui, control-cli, deslop; Cursor create-skill | Bundle these three skills with original behavior; port-owned create-skill authoring utility for V2 SKILL.md. Optional native browser or project CDP/PTY harness. | No new gate or weaker verification. Preserve real target surface and TDD, no-comments, benchmark-checklist. Do not assert create-skill is built in.                                                                                                                                                                                                                                                                                                                                                        | [skills](https://opencode.ai/docs/skills/) · [tools](https://opencode.ai/docs/tools/) · [commands](https://opencode.ai/docs/commands/)                                                             |
+| Forge / watcher              | gh, Origin, Git, Bun watch-pr                                         | Same external binaries and pinned Bun/TypeScript source; native shell, V2 scheduled watcher.                                                                     | No need for Cursor CLI or Graphite. Keep exact flags, exit codes, patch-id checks, stack ceiling and no-merge variants. Check tool availability, no fake green.                                                                                                                                                                                                                                                                                                                                            | [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)                                                                                                                     |
+| Benny                        | Cursor automations; .cursor/settings.json; .cursor/automations/benny  | Dormant .opencode/automations/benny pack, native plugins array and V2 automations plus configured Slack/tracker MCP.                                             | Preserve exact marker and ownership/verification gates, draft-only exception, immutable thread and credential restrictions. No event permission bypass; fail closed when prerequisites are missing.                                                                                                                                                                                                                                                                                                        | [config](https://opencode.ai/docs/plugins/) · [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [mcp](https://opencode.ai/docs/mcp-servers/)                      |
 
 ### Proposed local package layout
 
@@ -177,7 +177,7 @@ flowchart TD
 
 [Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/SKILL.md) | [skills](https://opencode.ai/docs/skills/) · [commands](https://opencode.ai/docs/commands/)
 
-**Native.** Choose the triggers that help with the task and follow the project's actual requirements. Deslop, control-ui, and control-cli are bundled with their relative resources.
+**Native.** All triggers are independent and can co-occur. Register deslop, control-ui and control-cli as bundled skills with the original instructions and relative resources; they are not Cursor plugin dependencies at runtime. Preserve every trigger, all 24 principle leaves and the requirement to read each applicable leaf in full. Do not add global mandatory gates beyond those prescribed.
 
 ```mermaid
 flowchart TD
@@ -200,14 +200,14 @@ flowchart TD
   n_long["show-me-your-work"]
   n_step -->|"empirical fork"| n_prototype
   n_step -->|"code"| n_shape
-  n_step -->|"material design decision"| n_architect
+  n_step -->|"function boundary"| n_architect
   n_step -->|"fan-out"| n_swarm
   n_step -->|"bakeoff"| n_arena
   n_step -->|"contested design"| n_interrogate
   n_step -->|"prose"| n_prose
   n_step -->|"docs / PR / commits"| n_docs
-  n_step -->|"code cleanup would help"| n_commit
-  n_step -->|"comment review would help"| n_review
+  n_step -->|"before commit"| n_commit
+  n_step -->|"before review"| n_review
   n_step -->|"shipping UI / IDE / CLI"| n_control
   n_step -->|"measured number"| n_bench
   n_step -->|"PR status"| n_babysit
@@ -323,7 +323,7 @@ flowchart TD
 
 [Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/bug-fix.md) | [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)
 
-**Native.** Use the matching control skill and record before-and-after proof. Add practical regression tests; test-first and delegation are available when useful. A stubborn investigation can use a native automation wake.
+**Native.** Use bundled control skill on the actual target. A stubborn investigation uses a native automation wake-up rather than Cursor /loop. Ask the user to reproduce only after exhausting reachable control surface with a specific limitation. Original TDD staging and failing-before proof requirements stay intact.
 
 ```mermaid
 flowchart TD
@@ -332,15 +332,15 @@ flowchart TD
   n_s["Synthesize trigger / tighten conditions / instrument"]
   n_cause["Binary-search the cause; why for regression history"]
   n_prove["Confirm surviving mechanism with runtime evidence"]
-  n_plan["Plan substantial fixes; architect for material design choices"]
-  n_tdd{"Would test-first help, or did the user request it?"}
+  n_plan["Plan fix; architect if crossing function boundary"]
+  n_tdd{"Cheap local test path?"}
   n_red["tdd: failing test first"]
-  n_fix["Implement the fix; delegate when useful"]
+  n_fix["Delegate implementation; bug-fix model"]
   n_verify["Verify on the same surface"]
   n_pass{"Original repro now passes?"}
   n_flag["Inconclusive or wrong-surface: flag; not a pass"]
-  n_commit["Record evidence; commit related changes coherently"]
-  n_pr["Opening a PR when requested"]
+  n_commit["Stage commits; failing repro before fix when applicable"]
+  n_pr["Opening a PR"]
   n_r --> n_p
   n_p -->|"no"| n_s
   n_s --> n_r
@@ -349,7 +349,7 @@ flowchart TD
   n_prove --> n_plan
   n_plan --> n_tdd
   n_tdd -->|"yes"| n_red
-  n_tdd -->|"no"| n_fix
+  n_tdd -->|"skip expensive / unclear test"| n_fix
   n_red --> n_fix
   n_fix --> n_verify
   n_verify --> n_pass
@@ -368,7 +368,7 @@ flowchart TD
 flowchart TD
   n_n0["Capture baseline trace via matching control skill; benchmark-checklist"]
   n_n1["Trace code; ground hypotheses; apply ordered performance mantras"]
-  n_n2["Plan substantial fixes; delegate when useful"]
+  n_n2["Plan fix; architect if function boundary; delegate perf-issue model"]
   n_n3["Review diff; capture post-fix trace"]
   n_n4["Parse and compare artifacts; inconclusive / wrong-surface is not a pass"]
   n_n5["Cite measurement in PR"]
@@ -460,23 +460,23 @@ flowchart TD
 
 [Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/feature.md) | [agents](https://opencode.ai/docs/agents/) · [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)
 
-**Conditional.** Keep coupled work under one owner. Plan substantial work and compare or delegate independent work where useful and permitted.
+**Conditional.** Code-coupled work has one owner. Native general cannot spawn children and default subagent depth is one; configure capable poteto-agent owners only within supported permissions/nesting. If nested spawn is not permitted, apply the original no-spawn exception: owner implements directly with the same review separation. Parent-level fan-out remains only for independent artifacts. No arena skip where source requires it.
 
 ```mermaid
 flowchart TD
   n_trace["Trace the affected subsystem"]
-  n_arch["Choose a data shape; architect when useful"]
-  n_todo["Plan independent work when applicable"]
-  n_choose{"Would comparing alternatives help?"}
-  n_arena["Compare meaningful alternatives with arena"]
-  n_owner["Implement or delegate with a success check"]
+  n_arch["architect for the shape"]
+  n_todo["Throughput checkpoint: blocking steps; independent workstreams; shared mutable state; smallest safe decomposition"]
+  n_choose{"Multiple valid implementation shapes?"}
+  n_arena["arena (mandatory when multiple shapes)"]
+  n_owner["Delegate code-writing using feature role"]
   n_review["Review implementation; verify on matching surface"]
   n_gate{"Inconclusive or wrong-surface?"}
   n_flag["Flag; not a pass"]
-  n_commit["Keep coherent commits; follow the project's history workflow"]
+  n_commit["Rebase into small, ordered commits; stack follow-ups"]
   n_contest{"Design contested?"}
   n_inter["interrogate"]
-  n_pr["Opening a PR when requested"]
+  n_pr["Opening a PR"]
   n_trace --> n_arch
   n_arch --> n_todo
   n_todo --> n_choose
@@ -497,18 +497,18 @@ flowchart TD
 
 [Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/refactoring.md) | [tools](https://opencode.ai/docs/tools/) · [server](https://opencode.ai/docs/build/plugins/server/)
 
-**Preserved.** Verify behavior with existing tests or a practical characterization check. Unchanged behavior and reduced reader load are both required.
+**Preserved.** Pin behavior before edits; unchanged behavior and reduced reader load are both required. Native worktrees keep isolated changes.
 
 ```mermaid
 flowchart TD
-  n_n0["Identify behavior contract and applicable tests or equivalence checks"]
+  n_n0["Pin behavior contract; characterization test / snapshot / equivalence harness"]
   n_n1["Name missing structure (or leave boring code alone)"]
-  n_n2["Name target shape; architect for material design decisions"]
+  n_n2["Name target shape; architect across function boundary"]
   n_n3["Subtract before you add"]
   n_n4["Small behavior-preserving moves; migrate all callers and delete legacy API"]
   n_n5["Prove behavior unchanged on real artifact"]
   n_n6["Confirm reduced reader load; revert if not"]
-  n_n7["Keep coherent commits; open a PR when requested"]
+  n_n7["Rebase small ordered commits; Opening a PR"]
   n_n0 --> n_n1
   n_n1 --> n_n2
   n_n2 --> n_n3
@@ -732,7 +732,7 @@ flowchart TD
   n_swarm["Full swarm once at code-ready SHA; independent live proof"]
   n_gates{"Independent verdict, live lane, current green CI, receipts?"}
   n_fix["Fix blocking issue; major change full swarm; rebase/minor fix single verifier; wording-only none"]
-  n_prep["Verify the current head and actual target under the project's merge workflow"]
+  n_prep["Merge prep: rebase onto trunk; report new head; green CI"]
   n_trunk{"Trunk changes affect patch / checks?"}
   n_recheck["Rebase if needed or check merge result; third rebase hold"]
   n_merge["Owner merges verified patch"]
@@ -858,15 +858,15 @@ flowchart TD
 
 [Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/opening-a-pr.md) | [tools](https://opencode.ai/docs/tools/) · [permissions](https://opencode.ai/docs/permissions/)
 
-**Native.** Use the project’s PR workflow when the task calls for a PR. Opening a PR does not start babysit.
+**Preserved.** Native shell runs gh/origin and Git. Opening ready for review does not start babysit. The source describes Opening a PR as called at the end of other playbooks; read-only and explicit-stop paths do not invent PRs.
 
 ```mermaid
 flowchart TD
-  n_n0["Resolve the actual PR base and intended push remote"]
-  n_n1["Make coherent commits and inspect staged changes"]
-  n_n2["Use project title and template; include actual verification and remaining checks"]
-  n_n3["Stack follow-ups only when they depend on another PR"]
-  n_n4["Open ready after verification or draft when requested"]
+  n_n0["Work from git worktree off trunk; keep unrelated work out"]
+  n_n1["Rebase small, landable commits; /deslop before commit"]
+  n_n2["Title type(scope): subject; body under 40 lines; Why / What changed / Scope / Tradeoffs / Blast Radius / Verification"]
+  n_n3["Stack follow-ups by base branch"]
+  n_n4["Open ready for review: draft: false; gh pr create or origin pr create --status open"]
   n_n5["Opening a PR does not start a babysit"]
   n_n0 --> n_n1
   n_n1 --> n_n2
@@ -1015,13 +1015,13 @@ flowchart TD
 
 [Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/no-comments/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [permissions](https://opencode.ai/docs/permissions/) · [tools](https://opencode.ai/docs/tools/)
 
-**Native.** Register comment-sicko as a scoped subagent. Preserve useful decisions and constraints, remove redundant comments, and verify any imported edit in the parent.
+**Native.** Register comment-sicko as subagent mode; kickoff contains exact scope and worker rule file. Restrict to comment edits and flags, inspect diff in parent, reject application code changes, enforce exception list and exact MUST KILL claims. Parent fixes accepted issues within scope.
 
 ```mermaid
 flowchart TD
   n_n0["Spawn native subagent comment-sicko with scope"]
   n_n1["Inspect report and diff; reject scope escapes, application edits and unjustified flags"]
-  n_n2["Preserve non-obvious rationale and check suppressions for justification"]
+  n_n2["Validate exception-protected keeps and suppressions"]
   n_n3["Smallest in-scope root-cause fix; remove workaround; report outside-scope remainder"]
   n_n0 --> n_n1
   n_n1 --> n_n2
@@ -1177,7 +1177,7 @@ flowchart TD
   n_verify["Verify existing change, do not author over it"]
   n_live["Reproduce twice on real UI; screenshots/video/read-only state cross-check"]
   n_pass{"Confirmed repro?"}
-  n_fix["One bounded root-cause fix; practical regression tests; optional TDD"]
+  n_fix["One bounded root-cause fix; TDD when cheap; smoke blast radius"]
   n_after{"Before/after proof passes?"}
   n_draft["Draft PR only; thread evidence; no merge or deploy"]
   n_blocked["Stop/report evidence; no competing or unverified PR"]
