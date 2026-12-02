@@ -23,8 +23,8 @@ wording is still verified separately against `upstream/substitutions.yaml`.
   [2.4.3's agent loader][oc-agent-source]. The attached design proposes hidden seat agents. The port sets the model
   on the session so the configured agent's prompt and permissions still apply. Follow-up to an old seat ID
   restores its configured agent and retains the session's selected model.
-- pstack registers its two agent files (`poteto-agent.md`, `comment-sicko.md`) and generated role variants through `ctx.agent.transform`, the documented plugin path. OpenCode applies
-  configuration after plugins, as it does to built-in agents ([2.4.3 boot order][oc-plugin-order]): global
+- pstack registers `poteto-agent.md`, `comment-sicko.md`, and generated role variants through `ctx.agent.transform`.
+  OpenCode applies configuration after plugins, as it does to built-in agents ([2.4.3 boot order][oc-plugin-order]): global
   `permissions` follow each bundled agent's own rules, and `agents.<id>` rules follow both. A broad global allow can
   therefore loosen a bundled deny, as it can for `general`. During a pstack run, pstack's permission hook still
   denies `question` to the run's workers and child sessions. To keep another bundled deny, such as Comment Sicko's
@@ -51,7 +51,8 @@ wording is still verified separately against `upstream/substitutions.yaml`.
 - [Claude Agent][oc-claude-agent] references such as `claude-agent/opus#high` resolve and count as Anthropic, and a
   Claude Agent model named Fable is restricted outside panels like Anthropic's. The upstream defaults name Anthropic API
   model IDs, so `/setup-pstack` asks for a choice when Claude Agent is the only Claude route.
-- The role file lives at `pstack/models.json` inside the config directory returned by `opencode debug paths config` (`OPENCODE_CONFIG_DIR` when set, otherwise `opencode` under `XDG_CONFIG_HOME` or `~/.config`).
+- The role file is `pstack/models.json` under the directory printed by `opencode debug paths config`. OpenCode uses
+  `OPENCODE_CONFIG_DIR` when set, or the `opencode` subdirectory of `XDG_CONFIG_HOME` or `~/.config`.
 - Bundled skills keep upstream frontmatter that V2 accepts but does not interpret: `paths` on
   `typescript-best-practices`, and `icon` and `color` on `poteto-mode`. `typescript-best-practices` does not attach
   itself to TypeScript files; it also sets `disable-model-invocation: true`, so it loads only when it is named.

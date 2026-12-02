@@ -142,7 +142,7 @@ Principles are one-rule skills that `/poteto-mode` reads and cites in its replie
 | A question got treated as the next step of the last task | Say "new task", or say the turn doesn't need the mode. |
 | A new model choice had no effect | Check the role file with `pstack_models` (`read`). A value it cannot confirm falls back, and `pstack_spawn` says so. |
 | Runs cost more than expected | See the cost paragraph under Get set up. |
-| A skill didn't load on its own | Only `/setup-pstack` and the bundled dependency skills (`control-ui`, `control-cli`, `deslop`, `create-skill`) load from the user's words. The others load when the user types their `/command` or `@skill-id`, or when `/poteto-mode` runs them, and it doesn't run every skill. |
+| A skill didn't load on its own | Check the list of skills that load from your words in [Get set up](#get-set-up). For other skills, use the `/command`, mention `@skill-id`, or run the matching `/poteto-mode` playbook. |
 | Parallel agents overwrote each other | Give each agent its own worktree, or run them on remote OpenCode hosts, which each get their own machine. |
 | An overnight run moved but finished nothing | The pstack continuation needs a check that can pass or fail, not a duration. See [guide page 7](../../docs/guide/07-overnight.md). |
 | The reply claims success from a green build | Ask for the real command, flow, stored value, or profile. That's the prove-it-works principle. |
