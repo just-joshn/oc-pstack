@@ -141,7 +141,9 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
         const worker =
           (run ? await store.getWorker(run.id, input.sessionID) : undefined) ??
           (await store.workerForSession(input.sessionID))
-        let recorded = worker !== undefined && (worker.parentID === caller.id || run?.sessionID === caller.id)
+        let recorded =
+          worker !== undefined &&
+          (worker.parentID === caller.id || (run?.sessionID === caller.id && worker.runID === run.id))
         if (!recorded && worker) {
           const workerRun = await store.getRun(worker.runID)
           const workerOwner = workerRun
