@@ -19,11 +19,6 @@ import { boot, type Ctx, RELEASE_ACTION, type RunRecord, type RunStore, workerBo
 
 export const GRANT_ACTION = "pstack_grant"
 
-/**
- * OpenCode tools that change state without requesting a permission, so `permission.hook("evaluate")` never sees them.
- * Denied via session rules for read-only judges and enforced dynamically in `tool.hook("execute.before")` for held,
- * stopped, completed, and read-only workers.
- */
 export const UNCHECKED_WRITE_ACTIONS = [
   "opencode_worktree_create",
   "opencode_session_rename",
@@ -43,7 +38,6 @@ export const UNCHECKED_WRITE_ACTIONS = [
   "console_watch_unwatch",
 ] as const
 
-/** Cross-session transcript readers that call no permission check and could break Arena/Eval judge blinding. */
 export const BLINDING_READ_ACTIONS = ["opencode_session_search", "opencode_session_read"] as const
 
 const UNCHECKED_WRITE_SET: ReadonlySet<string> = new Set(UNCHECKED_WRITE_ACTIONS)
@@ -156,17 +150,12 @@ export class Authorization {
     event.message = frozenMessage(run)
   }
 
-  /** The run of a worker whose run is held, stopped or complete, where it must make zero writes. */
   private async frozenWorkerRun(sessionID: string) {
     const run = await this.runOf(sessionID)
     if (!run || (run.status !== "held" && run.status !== "stopped" && run.status !== "complete")) return undefined
     return (await this.isWorker(sessionID)) ? run : undefined
   }
 
-  /**
-   * Dynamic enforcement in `tool.hook("execute.before")` for tools that bypass `permission.assert` (direct and Code
-   * Mode), plus checkout-scoped `shell` and `cd` guards for placed workers.
-   */
   async checkTool(sessionID: string, tool: string, input: unknown) {
     const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
     const boundary = await workerBoundary(this.ctx, this.store, session)
@@ -178,21 +167,24 @@ export class Authorization {
       const run = await this.frozenWorkerRun(sessionID)
       if (run) throw new Error(frozenMessage(run))
     }
-    if (!session || !boundary?.directory) return
+    if (session && boundary?.directory)
+      await this.checkStartingDirectory(boundary.directory, session.location.directory, tool, input)
+  }
+
+  private async checkStartingDirectory(checkout: string, cwd: string, tool: string, input: unknown) {
     const options = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {}
     let target: unknown
     let message: string
     if (tool === "cd") {
       target = options.path ?? options.directory ?? options.dir
-      message = `This pstack worker must stay inside its own checkout at ${boundary.directory}.`
+      message = `This pstack worker must stay inside its own checkout at ${checkout}.`
     } else if (tool === "shell") {
-      // Native shell permission scans commands, but a placed worker also needs a checkout-scoped starting directory.
-      target = typeof options.workdir === "string" ? options.workdir : session.location.directory
-      message = `This pstack worker must start its shell in its own checkout at ${boundary.directory}.`
+      target = typeof options.workdir === "string" ? options.workdir : cwd
+      message = `This pstack worker must start its shell in its own checkout at ${checkout}.`
     } else return
     if (typeof target !== "string") return
-    const resolved = isMachinePath(target) ? target : path.resolve(session.location.directory, target)
-    if (!(await insideCanonical(boundary.directory, resolved))) throw new Error(message)
+    const resolved = isMachinePath(target) ? target : path.resolve(cwd, target)
+    if (!(await insideCanonical(checkout, resolved))) throw new Error(message)
   }
 
   forget(sessionID?: string) {

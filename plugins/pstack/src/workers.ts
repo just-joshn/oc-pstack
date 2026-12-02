@@ -189,10 +189,6 @@ const FULL_SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 
 const QUESTION_DENY = { action: "question", resource: "*", effect: "deny" } as const
 
-/**
- * OpenCode tools that change state or break blinding without requesting a permission, so the permission hook never sees
- * them. A deny rule on a tool's action removes the tool from the session, directly and in Code Mode.
- */
 const READ_ONLY_DENIES = [...UNCHECKED_WRITE_ACTIONS, ...BLINDING_READ_ACTIONS].map(
   (action) => ({ action, resource: "*", effect: "deny" }) as const,
 )
@@ -1409,6 +1405,10 @@ export class Workers {
     signal.throwIfAborted()
   }
 
+  private async activateHostLocation(client: ReturnType<typeof OpenCode.make>, sessionID: string, signal: AbortSignal) {
+    await this.remoteShell(client, sessionID, "git rev-parse --git-dir >/dev/null", signal)
+  }
+
   private async hostIdentity(client: ReturnType<typeof OpenCode.make>, directory: string, signal: AbortSignal) {
     const at = { location: { directory }, signal }
     const value = await client.rpc(PstackRpc).identity({}, at)
@@ -1455,9 +1455,8 @@ export class Workers {
       await client.session.remove({ sessionID }).catch(() => undefined)
     }
     try {
-      // Activate the location with a read-only check before verifying host identity and reading remotes.
       const expected = repositoryKey(repository)
-      await this.remoteShell(client, sessionID, "git rev-parse --git-dir >/dev/null", signal)
+      await this.activateHostLocation(client, sessionID, signal)
       await this.hostIdentity(client, directory, signal)
       // The verification session only needs fetch endpoints; strip URL user info before recording its output.
       const listFetchRemotes = String.raw`git remote -v | sed -nE '/ \(fetch\)$/ { s#(://)[^/@[:space:]]*@#\1#; p; }'`
@@ -1737,32 +1736,31 @@ export class Workers {
     this.remote.set(worker.id, { controller, listening })
     const transcript = () =>
       client.session.context({ sessionID: worker.id }) as Promise<ReadonlyArray<TranscriptMessage>>
+    let backoffMs = 1_000
+    const listen = async () => {
+      const events = client.event.subscribe({
+        types: ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"],
+        signal: controller.signal,
+      })
+      let connected = false
+      for await (const event of events) {
+        if (event.type === "server.connected") {
+          if (connected) continue
+          connected = true
+          backoffMs = 1_000
+          await this.relayFinished(worker, await transcript()).catch(() => undefined)
+          ready()
+          continue
+        }
+        if (event.data.sessionID !== worker.id) continue
+        await this.relayFinished(worker, await roundOf(transcript), event)
+      }
+    }
     void (async () => {
-      let backoffMs = 1_000
       while (!controller.signal.aborted) {
         const latest = await this.deps.store.getWorker(worker.runID, worker.id)
         if (!latest || latest.state === "removed" || latest.state === "lost") break
-        try {
-          const events = client.event.subscribe({
-            types: ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"],
-            signal: controller.signal,
-          })
-          let connected = false
-          for await (const event of events) {
-            if (event.type === "server.connected") {
-              if (connected) continue
-              connected = true
-              backoffMs = 1_000
-              await this.relayFinished(worker, await transcript()).catch(() => undefined)
-              ready()
-              continue
-            }
-            if (event.data.sessionID !== worker.id) continue
-            await this.relayFinished(worker, await roundOf(transcript), event)
-          }
-        } catch {
-          // A dropped stream reconnects below with backoff.
-        }
+        await listen().catch(() => undefined)
         if (controller.signal.aborted) break
         await delay(backoffMs, undefined, { signal: controller.signal }).catch(() => undefined)
         backoffMs = Math.min(backoffMs * 2, 15_000)
