@@ -116,7 +116,7 @@ test("a hold reaches a worker whose run was cached as active", async () => {
   expect((await decide(authorization, "ses_worker", "edit")).effect).toBe("deny")
 })
 
-test("checkTool blocks unchecked write tools for held/stopped workers and blinding reads for read-only judges", async () => {
+test("held workers cannot use unchecked write tools and read-only judges cannot read other sessions", async () => {
   const held = await setup("held")
   for (const tool of UNCHECKED_WRITE_ACTIONS)
     await expect(held.authorization.checkTool("ses_worker", tool, {})).rejects.toThrow("zero writes")

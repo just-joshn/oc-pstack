@@ -108,23 +108,18 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
         const canonicalCaller = await canonicalPath(caller.location.directory)
         let scopedDirectory = directory
         if (canonicalDirectory !== canonicalCaller) {
-          let inventory = await ctx.worktree.list({ projectID })
-          let match = (
-            await Promise.all(
-              inventory.map(async (entry) => ({ entry, canonical: await canonicalPath(entry.directory) })),
-            )
-          ).find((item) => item.canonical === canonicalDirectory)?.entry
-          if (!match) {
-            await ctx.worktree.refresh({ projectID })
-            inventory = await ctx.worktree.list({ projectID })
-            match = (
-              await Promise.all(
-                inventory.map(async (entry) => ({ entry, canonical: await canonicalPath(entry.directory) })),
-              )
-            ).find((item) => item.canonical === canonicalDirectory)?.entry
+          const findDirectory = async () => {
+            const inventory = await ctx.worktree.list({ projectID })
+            const paths = await Promise.all(inventory.map((entry) => canonicalPath(entry.directory)))
+            return inventory[paths.indexOf(canonicalDirectory)]?.directory
           }
-          if (!match) throw new Error("The directory is not a recorded checkout of the calling project.")
-          scopedDirectory = match.directory
+          let match = await findDirectory()
+          if (match === undefined) {
+            await ctx.worktree.refresh({ projectID })
+            match = await findDirectory()
+          }
+          if (match === undefined) throw new Error("The directory is not a recorded checkout of the calling project.")
+          scopedDirectory = match
         }
         if (input.action === "list") {
           const page = await ctx.session.list({

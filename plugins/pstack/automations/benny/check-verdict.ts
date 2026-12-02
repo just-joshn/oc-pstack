@@ -31,13 +31,11 @@ export function checkVerdict(thread: unknown, channel: string, root: string, aut
   for (const message of messages) {
     if (message.channel !== undefined && message.channel !== channel) return { status: "invalid" }
     if (message.ts === root || message.deleted === true || message.subtype === "message_deleted") continue
-    if (
-      typeof message.ts !== "string" ||
-      !timestamp.test(message.ts) ||
-      message.thread_ts !== root ||
-      (message.user !== undefined && typeof message.user !== "string") ||
-      (message.user === undefined && typeof message.bot_id !== "string" && typeof message.subtype !== "string")
-    )
+    const identified =
+      message.user === undefined
+        ? typeof message.bot_id === "string" || typeof message.subtype === "string"
+        : typeof message.user === "string"
+    if (typeof message.ts !== "string" || !timestamp.test(message.ts) || message.thread_ts !== root || !identified)
       return { status: "invalid" }
     if (message.user !== author || typeof message.text !== "string") continue
     const tokens = message.text.match(token)

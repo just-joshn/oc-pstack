@@ -538,7 +538,7 @@ function nearest(
   parsed: Exclude<Parsed, { kind: "alias" }>,
   catalog: readonly CatalogModel[],
   want: string | undefined,
-  options: { readonly allow?: (ref: ModelRef) => boolean } = {},
+  allow: (ref: ModelRef) => boolean,
 ): Concrete {
   const base =
     parsed.kind === "ref"
@@ -551,7 +551,7 @@ function nearest(
     const choice = chooseVariant(model.variants, target)
     if (!choice.ok) return []
     const ref = { providerID: model.providerID, id: model.id, ...(choice.variant ? { variant: choice.variant } : {}) }
-    if (options.allow && !options.allow(ref)) return []
+    if (!allow(ref)) return []
     return [{ ref, exact: model === base, effort: rankOf(choice.variant) ?? -1 }]
   })
   const ref = candidates.toSorted((a, b) => Number(b.exact) - Number(a.exact) || b.effort - a.effort)[0]?.ref
@@ -617,8 +617,7 @@ function omitModel(reason: string, value: string | undefined, notes: string[]): 
  */
 export function resolveRole(input: ResolveInput): Resolved {
   const notes: string[] = []
-  const rejected = input.rejected
-  const isRejected = (ref: ModelRef) => rejected?.has(formatRef(ref)) === true
+  const isRejected = (ref: ModelRef) => input.rejected?.has(formatRef(ref)) === true
   if (input.model !== undefined) {
     const parsed = parseValue(input.model)
     if (!parsed)
@@ -691,7 +690,7 @@ export function resolveRole(input: ResolveInput): Resolved {
   const familyTargets = [parsedFirst, ...(configured && fallback !== value ? [parseValue(fallback)] : [])]
   for (const target of familyTargets) {
     if (!target || target.kind === "alias") continue
-    const close = nearest(target, input.catalog, want, { allow })
+    const close = nearest(target, input.catalog, want, allow)
     if (close.ref) return { ref: close.ref, source: "fallback", value, notes: [...notes, ...close.notes] }
   }
   return omitModel(`no confirmed model for ${role}`, value, notes)
@@ -735,11 +734,11 @@ export function validateRoles(
         continue
       }
       if (parsed.variant === undefined) {
-        const ladder = model.variants.filter((variant) => {
+        const hasEffortVariant = model.variants.some((variant) => {
           const rank = rankOf(variant)
           return rank !== undefined && rank <= CEILING
         })
-        if (ladder.length > 0)
+        if (hasEffortVariant)
           problems.push({ role, value, problem: `needs a variant, one of ${model.variants.join(", ")}` })
         continue
       }

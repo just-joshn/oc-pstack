@@ -177,12 +177,11 @@ export class Authorization {
         )
     }
     if (tool === "cd" && boundary?.directory && session) {
-      const candidate =
+      const options =
         typeof input === "object" && input !== null
-          ? ((input as { path?: unknown; directory?: unknown; dir?: unknown }).path ??
-            (input as { directory?: unknown }).directory ??
-            (input as { dir?: unknown }).dir)
+          ? (input as { path?: unknown; directory?: unknown; dir?: unknown })
           : undefined
+      const candidate = options?.path ?? options?.directory ?? options?.dir
       if (typeof candidate === "string") {
         const resolved = isMachinePath(candidate) ? candidate : path.resolve(session.location.directory, candidate)
         if (!(await insideCanonical(boundary.directory, resolved)))

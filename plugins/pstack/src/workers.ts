@@ -197,7 +197,6 @@ const READ_ONLY_DENIES = [...UNCHECKED_WRITE_ACTIONS, ...BLINDING_READ_ACTIONS].
   (action) => ({ action, resource: "*", effect: "deny" }) as const,
 )
 
-/** A worker keeps its caller's rules, never asks the operator, and a read-only one loses unchecked writes and session search. */
 type PermissionRule = { readonly action: string; readonly resource: string; readonly effect: "allow" | "deny" | "ask" }
 
 const workerPermissions = (caller: { readonly permissions?: ReadonlyArray<PermissionRule> }, readOnly: boolean) => [
@@ -1683,17 +1682,16 @@ export class Workers {
       running.map(async (worker) => {
         if (!worker.host) {
           await this.ctx.session.interrupt({ sessionID: worker.id, resume: false })
-          return []
+          return
         }
         const client = this.remoteClient(worker)
         await client.session.interrupt({ sessionID: worker.id, resume: false })
         const jobs = await client.experimental.job.list({ sessionID: worker.id, descendants: true, status: "running" })
         await Promise.all(jobs.map((job) => client.experimental.job.cancel({ id: job.id })))
-        return []
       }),
     )
     return results.flatMap((result, index) =>
-      result.status === "rejected" ? [`${running[index]!.id}: ${errorText(result.reason)}`] : result.value,
+      result.status === "rejected" ? [`${running[index]!.id}: ${errorText(result.reason)}`] : [],
     )
   }
 

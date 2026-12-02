@@ -391,7 +391,7 @@ describe("resolution", () => {
     ).toThrow("already rejected")
   })
 
-  test("toggle-only thinking models can be written without a variant without hitting a catch-22", () => {
+  test("a toggle-only thinking model does not require a variant in the role file", () => {
     const toggleCatalog = catalogFrom([
       {
         providerID: "custom",

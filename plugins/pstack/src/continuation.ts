@@ -42,7 +42,6 @@ export class Continuation {
     private readonly cleanupStopped?: (run: RunRecord) => Promise<void>,
   ) {}
 
-  /** Clears active-tick tracking once a session finishes or interrupts a turn. */
   sessionSettled(sessionID: string) {
     for (const key of this.activeTimerTicks) if (key.startsWith(`${sessionID}:`)) this.activeTimerTicks.delete(key)
   }
@@ -253,10 +252,6 @@ export class Continuation {
     )
   }
 
-  private async isArmed(run: RunRecord, sessionID: string, automationID: string) {
-    return (await this.armedAutomation(run, sessionID, automationID)) !== undefined
-  }
-
   /**
    * A hold can arrive after OpenCode has queued a wake but before its model turn. The context hook also runs for each
    * tool-driven step of a round, so a round that has started keeps its steps even if it closed its own run.
@@ -270,21 +265,21 @@ export class Continuation {
       if (message.role !== "user") continue
       const metadata = message.metadata
       const wake = metadata?.["pstack-wake"]
+      const marker = isRecord(wake) ? wake : undefined
       const idle = metadata?.source === "pstack" && typeof metadata.round === "number"
-      const runID = isRecord(wake) ? wake.runID : idle ? metadata.runID : undefined
+      const runID = marker ? marker.runID : idle ? metadata.runID : undefined
       if (typeof runID !== "string") continue
+      const automationID = typeof marker?.automationID === "string" ? marker.automationID : undefined
       const run = await this.store.getRun(runID)
       const active =
         run !== undefined &&
-        (isRecord(wake) && typeof wake.automationID === "string"
-          ? await this.isArmed(run, event.sessionID, wake.automationID)
+        (automationID !== undefined
+          ? (await this.armedAutomation(run, event.sessionID, automationID)) !== undefined
           : run.status === "active" && run.wake.idle && run.sessionID === event.sessionID)
-      if (!active) {
-        if (isRecord(wake) && typeof wake.automationID === "string")
-          this.activeTimerTicks.delete(`${event.sessionID}:${wake.automationID}`)
-        event.messages[index] = Message.user("This queued pstack wake was cancelled. End this turn without doing work.")
-        cancelled = true
-      }
+      if (active) continue
+      if (automationID !== undefined) this.activeTimerTicks.delete(`${event.sessionID}:${automationID}`)
+      event.messages[index] = Message.user("This queued pstack wake was cancelled. End this turn without doing work.")
+      cancelled = true
     }
     if (!cancelled) return
     for (const tool of Object.keys(event.tools)) delete event.tools[tool]

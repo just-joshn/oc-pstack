@@ -44,14 +44,13 @@ export function variantID(base: string, role: Role, options: { seat?: number; ef
   return options.effort ? `${base}-${slug(role)}-${options.effort}` : `${base}-${slug(role)}`
 }
 
-/** Every variant the current role file defines, resolved against `catalog`. A role that cannot resolve is skipped. */
-export async function computeVariants(
-  ctx: Ctx,
-  preloaded?: {
-    readonly roleFile: Awaited<ReturnType<typeof readRoleFile>>
-    readonly models: Awaited<ReturnType<Ctx["model"]["list"]>>
-  },
-): Promise<RoleVariant[]> {
+type RoleModelInputs = {
+  readonly roleFile: Awaited<ReturnType<typeof readRoleFile>>
+  readonly models: Awaited<ReturnType<Ctx["model"]["list"]>>
+}
+
+/** Every variant the current role file defines. A role that cannot resolve is skipped. */
+export async function computeVariants(ctx: Ctx, preloaded?: RoleModelInputs): Promise<RoleVariant[]> {
   const [roleFile, models] = preloaded
     ? [preloaded.roleFile, preloaded.models]
     : await Promise.all([readRoleFile(), ctx.model.list()])
@@ -115,10 +114,7 @@ export class RoleAgents {
   }
 
   /** Recomputes from the role file and catalog; reloads the registry when anything changed. */
-  async refresh(preloaded?: {
-    readonly roleFile: Awaited<ReturnType<typeof readRoleFile>>
-    readonly models: Awaited<ReturnType<Ctx["model"]["list"]>>
-  }) {
+  async refresh(preloaded?: RoleModelInputs) {
     const next = await computeVariants(this.ctx, preloaded)
     if (fingerprint(next) === fingerprint(this.variants)) return false
     this.variants = next

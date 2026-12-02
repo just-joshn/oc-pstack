@@ -89,17 +89,13 @@ async function setup(ctx: Plugin.Context) {
     ].join("\n")
   }
   const standDown = async (run: RunRecord) => {
-    const [grants, halted] = await Promise.allSettled([store.revokeGrants(run.id), workers.halt(run, STAND_DOWN(run))])
+    const [grants, stopped] = await Promise.allSettled([
+      store.revokeGrants(run.id),
+      run.status === "complete" ? workers.interruptRunning(run) : workers.halt(run, STAND_DOWN(run)),
+    ])
     return [
       ...(grants.status === "rejected" ? [`grant revocation failed: ${String(grants.reason)}`] : []),
-      ...(halted.status === "rejected" ? [String(halted.reason)] : halted.value),
-    ]
-  }
-  const completeRun = async (run: RunRecord) => {
-    const [grants, interrupted] = await Promise.allSettled([store.revokeGrants(run.id), workers.interruptRunning(run)])
-    return [
-      ...(grants.status === "rejected" ? [`grant revocation failed: ${String(grants.reason)}`] : []),
-      ...(interrupted.status === "rejected" ? [String(interrupted.reason)] : interrupted.value),
+      ...(stopped.status === "rejected" ? [String(stopped.reason)] : stopped.value),
     ]
   }
   const continuation = new Continuation(ctx, store, async (run) => {
@@ -177,7 +173,7 @@ async function setup(ctx: Plugin.Context) {
       if (!OPEN_STATUSES.has(run.status)) await mode.endRun(run)
     },
     held: standDown,
-    completed: completeRun,
+    completed: standDown,
     paused: (run) => workers.interruptRunning(run),
     recordAutomation: (run, automationID, purpose) => continuation.record(run, automationID, purpose),
     disarmAutomation: (run, automationID, reason) => continuation.disarmOne(run, automationID, reason),

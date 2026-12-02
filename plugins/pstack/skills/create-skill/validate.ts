@@ -53,14 +53,13 @@ function supportingPaths(markdown: string) {
 function namedSkills(markdown: string) {
   const ids = new Set<string>()
   for (const line of prose(markdown))
-    for (const match of line.matchAll(/(?:\*\*([a-z0-9]+(?:-[a-z0-9]+)*)\*\*|`([a-z0-9]+(?:-[a-z0-9]+)*)`) skill\b/g))
-      ids.add((match[1] ?? match[2])!)
+    for (const match of line.matchAll(/(\*\*|`)([a-z0-9]+(?:-[a-z0-9]+)*)\1 skill\b/g)) ids.add(match[2]!)
   return ids
 }
 
 /**
- * Validates a SKILL.md: its ID and metadata, its relative links and supporting paths, and the skills it names. Named
- * skills resolve against `skillRoots`, which default to the directory holding this skill's own directory.
+ * Validates a skill's ID, metadata, relative paths, and named skills. The default roots are the directory containing
+ * the skill's directory and pstack's bundled skills directory.
  */
 export async function validateSkill(file: string, skillRoots?: readonly string[]): Promise<string[]> {
   const problems: string[] = []
