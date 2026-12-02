@@ -7,12 +7,13 @@
  * Each shipped path is compared with what `scripts/vendor.ts` currently builds for it. Pass every edited file in one
  * call: token allow entries for new text may only hold once all of their rules exist. Every changed hunk becomes one
  * exact-match rule (count 1), widened with context lines until it matches once, and is appended to
- * upstream/substitutions.yaml. The build is then rerun and must reproduce every edited file byte for byte.
+ * upstream/substitutions.yaml after the candidate build reproduces every edited file byte for byte.
  */
-import { readFile, writeFile } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import { readFile, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { parseArgs } from "node:util"
-import { build, loadRevisions, loadSubstitutions, occurrences, ROOT } from "./vendor.ts"
+import { build, loadRevisions, occurrences, ROOT, type Substitutions } from "./vendor.ts"
 
 const SUBSTITUTIONS = path.join(ROOT, "upstream", "substitutions.yaml")
 
@@ -73,7 +74,8 @@ async function main() {
   if (!values.id || !values.spec || !values.why || positionals.length === 0)
     throw new Error("usage: --id <prefix> --spec <reference> --why <reason> <shipped path>...")
   const revisions = await loadRevisions()
-  const substitutions = await loadSubstitutions()
+  const yaml = await readFile(SUBSTITUTIONS, "utf8")
+  const substitutions = Bun.YAML.parse(yaml) as Substitutions
   const ids = new Set(substitutions.rules.map((rule) => rule.id))
   const result = await build(revisions, substitutions)
   const entries: string[] = []
@@ -153,20 +155,28 @@ async function main() {
     console.log("no changes")
     return
   }
-  const yaml = await readFile(SUBSTITUTIONS, "utf8")
   const marker = "\nallow:\n"
   const at = yaml.indexOf(marker)
   if (at === -1) throw new Error("substitutions.yaml has no top-level allow key")
   // No blank line may follow an entry: it would become part of a `|+` block above it.
-  await writeFile(SUBSTITUTIONS, `${yaml.slice(0, at).replace(/\n+$/, "")}\n${entries.join("\n")}${yaml.slice(at)}`)
-  const rebuilt = await build(revisions, await loadSubstitutions())
+  const candidate = `${yaml.slice(0, at).replace(/\n+$/, "")}\n${entries.join("\n")}${yaml.slice(at)}`
+  const rebuilt = await build(revisions, Bun.YAML.parse(candidate) as Substitutions)
   const problems = [...rebuilt.problems]
   for (const [destination, text] of edited) {
     const bytes = rebuilt.outputs.get(destination)?.bytes
     if (!bytes || new TextDecoder().decode(bytes) !== text)
       problems.push(`${destination}: rebuild differs from the edit`)
   }
-  if (problems.length > 0) throw new Error(`Rules appended, but the rebuild has problems:\n${problems.join("\n")}`)
+  if (problems.length > 0) throw new Error(`Rules not appended; the rebuild has problems:\n${problems.join("\n")}`)
+  const temporary = `${SUBSTITUTIONS}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temporary, candidate, { flag: "wx" })
+    if ((await readFile(SUBSTITUTIONS, "utf8")) !== yaml)
+      throw new Error("Substitutions changed during derivation. Run the command again.")
+    await rename(temporary, SUBSTITUTIONS)
+  } finally {
+    await rm(temporary, { force: true })
+  }
   console.log(`appended ${entries.length} rule(s); rebuild reproduces ${edited.size} file(s)`)
 }
 
