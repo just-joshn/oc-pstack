@@ -223,6 +223,31 @@ test("a scheduled timer wakes only the original run with its current predicate a
   ).toBe(false)
 }, 90_000)
 
+test("a recorded native timer delivers its original prompt through the run's queue", async () => {
+  const owner = await newSession("native timer owner")
+  await promptAndWait(server, owner.id, call("pstack_run", { action: "start", goal: "watch CI" }))
+  const heartbeat = await server.client.experimental.automation.create({
+    sessionID: owner.id,
+    name: "native timer",
+    trigger: { type: "at", at: "in 5 seconds" },
+    action: { type: "prompt", prompt: "REPLY native-timer-fired" },
+  })
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_run", { action: "automation", automation: heartbeat.id, purpose: "watch CI" }),
+  )
+  const run = (await pstackStatus(server, owner.id)).run!
+  const delivered = await eventually(async () =>
+    (await server.client.session.context({ sessionID: owner.id })).find(
+      (message) => message.type === "user" && message.text === "REPLY native-timer-fired",
+    ),
+  )
+  expect(delivered).toMatchObject({
+    metadata: { "pstack-wake": { runID: run.id, automationID: heartbeat.id } },
+  })
+}, 90_000)
+
 test("deleting a session deletes its run's automations, so nothing wakes a session that is gone", async () => {
   const session = await newSession("deleted")
   await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "babysit" }))

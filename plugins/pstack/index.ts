@@ -77,8 +77,6 @@ async function setup(ctx: Plugin.Context) {
     if (potetoChanged && !reloaded) await ctx.agent.reload()
   }
 
-  // ---- state and controllers
-  const continuation = new Continuation(ctx, store)
   const authorization = new Authorization(ctx, store)
   const modelsText = async () => {
     const roleFile = await readRoleFile()
@@ -91,18 +89,22 @@ async function setup(ctx: Plugin.Context) {
     ].join("\n")
   }
   const standDown = async (run: RunRecord) => {
-    await store.revokeGrants(run.id)
-    return workers.halt(run, STAND_DOWN(run))
+    const [grants, halted] = await Promise.allSettled([store.revokeGrants(run.id), workers.halt(run, STAND_DOWN(run))])
+    return [
+      ...(grants.status === "rejected" ? [`grant revocation failed: ${String(grants.reason)}`] : []),
+      ...(halted.status === "rejected" ? [String(halted.reason)] : halted.value),
+    ]
   }
+  const continuation = new Continuation(ctx, store, async (run) => {
+    const failures = await standDown(run)
+    if (failures.length) throw new Error(`Could not stand down run ${run.id}: ${failures.join("; ")}`)
+  })
   const mode = new ModeController(ctx, {
     store,
     modelsText,
     onRunClosed: async (run) => {
-      await continuation.disarm(run, `run ${run.status}`)
-      if (run.status === "stopped") {
-        const failures = await standDown(run)
-        if (failures.length) throw new Error(`Could not stand down run ${run.id}: ${failures.join("; ")}`)
-      }
+      if (run.status === "stopped") await continuation.cleanStop(run)
+      else await continuation.disarm(run, `run ${run.status}`)
     },
   })
   const ensureRun = async (sessionID: string) => {
@@ -118,7 +120,6 @@ async function setup(ctx: Plugin.Context) {
     location: (directory, agentID, signal) => readWorkerLocation(ctx, directory, agentID, signal),
   })
 
-  // ---- resources
   await registerSkills(ctx, skills)
   await registerAgents(ctx, agents, (agent) => (agent.id === "poteto-agent" ? potetoModel : undefined))
   await roleAgents.register()
@@ -159,7 +160,6 @@ async function setup(ctx: Plugin.Context) {
     return findCollisions(ctx, { skills, agents, commands }, directory)
   }
 
-  // ---- tools
   await workers.registerTool()
   await registerHistoryTool(ctx, store, workers)
   await registerRunTool(ctx, store, {
@@ -184,7 +184,6 @@ async function setup(ctx: Plugin.Context) {
   })
   await authorization.registerGrantTool()
 
-  // ---- hooks
   await ctx.session.hook("experimental.idle", (event) => continuation.idle(event.sessionID, event.background))
   await ctx.session.hook("context", async (event) => {
     await mode.contextHook(event)
@@ -207,7 +206,6 @@ async function setup(ctx: Plugin.Context) {
   })
   await ctx.permission.hook("evaluate", (event) => authorization.evaluate(event))
 
-  // ---- status and provisioned worker control
   await ctx.rpc.register(PstackRpc, {
     identity: async () => ({ ...release, workerRules: WORKER_RULES_PATH }),
     workerTree: async (input) => {
@@ -251,11 +249,11 @@ async function setup(ctx: Plugin.Context) {
         }
         await workers.onEvent(event)
         if (event.type === "session.deleted") {
-          const run = await store.runForSession(ctx, event.data.sessionID)
-          await continuation.sessionDeleted(event.data.sessionID)
-          if (run && run.sessionID === event.data.sessionID && !run.mirrored)
-            await standDown({ ...run, status: "stopped" })
-          authorization.forget(event.data.sessionID)
+          try {
+            await continuation.sessionDeleted(event.data.sessionID)
+          } finally {
+            authorization.forget(event.data.sessionID)
+          }
         }
       } catch (error) {
         console.warn("pstack: event handling failed", event.type, error)

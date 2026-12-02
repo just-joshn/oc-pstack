@@ -92,15 +92,16 @@ export class ModeController {
     )
   }
 
-  /** Closes the session's open run, if any, before a new one starts. */
   private async supersede(sessionID: string) {
     const mode = await this.deps.store.getMode(sessionID)
     if (!mode?.runID) return mode
     const previous = await this.deps.store.getRun(mode.runID)
+    if (previous?.stopCleanupPending) await this.deps.onRunClosed(previous)
     if (previous && OPEN_STATUSES.has(previous.status)) {
       const closed = await this.deps.store.updateRun(previous.id, (run) => ({
         ...run,
         status: "stopped",
+        stopCleanupPending: true,
         reason: "superseded by a new /poteto-mode run",
         wake: { ...run.wake, idle: false },
       }))

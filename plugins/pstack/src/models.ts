@@ -69,8 +69,6 @@ export const formatRef = (ref: Pick<ModelRef, "providerID" | "id"> & { readonly 
 
 const rankOf = (variant: string | undefined) => (variant === undefined ? undefined : RANK[variant])
 
-// ------------------------------------------------------------------------------------------------- role file
-
 export interface RoleFile {
   readonly path: string
   readonly exists: boolean
@@ -290,8 +288,6 @@ async function assertRoleFileEdit(ctx: Ctx, context: ToolContext, file: string) 
   await ctx.permission.assert({ ...invocation, action: "edit", resources: [resource], save: [resource] })
 }
 
-// ------------------------------------------------------------------------------------------------- catalog
-
 /** The fields of the server's `Model.Info` that resolution reads. */
 export interface ModelInfoLike {
   readonly id: string
@@ -409,8 +405,6 @@ export function catalogFrom(infos: readonly ModelInfoLike[]): CatalogModel[] {
       }
     })
 }
-
-// ------------------------------------------------------------------------------------------------- values
 
 export type Parsed =
   | { readonly kind: "alias"; readonly alias: "auto" | "inherit-parent" }
@@ -692,8 +686,6 @@ export function resolveRole(input: ResolveInput): Resolved {
   return omitModel(`no confirmed model for ${role}`, value, notes)
 }
 
-// ------------------------------------------------------------------------------------------------- write validation
-
 export interface WriteProblem {
   readonly role: string
   readonly value?: string
@@ -756,8 +748,6 @@ export function validateRoles(
   }
   return problems
 }
-
-// ------------------------------------------------------------------------------------------------- pstack_models
 
 export const ModelsInput = Schema.Struct({
   action: Schema.Literals(["detect", "read", "write"]).annotate({

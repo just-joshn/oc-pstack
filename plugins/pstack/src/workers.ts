@@ -43,6 +43,7 @@ import { PstackRpc, release } from "./rpc.js"
 import {
   boot,
   type Ctx,
+  OPEN_STATUSES,
   reportedProgress,
   type RunRecord,
   type RunStore,
@@ -144,8 +145,6 @@ export function parseWorkerOptions(options: Readonly<Record<string, unknown>>): 
   return { hosts: parsed, subagentDepth: depth }
 }
 
-// ------------------------------------------------------------------------------------------------- identifiers
-
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 /** OpenCode's sortable identifier layout: 12 hex digits of time and counter, then 14 base62 characters. */
@@ -170,8 +169,6 @@ export const newSessionID = () => `ses_${identifier(Date.now(), randomBytes(14),
 export function relayMessageID(created: number, seed: string) {
   return `msg_${identifier(created, createHash("sha256").update(seed).digest(), false)}`
 }
-
-// ------------------------------------------------------------------------------------------------- helpers
 
 async function git(cwd: string, args: readonly string[], signal: AbortSignal) {
   const { stdout } = await exec("git", ["-C", cwd, ...args], { timeout: 60_000, signal })
@@ -322,8 +319,6 @@ function usesLegacyRoleAgent(agent: string | undefined, worker: WorkerRecord) {
   const role = worker.role.replaceAll(/[^a-z0-9-]+/g, "-")
   return agent === `pstack-${worker.agent}-${role}-${worker.seat ?? 1}`
 }
-
-// ------------------------------------------------------------------------------------------------- tool
 
 export const SpawnInput = Schema.Struct({
   agent: Schema.String.annotate({
@@ -587,7 +582,8 @@ export class Workers {
           ? `Session ${input.sessionID} is not a worker of the current session.`
           : `Session ${caller.id} is not part of pstack run ${input.run}.`,
       )
-    const owner = run ?? (await this.deps.ensureRun(caller.id))
+    const fresh = !input.run && !input.sessionID && run?.sessionID === caller.id && !OPEN_STATUSES.has(run.status)
+    const owner = !run || fresh ? await this.deps.ensureRun(caller.id) : run
     if (owner.status !== "active")
       throw new Error(`Run ${owner.id} is ${owner.status}; no workers can start or resume.`)
     if (owner.mirrored) await this.assertDepth(caller.id)
@@ -727,10 +723,9 @@ export class Workers {
     ].join("\n")
   }
 
-  /** The worker session's selected model, as OpenCode stored it. A model-resolve hook can still route a request elsewhere. */
   /**
    * The worker's model: the one set on its session, otherwise the one its agent carries (a role variant's). With
-   * neither, the child inherits the parent's at run time.
+   * neither, the child inherits the parent's at run time. A model-resolve hook can still route a request elsewhere.
    */
   private async readBack(sessionID: string, agentModel?: ModelRef) {
     const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
@@ -1208,8 +1203,6 @@ export class Workers {
     }
   }
 
-  // ----------------------------------------------------------------------------------------------- remote hosts
-
   private client(host: HostOption) {
     return OpenCode.make({ baseUrl: host.url, ...(host.headers ? { headers: host.headers } : {}) })
   }
@@ -1684,8 +1677,6 @@ export class Workers {
     // A stream that never confirms its connection still lets the spawn go on after a bounded wait.
     return Promise.race([listening, new Promise<void>((resolve) => setTimeout(resolve, 10_000))])
   }
-
-  // ----------------------------------------------------------------------------------------------- events
 
   /** Records a local worker's lifecycle and relays an unlinked worker's rounds. Linked children report natively. */
   async onEvent(event: {

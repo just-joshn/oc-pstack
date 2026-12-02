@@ -50,6 +50,7 @@ export interface RunRecord {
   /** On a worker host the root belongs to another service; only that original root controls the run. */
   readonly mirrored?: true
   readonly status: RunStatus
+  readonly stopCleanupPending?: true
   readonly reason?: string
   readonly goal?: string
   readonly playbook?: string
@@ -132,6 +133,7 @@ export interface AutomationRecord {
   readonly purpose: string
   readonly trigger?: "timer" | "event"
   readonly state: "armed" | "disarmed"
+  readonly deletePending?: true
   readonly reason?: string
   readonly created: number
   readonly updated: number
@@ -310,9 +312,9 @@ export class RunStore {
     return this.withModeChange(sessionID, async () => {
       const mode = await this.getMode(sessionID)
       const existing = mode?.runID ? await this.getRun(mode.runID) : undefined
-      if (existing) return existing
+      if (existing && OPEN_STATUSES.has(existing.status)) return existing
       const run = await this.createRun(sessionID)
-      await this.putMode(sessionID, { mode: mode?.mode ?? null, runID: run.id })
+      await this.putMode(sessionID, { mode: mode?.mode === "persistent" ? "persistent" : null, runID: run.id })
       return run
     })
   }
@@ -430,6 +432,8 @@ export class RunStore {
     return serialize(keys.run(runID), async () => {
       if ((await this.getRun(runID))?.status !== "active") throw new Error(`Run ${runID} is no longer active.`)
       const recorded = await this.listAutomations(runID)
+      if (recorded.some((entry) => entry.id === automation.id && entry.state === "disarmed"))
+        throw new Error(`Automation ${automation.id} was already disarmed.`)
       if (
         recorded.some(
           (entry) => entry.state === "armed" && entry.trigger === automation.trigger && entry.id !== automation.id,
@@ -488,8 +492,6 @@ export class RunStore {
     for (const [sessionID, indexed] of this.workerIndex) if (indexed.runID === runID) this.workerIndex.delete(sessionID)
   }
 }
-
-// ------------------------------------------------------------------------------------------------- pstack_run
 
 export const RUN_ACTIONS = [
   "start",
