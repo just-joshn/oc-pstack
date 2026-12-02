@@ -11,9 +11,16 @@ import { rmSync } from "node:fs"
 import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir, userInfo } from "node:os"
 import path from "node:path"
-import { EFFORTS, type Effort, renderRoleFile, roleFilePath, ROLES, writeRoleFile } from "../../src/models"
-import { PACKAGE_ROOT, run, type Server, startServer } from "../integration/harness"
-import { admitPlaybookModel, E2E_MODEL, playbookModel } from "./model"
+import {
+  EFFORTS,
+  type Effort,
+  renderRoleFile,
+  roleFilePath,
+  ROLES,
+  writeRoleFile,
+} from "../../plugins/pstack/src/models.js"
+import { PACKAGE_ROOT, REPO_ROOT, run, type Server, startServer } from "../integration/harness.js"
+import { admitPlaybookModel, E2E_MODEL, playbookModel } from "./model.js"
 
 export const E2E_REPO = process.env.OC_PSTACK_E2E_GITHUB_REPO ?? ""
 export { E2E_MODEL }
@@ -40,12 +47,18 @@ export function installedPackage() {
       BUN_INSTALL_CACHE_DIR: path.join(work, "cache"),
     }
     await run("bun", ["pm", "pack", "--destination", work, "--quiet"], PACKAGE_ROOT, env)
-    const tarball = path.join(work, (await readdir(work)).find((name) => name.endsWith(".tgz"))!)
+    const tarball = path.join(
+      work,
+      (await readdir(work)).find((name) => name.endsWith(".tgz"))!,
+    )
     const app = path.join(work, "app")
     await mkdir(app)
-    await writeFile(path.join(app, "package.json"), JSON.stringify({ name: "e2e-consumer", private: true, type: "module" }))
+    await writeFile(
+      path.join(app, "package.json"),
+      JSON.stringify({ name: "e2e-consumer", private: true, type: "module" }),
+    )
     await run("bun", ["add", tarball], app, env)
-    return realpath(path.join(app, "node_modules", "oc-pstack"))
+    return realpath(path.join(app, "node_modules", "opencode-pstack"))
   })()
   return installed
 }
@@ -93,7 +106,7 @@ async function confinedGitHub(root: string) {
     [
       "#!/bin/sh",
       `OC_PSTACK_E2E_REPO=${JSON.stringify(E2E_REPO)} OC_PSTACK_E2E_REAL_GH=${JSON.stringify(realGh)} OC_PSTACK_E2E_GH_CONFIG=${JSON.stringify(ghConfig)} OC_PSTACK_E2E_REAL_HOME=${JSON.stringify(realHome)} \\`,
-      `  exec bun ${JSON.stringify(path.join(PACKAGE_ROOT, "test", "e2e", "gh-confined.ts"))} "$@"`,
+      `  exec bun ${JSON.stringify(path.join(REPO_ROOT, "test", "e2e", "gh-confined.ts"))} "$@"`,
       "",
     ].join("\n"),
   )
@@ -151,37 +164,38 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
   const plugin = await installedPackage()
   const realHome = await realpath(userInfo().homedir)
   const url = `https://github.com/${E2E_REPO}`
-  const start = (pluginConfig: unknown, projectFiles?: Record<string, string>) => startServer({
-    model: E2E_MODEL,
-    service: true,
-    plugin: pluginConfig,
-    clone: `${url}.git`,
-    ...(projectFiles ? { projectFiles } : {}),
-    gitconfig: (root) => {
-      const helper = path.join(root, "bin", "git-credential-e2e")
-      return [
-        "[user]",
-        "\tname = oc-pstack e2e",
-        "\temail = e2e@example.invalid",
-        "[credential]",
-        "\tuseHttpPath = true",
-        ...[url, `${url}.git`].flatMap((entry) => [`[credential "${entry}"]`, "\thelper =", `\thelper = !${helper}`]),
-        "",
-      ].join("\n")
-    },
-    env: (root) => ({
-      PATH: `${path.join(root, "bin")}:${process.env.PATH ?? ""}`,
-      ...options.env?.(root),
-    }),
-    config: {
-      permissions: [...confinementPermissions(realHome), ...(options.permissions ?? [])],
-      ...options.config,
-    },
-    // The confinement files must exist before the clone, which already uses the scoped credential helper.
-    prepare: async (root) => {
-      await confinedGitHub(root)
-    },
-  })
+  const start = (pluginConfig: unknown, projectFiles?: Record<string, string>) =>
+    startServer({
+      model: E2E_MODEL,
+      service: true,
+      plugin: pluginConfig,
+      clone: `${url}.git`,
+      ...(projectFiles ? { projectFiles } : {}),
+      gitconfig: (root) => {
+        const helper = path.join(root, "bin", "git-credential-e2e")
+        return [
+          "[user]",
+          "\tname = oc-pstack e2e",
+          "\temail = e2e@example.invalid",
+          "[credential]",
+          "\tuseHttpPath = true",
+          ...[url, `${url}.git`].flatMap((entry) => [`[credential "${entry}"]`, "\thelper =", `\thelper = !${helper}`]),
+          "",
+        ].join("\n")
+      },
+      env: (root) => ({
+        PATH: `${path.join(root, "bin")}:${process.env.PATH ?? ""}`,
+        ...options.env?.(root),
+      }),
+      config: {
+        permissions: [...confinementPermissions(realHome), ...(options.permissions ?? [])],
+        ...options.config,
+      },
+      // The confinement files must exist before the clone, which already uses the scoped credential helper.
+      prepare: async (root) => {
+        await confinedGitHub(root)
+      },
+    })
   const configureRoles = async (server: Server) => {
     const info = await admitPlaybookModel(server)
     const roles = options.roles ?? e2eRoles(info.variants.map((variant) => variant.id))
@@ -199,12 +213,14 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
           package: plugin,
           options: {
             subagent_depth: 2,
-            hosts: [{
-              name: "e2e-host",
-              url: host.baseUrl,
-              directory: host.project,
-              headers: { authorization: `Basic ${btoa(`opencode:${host.password}`)}` },
-            }],
+            hosts: [
+              {
+                name: "e2e-host",
+                url: host.baseUrl,
+                directory: host.project,
+                headers: { authorization: `Basic ${btoa(`opencode:${host.password}`)}` },
+              },
+            ],
           },
         }
       : plugin

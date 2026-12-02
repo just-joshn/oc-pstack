@@ -5,8 +5,24 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { access, mkdir, readFile, realpath, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { renderRoleFile } from "../../src/models"
-import { at, call, eventually, PACKAGE_ROOT, promptAndWait, pstackStatus, resultText, run, type Server, settle, startServer, texts, toolCalls } from "./harness"
+import { renderRoleFile } from "../../plugins/pstack/src/models.js"
+import {
+  at,
+  call,
+  eventually,
+  PACKAGE_ROOT,
+  ranOn,
+  promptAndWait,
+  pstackStatus,
+  resultText,
+  run,
+  type Server,
+  settle,
+  startServer,
+  texts,
+  toolCalls,
+} from "./harness.js"
+import { scriptedProvider } from "./scripted-model.js"
 
 const ROLES: Record<string, string[]> = {
   "feature, refactoring": ["scripted/tiered#xhigh"],
@@ -25,22 +41,31 @@ let server: Server
 
 beforeAll(async () => {
   host = await startServer({ plugin: { package: PACKAGE_ROOT, options: { subagent_depth: 2 } } })
-  const origin = path.join(host.root, "origin.git")
-  await run("git", ["init", "--quiet", "--bare", "--initial-branch=main", origin], host.project, host.env)
-  await run("git", ["remote", "add", "origin", origin], host.project, host.env)
-  await run("git", ["push", "--quiet", "-u", "origin", "main"], host.project, host.env)
+  const sharedRepo = path.join(host.root, "shared.git")
+  await run("git", ["init", "--quiet", "--bare", "--initial-branch=main", sharedRepo], host.project, host.env)
+  await run("git", ["remote", "add", "host-source", sharedRepo], host.project, host.env)
+  await run("git", ["push", "--quiet", "-u", "host-source", "main"], host.project, host.env)
   server = await startServer({
-    clone: origin,
+    clone: sharedRepo,
     plugin: {
       package: PACKAGE_ROOT,
       options: {
         subagent_depth: 1,
-        hosts: [{ name: "box", url: host.baseUrl, directory: host.project, headers: { authorization: `Basic ${btoa(`opencode:${host.password}`)}` } }],
+        hosts: [
+          {
+            name: "box",
+            url: host.baseUrl,
+            directory: host.project,
+            headers: { authorization: `Basic ${btoa(`opencode:${host.password}`)}` },
+          },
+        ],
       },
     },
     env: (root) => ({ TMPDIR: root }),
     homeFiles: { ".config/opencode/pstack/models.json": renderRoleFile("large", ROLES) },
   })
+  await git(server.project, "remote", "rename", "origin", "publish")
+  await git(server.project, "remote", "add", "other", path.join(server.root, "other.git"))
   const config = JSON.parse(await readFile(server.configFile, "utf8"))
   const models = config.providers.scripted.models
   models["claude-fable-5-2"] = models.tiered
@@ -55,10 +80,11 @@ afterAll(async () => {
 })
 
 const newSession = (title: string) => server.client.session.create({ ...at(server), title })
-const exists = (file: string) => access(file).then(
-  () => true,
-  () => false,
-)
+const exists = (file: string) =>
+  access(file).then(
+    () => true,
+    () => false,
+  )
 const git = (cwd: string, ...args: string[]) => run("git", args, cwd, server.env)
 
 /**
@@ -66,13 +92,25 @@ const git = (cwd: string, ...args: string[]) => run("git", args, cwd, server.env
  * left out: a spawn call's input and result quote the brief and name the report tag.
  */
 async function reports(target: Server, sessionID: string, token: string, tag: string) {
-  return (await texts(target, sessionID)).filter((message) => message.type !== "assistant" && message.text.includes(tag) && message.text.includes(token))
+  return (await texts(target, sessionID)).filter(
+    (message) => message.type !== "assistant" && message.text.includes(tag) && message.text.includes(token),
+  )
 }
 
 test("a role spawn runs the native subagent on the role's model and reports back exactly once", async () => {
   const owner = await newSession("role worker")
   const token = "alpha-report-7f3"
-  await promptAndWait(server, owner.id, call("pstack_spawn", { agent: "general", description: "role worker", role: "bug-fix", readOnly: true, prompt: `REPLY ${token}` }))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "general",
+      description: "role worker",
+      role: "bug-fix",
+      readOnly: true,
+      prompt: `REPLY ${token}`,
+    }),
+  )
   const spawn = (await toolCalls(server, owner.id, "pstack_spawn"))[0]!
   expect(spawn.state.status, resultText(spawn)).toBe("completed")
   const worker = String(spawn.state.metadata?.sessionID)
@@ -82,14 +120,67 @@ test("a role spawn runs the native subagent on the role's model and reports back
   expect(resultText(spawn)).toContain("Model: scripted/tiered#high (from role file: scripted/tiered#high)")
   const child = await server.client.session.get({ sessionID: worker })
   expect(child.parentID).toBe(owner.id)
-  expect(child.model).toMatchObject({ providerID: "scripted", id: "tiered", variant: "high" })
+  // The role's native agent variant carries the model; nothing is pinned on the session.
+  expect(child.agent).toBe("general-bug-fix")
+  expect(child.model).toBeUndefined()
+  expect(await ranOn(server, worker)).toBe("scripted/tiered#high")
   const first = (await server.client.session.context({ sessionID: worker })).find((message) => message.type === "user")
   expect(first && "text" in first ? first.text : "").toContain(token)
-  expect(first && "text" in first ? first.text : "").toStartWith(`Read ${path.join(PACKAGE_ROOT, "skills", "poteto-mode", "worker.md")} before anything else.\n`)
+  expect(first && "text" in first ? first.text : "").toStartWith(
+    `Read ${path.join(PACKAGE_ROOT, "skills", "poteto-mode", "worker.md")} before anything else.\n`,
+  )
 
   expect(await reports(server, owner.id, token, "<background-result")).toHaveLength(1)
   const status = await pstackStatus(server, owner.id)
-  expect(status.workers.find((entry) => entry.id === worker)).toMatchObject({ state: "idle", placement: "here", linked: true, model: "scripted/tiered#high" })
+  expect(status.workers.find((entry) => entry.id === worker)).toMatchObject({
+    state: "idle",
+    placement: "here",
+    linked: true,
+    model: "scripted/tiered#high",
+  })
+}, 90_000)
+
+test("a follow-up migrates a legacy seat agent without changing its session or model", async () => {
+  const owner = await newSession("legacy worker")
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "poteto-agent",
+      description: "role worker",
+      role: "bug-fix",
+      readOnly: true,
+      prompt: "REPLY original",
+    }),
+  )
+  const [spawn] = await toolCalls(server, owner.id, "pstack_spawn")
+  expect(spawn?.state.status).toBe("completed")
+  const worker = String(spawn?.state.metadata?.sessionID)
+  await settle(server, [owner.id, worker])
+  // Legacy builds ran a hidden seat agent and set the selected model on the session.
+  await server.client.session.switchAgent({ sessionID: worker, agent: "pstack-poteto-agent-bug-fix-1" })
+  await server.client.session.switchModel({
+    sessionID: worker,
+    model: { providerID: "scripted", id: "tiered", variant: "high" },
+  })
+
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "poteto-agent",
+      sessionID: worker,
+      description: "follow up",
+      prompt: "REPLY resumed",
+    }),
+  )
+  await settle(server, [owner.id, worker])
+  const result = (await toolCalls(server, owner.id, "pstack_spawn")).at(-1)
+  expect(result?.state.metadata).toMatchObject({ sessionID: worker, model: "scripted/tiered#high" })
+  const session = await server.client.session.get({ sessionID: worker })
+  expect(session.agent).toBe("poteto-agent")
+  expect(await ranOn(server, worker)).toBe("scripted/tiered#high")
+  expect(await reports(server, owner.id, "resumed", "<background-result")).toHaveLength(1)
 }, 90_000)
 
 test("a worktree spawn places the linked child before its first prompt, closed to the parent checkout", async () => {
@@ -101,7 +192,17 @@ test("a worktree spawn places the linked child before its first prompt, closed t
     call("write", { path: "own.txt", content: "yes" }),
     `REPLY ${token}`,
   ].join("\n")
-  await promptAndWait(server, owner.id, call("pstack_spawn", { agent: "general", description: "placed worker", role: "bug-fix", name: "placed-check", prompt: brief }))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "general",
+      description: "placed worker",
+      role: "bug-fix",
+      name: "placed-check",
+      prompt: brief,
+    }),
+  )
   const spawn = (await toolCalls(server, owner.id, "pstack_spawn"))[0]!
   expect(spawn.state.status, resultText(spawn)).toBe("completed")
   const worker = String(spawn.state.metadata?.sessionID)
@@ -113,6 +214,7 @@ test("a worktree spawn places the linked child before its first prompt, closed t
   expect(sha).toBe(await git(server.project, "rev-parse", "HEAD"))
   const child = await server.client.session.get({ sessionID: worker })
   expect(child.parentID).toBe(owner.id)
+  expect(child.agent).toBe("general-bug-fix")
   expect(await realpath(child.location.directory)).toBe(directory)
 
   // The child's first productive step already ran in the worktree, at the recorded SHA.
@@ -136,14 +238,29 @@ test("a worktree spawn places the linked child before its first prompt, closed t
 
   // Moving the child before its first prompt sent the parent nothing; only the finished round reports.
   expect(await reports(server, owner.id, token, "<background-result")).toHaveLength(1)
-  expect((await texts(server, owner.id)).filter((message) => message.type !== "assistant" && message.text.includes("<background-result"))).toHaveLength(1)
+  expect(
+    (await texts(server, owner.id)).filter(
+      (message) => message.type !== "assistant" && message.text.includes("<background-result"),
+    ),
+  ).toHaveLength(1)
   const status = await pstackStatus(server, owner.id)
-  expect(status.workers.find((entry) => entry.id === worker)).toMatchObject({ state: "idle", placement: "worktree", linked: true, directory, sha, branch })
+  expect(status.workers.find((entry) => entry.id === worker)).toMatchObject({
+    state: "idle",
+    placement: "worktree",
+    linked: true,
+    directory,
+    sha,
+    branch,
+  })
 
-  await promptAndWait(server, owner.id, [
-    call("pstack_history", { action: "context", sessionID: worker }),
-    call("pstack_history", { action: "worktrees" }),
-  ].join("\n"))
+  await promptAndWait(
+    server,
+    owner.id,
+    [
+      call("pstack_history", { action: "context", sessionID: worker }),
+      call("pstack_history", { action: "worktrees" }),
+    ].join("\n"),
+  )
   const [transcript, inventory] = await toolCalls(server, owner.id, "pstack_history")
   expect(resultText(transcript!)).toContain(token)
   expect(resultText(inventory!)).toContain(directory)
@@ -152,12 +269,64 @@ test("a worktree spawn places the linked child before its first prompt, closed t
   const script = path.join(PACKAGE_ROOT, "skills", "poteto-mode", "scripts", "worktree-audit.sh")
   const audit = await run("bash", [script, "-b", "main", "--sessions-json", inventoryFile], server.project, server.env)
   const row = audit.split("\n").find((line) => line.endsWith(`\t${directory}`))
-  expect(row).toContain("\tverify-recent-chat\t")
+  // The child wrote an untracked file there: uncommitted data is held for a decision, never bucketed safe.
+  expect(row).toContain("\tscratch:1\t")
+  expect(row).toContain("\thold-scratch\t")
   await promptAndWait(server, worker, call("shell", { command: "pwd", workdir: server.project }))
   const wrongDirectory = (await toolCalls(server, worker, "shell")).at(-1)!
   expect(wrongDirectory.state.status).toBe("error")
   expect(resultText(wrongDirectory)).toContain("must start its shell in its own checkout")
 }, 120_000)
+
+test("a placed worker uses the destination agent's model and permissions on its first turn", async () => {
+  const directory = path.join(server.root, "destination-agent")
+  await git(server.project, "worktree", "add", "-q", "-b", "destination-agent", directory)
+  const agents = path.join(directory, ".opencode", "agents")
+  await mkdir(agents, { recursive: true })
+  const model = { providerID: "scripted", id: "destination", variant: "xhigh" }
+  const tiered = scriptedProvider(server.model.baseURL).scripted.models.tiered
+  await writeFile(
+    path.join(directory, ".opencode", "opencode.jsonc"),
+    JSON.stringify({ providers: { scripted: { models: { [model.id]: tiered } } } }),
+  )
+  await writeFile(
+    path.join(agents, "general.md"),
+    [
+      "---",
+      "mode: subagent",
+      "model: scripted/destination#xhigh",
+      "permissions:",
+      '  - {action: skill, resource: "tdd", effect: deny}',
+      "---",
+      "The destination's own instructions.",
+    ].join("\n"),
+  )
+
+  const owner = await newSession("destination agent")
+  await server.client.session.switchModel({
+    sessionID: owner.id,
+    model: { providerID: "scripted", id: "tiered", variant: "medium" },
+  })
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "general",
+      description: "verify destination agent",
+      directory,
+      readOnly: true,
+      prompt: call("skill", { id: "tdd" }),
+    }),
+  )
+  const [spawn] = await toolCalls(server, owner.id, "pstack_spawn")
+  expect(spawn?.state.status, spawn && resultText(spawn)).toBe("completed")
+  const worker = String(spawn?.state.metadata?.sessionID)
+  await settle(server, [owner.id, worker])
+  const session = await server.client.session.get({ sessionID: worker })
+  expect(session.agent).toBe("general")
+  expect(await ranOn(server, worker)).toBe("scripted/destination#xhigh")
+  expect((await toolCalls(server, worker, "skill"))[0]?.state.status).toBe("error")
+}, 90_000)
 
 test("a directory spawn checks the prepared checkout and its ref before anything starts", async () => {
   const prepared = path.join(path.dirname(server.project), "prepared checkout")
@@ -168,14 +337,34 @@ test("a directory spawn checks the prepared checkout and its ref before anything
   await git(unrelated, "commit", "-q", "--allow-empty", "-m", "other")
 
   const owner = await newSession("directory")
+  const model = { providerID: "scripted", id: "tiered", variant: "medium" }
+  await server.client.session.switchModel({ sessionID: owner.id, model })
   await promptAndWait(
     server,
     owner.id,
     [
-      call("pstack_spawn", { agent: "general", description: "prepared", directory: prepared, ref: "main", prompt: "REPLY prepared-report" }),
-      call("pstack_spawn", { agent: "general", description: "bad ref", directory: prepared, ref: "no-such-ref", prompt: "REPLY never" }),
+      call("pstack_spawn", {
+        agent: "general",
+        description: "prepared",
+        directory: prepared,
+        ref: "main",
+        prompt: "REPLY prepared-report",
+      }),
+      call("pstack_spawn", {
+        agent: "general",
+        description: "bad ref",
+        directory: prepared,
+        ref: "no-such-ref",
+        prompt: "REPLY never",
+      }),
       call("pstack_spawn", { agent: "general", description: "unrelated", directory: unrelated, prompt: "REPLY never" }),
-      call("pstack_spawn", { agent: "general", description: "two places", directory: prepared, worktree: true, prompt: "REPLY never" }),
+      call("pstack_spawn", {
+        agent: "general",
+        description: "two places",
+        directory: prepared,
+        worktree: true,
+        prompt: "REPLY never",
+      }),
     ].join("\n"),
   )
   const [ok, badRef, foreign, both] = await toolCalls(server, owner.id, "pstack_spawn")
@@ -189,16 +378,22 @@ test("a directory spawn checks the prepared checkout and its ref before anything
   expect(both?.state.status).toBe("error")
   expect(resultText(both!)).toContain("Choose one placement")
   await settle(server, [owner.id, String(ok!.state.metadata?.sessionID)])
+  // No role and no agent model: the child inherits the parent's model.
+  expect(await ranOn(server, String(ok!.state.metadata?.sessionID))).toBe("scripted/tiered#medium")
   // Only the started worker has a record; refused spawns left nothing behind.
   const status = await pstackStatus(server, owner.id)
   expect(status.workers.map((entry) => entry.placement)).toEqual(["directory"])
 
   const foreignSession = await server.client.session.create({ ...at(server, unrelated), title: "other repository" })
   await promptAndWait(server, foreignSession.id, "REPLY unrelated-private-transcript")
-  await promptAndWait(server, owner.id, [
-    call("pstack_history", { action: "list", directory: unrelated }),
-    call("pstack_history", { action: "context", sessionID: foreignSession.id }),
-  ].join("\n"))
+  await promptAndWait(
+    server,
+    owner.id,
+    [
+      call("pstack_history", { action: "list", directory: unrelated }),
+      call("pstack_history", { action: "context", sessionID: foreignSession.id }),
+    ].join("\n"),
+  )
   const reads = await toolCalls(server, owner.id, "pstack_history")
   expect(reads.map((entry) => entry.state.status)).toEqual(["error", "error"])
   expect(resultText(reads[1]!)).not.toContain("unrelated-private-transcript")
@@ -206,7 +401,11 @@ test("a directory spawn checks the prepared checkout and its ref before anything
 
 test("a failed worker round is recorded as failed", async () => {
   const owner = await newSession("failing worker")
-  await promptAndWait(server, owner.id, call("pstack_spawn", { agent: "general", description: "failing worker", prompt: "SCRIPTED-ERROR" }))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", { agent: "general", description: "failing worker", prompt: "SCRIPTED-ERROR" }),
+  )
   const spawn = (await toolCalls(server, owner.id, "pstack_spawn"))[0]!
   const worker = String(spawn.state.metadata?.sessionID)
   await settle(server, [owner.id, worker])
@@ -219,14 +418,18 @@ test("Arena can give a candidate a separate temporary output directory outside G
   const output = path.join(server.root, "proposal")
   await Promise.all([mkdir(location), mkdir(output)])
   const owner = await server.client.session.create({ ...at(server, location), title: "write a proposal" })
-  await promptAndWait(server, owner.id, call("pstack_spawn", {
-    agent: "general",
-    description: "write one proposal",
-    role: "arena runners",
-    seat: 1,
-    directory: output,
-    prompt: `${call("write", { path: "proposal.md", content: "One concise design." })}\nREPLY proposal-ready`,
-  }))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "general",
+      description: "write one proposal",
+      role: "arena runners",
+      seat: 1,
+      directory: output,
+      prompt: `${call("write", { path: "proposal.md", content: "One concise design." })}\nREPLY proposal-ready`,
+    }),
+  )
   const [spawn] = await toolCalls(server, owner.id, "pstack_spawn")
   expect(spawn?.state.status, resultText(spawn!)).toBe("completed")
   expect(spawn?.state.metadata).toMatchObject({ independent: true, directory: output })
@@ -242,14 +445,20 @@ test("a cancelled worker is recorded as interrupted, and a deleted one as remove
     server,
     owner.id,
     [
-      call("pstack_spawn", { agent: "general", description: "long worker", prompt: `${call("shell", { command: "sleep 30" })}\nREPLY never` }),
+      call("pstack_spawn", {
+        agent: "general",
+        description: "long worker",
+        prompt: `${call("shell", { command: "sleep 30" })}\nREPLY never`,
+      }),
       call("pstack_spawn", { agent: "general", description: "doomed worker", prompt: "REPLY doomed" }),
     ].join("\n"),
   )
   const [long, doomed] = await toolCalls(server, owner.id, "pstack_spawn")
   const longID = String(long!.state.metadata?.sessionID)
   const doomedID = String(doomed!.state.metadata?.sessionID)
-  await eventually(async () => ((await toolCalls(server, longID, "shell")).some((part) => part.state.status === "running") ? true : undefined))
+  await eventually(async () =>
+    (await toolCalls(server, longID, "shell")).some((part) => part.state.status === "running") ? true : undefined,
+  )
   await server.client.session.interrupt({ sessionID: longID })
   await settle(server, [owner.id, longID, doomedID])
   await server.client.session.remove({ sessionID: doomedID })
@@ -260,11 +469,19 @@ test("a cancelled worker is recorded as interrupted, and a deleted one as remove
   expect(status.workers.find((entry) => entry.id === longID)?.state).toBe("interrupted")
 }, 90_000)
 
-test("a remote host worker runs on the host and each report is relayed to its parent exactly once", async () => {
+test("a remote host worker uses the same repository under different remote names and relays reports once", async () => {
   const owner = await newSession("remote")
   const token = "remote-report-c4e"
-  const sha = await git(server.project, "rev-parse", "origin/main")
-  const remoteSpawn = { agent: "general", description: "remote worker", role: "bug-fix", host: "auto", ref: "main", sha, prompt: `REPLY ${token}` }
+  const sha = await git(server.project, "rev-parse", "publish/main")
+  const remoteSpawn = {
+    agent: "general",
+    description: "remote worker",
+    role: "bug-fix",
+    host: "auto",
+    ref: "main",
+    sha,
+    prompt: `REPLY ${token}`,
+  }
   await promptAndWait(server, owner.id, call("pstack_spawn", remoteSpawn))
   const spawn = (await toolCalls(server, owner.id, "pstack_spawn"))[0]!
   expect(spawn.state.status, resultText(spawn)).toBe("completed")
@@ -279,11 +496,18 @@ test("a remote host worker runs on the host and each report is relayed to its pa
   expect(await git(host.project, "branch", "--show-current")).toBe("main")
   const branch = await git(directory, "branch", "--show-current")
   expect(branch).toStartWith("pstack/")
-  expect((await pstackStatus(server, owner.id)).workers.find((entry) => entry.id === worker)).toMatchObject({ ref: "refs/heads/main", sha, directory, branch })
+  expect((await pstackStatus(server, owner.id)).workers.find((entry) => entry.id === worker)).toMatchObject({
+    ref: "refs/heads/main",
+    sha,
+    directory,
+    branch,
+  })
   expect(remote.model).toMatchObject({ providerID: "scripted", id: "tiered", variant: "high" })
   await expect(server.client.session.get({ sessionID: worker })).rejects.toBeDefined()
 
-  await eventually(async () => ((await reports(server, owner.id, token, "<pstack-worker-result")).length > 0 ? true : undefined))
+  await eventually(async () =>
+    (await reports(server, owner.id, token, "<pstack-worker-result")).length > 0 ? true : undefined,
+  )
   await settle(server, [owner.id])
   await settle(host, [worker])
   const relayed = await reports(server, owner.id, token, "<pstack-worker-result")
@@ -292,8 +516,19 @@ test("a remote host worker runs on the host and each report is relayed to its pa
 
   // A follow-up reaches the same remote session, and its report is relayed once too.
   const second = "remote-second-d1"
-  await promptAndWait(server, owner.id, call("pstack_spawn", { agent: "general", description: "remote worker", sessionID: worker, prompt: `REPLY ${second}` }))
-  await eventually(async () => ((await reports(server, owner.id, second, "<pstack-worker-result")).length > 0 ? true : undefined))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "general",
+      description: "remote worker",
+      sessionID: worker,
+      prompt: `REPLY ${second}`,
+    }),
+  )
+  await eventually(async () =>
+    (await reports(server, owner.id, second, "<pstack-worker-result")).length > 0 ? true : undefined,
+  )
   await settle(server, [owner.id])
   expect(await reports(server, owner.id, second, "<pstack-worker-result")).toHaveLength(1)
   expect(await reports(server, owner.id, token, "<pstack-worker-result")).toHaveLength(1)
@@ -301,39 +536,74 @@ test("a remote host worker runs on the host and each report is relayed to its pa
   // Only the session that spawned it can send it work.
   const runID = (await pstackStatus(server, owner.id)).run!.id
   const receipt = "refs/heads/main already published at verified SHA"
-  await promptAndWait(server, owner.id, call("pstack_spawn", {
-    agent: "general",
-    description: "remote progress",
-    sessionID: worker,
-    prompt: `${call("pstack_run", { action: "update", run: runID, checkpoint: sha, receipt })}\nREPLY remote-progress`,
-  }))
-  await eventually(async () => ((await reports(server, owner.id, "remote-progress", "<pstack-worker-result")).length > 0 ? true : undefined))
-  await promptAndWait(server, owner.id, [
-    call("pstack_run", { action: "status" }),
-    call("pstack_history", { action: "context", sessionID: worker }),
-  ].join("\n"))
-  expect((await pstackStatus(server, owner.id)).workers.find((entry) => entry.id === worker)).toMatchObject({ checkpoint: sha, receipts: [receipt] })
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "general",
+      description: "remote progress",
+      sessionID: worker,
+      prompt: `${call("pstack_run", { action: "update", run: runID, checkpoint: sha, receipt })}\nREPLY remote-progress`,
+    }),
+  )
+  await eventually(async () =>
+    (await reports(server, owner.id, "remote-progress", "<pstack-worker-result")).length > 0 ? true : undefined,
+  )
+  await promptAndWait(
+    server,
+    owner.id,
+    [call("pstack_run", { action: "status" }), call("pstack_history", { action: "context", sessionID: worker })].join(
+      "\n",
+    ),
+  )
+  expect((await pstackStatus(server, owner.id)).workers.find((entry) => entry.id === worker)).toMatchObject({
+    checkpoint: sha,
+    receipts: [receipt],
+  })
   expect(resultText((await toolCalls(server, owner.id, "pstack_history"))[0]!)).toContain("remote-progress")
   const stranger = await newSession("stranger")
-  await promptAndWait(server, stranger.id, call("pstack_spawn", { agent: "general", description: "hijack", sessionID: worker, run: runID, prompt: "REPLY hijacked" }))
+  await promptAndWait(
+    server,
+    stranger.id,
+    call("pstack_spawn", {
+      agent: "general",
+      description: "hijack",
+      sessionID: worker,
+      run: runID,
+      prompt: "REPLY hijacked",
+    }),
+  )
   const hijack = (await toolCalls(server, stranger.id, "pstack_spawn"))[0]!
   expect(hijack.state.status).toBe("error")
   expect(resultText(hijack)).toContain(`Session ${worker} is not a worker of the current session.`)
 
   // An unknown host is refused with the configured names.
-  await promptAndWait(server, owner.id, call("pstack_spawn", { agent: "general", description: "nowhere", host: "nope", prompt: "REPLY never" }))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", { agent: "general", description: "nowhere", host: "nope", prompt: "REPLY never" }),
+  )
   const unknown = (await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!
   expect(resultText(unknown)).toContain("No host named nope. Configured: box.")
 
   await promptAndWait(server, owner.id, call("pstack_spawn", { ...remoteSpawn, sha: "a".repeat(40) }))
   const stale = (await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!
   expect(resultText(stale)).toContain(`refs/heads/main is at ${sha}, expected ${"a".repeat(40)}`)
+  await git(server.project, "config", "remote.pushDefault", "other")
+  try {
+    await promptAndWait(server, owner.id, call("pstack_spawn", remoteSpawn))
+    const mismatch = (await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!
+    expect(mismatch.state.status).toBe("error")
+    expect(resultText(mismatch)).toContain("no fetch remote matching the caller's push repository")
+  } finally {
+    await git(server.project, "config", "--unset", "remote.pushDefault")
+  }
   expect((await pstackStatus(server, owner.id)).workers).toHaveLength(1)
 }, 120_000)
 
 test("a remote owner's nested worker stays in the root run and cannot write after its hold", async () => {
   const owner = await newSession("remote nesting")
-  const sha = await git(server.project, "rev-parse", "origin/main")
+  const sha = await git(server.project, "rev-parse", "publish/main")
   await promptAndWait(server, owner.id, call("pstack_run", { action: "start", goal: "test remote stop" }))
   const runID = (await pstackStatus(server, owner.id)).run!.id
   const nested = call("pstack_spawn", {
@@ -342,34 +612,46 @@ test("a remote owner's nested worker stays in the root run and cannot write afte
     run: runID,
     prompt: "REPLY leaf-ready",
   })
-  await promptAndWait(server, owner.id, call("pstack_spawn", {
-    agent: "poteto-agent",
-    description: "remote checkout owner",
-    role: "bug-fix",
-    host: "box",
-    ref: "main",
-    sha,
-    prompt: `${nested}\nREPLY remote-nesting-done`,
-  }))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "poteto-agent",
+      description: "remote checkout owner",
+      role: "bug-fix",
+      host: "box",
+      ref: "main",
+      sha,
+      prompt: `${nested}\nREPLY remote-nesting-done`,
+    }),
+  )
   const [spawn] = await toolCalls(server, owner.id, "pstack_spawn")
   expect(spawn?.state.status, resultText(spawn!)).toBe("completed")
   const worker = String(spawn?.state.metadata?.sessionID)
-  await eventually(async () => ((await reports(server, owner.id, "remote-nesting-done", "<pstack-worker-result")).length > 0 ? true : undefined))
+  await eventually(async () =>
+    (await reports(server, owner.id, "remote-nesting-done", "<pstack-worker-result")).length > 0 ? true : undefined,
+  )
   const [leaf] = await toolCalls(host, worker, "pstack_spawn")
   expect(leaf?.state.status, resultText(leaf!)).toBe("completed")
   const child = String(leaf?.state.metadata?.sessionID)
   const checkout = String(leaf?.state.metadata?.directory)
   await settle(host, [worker, child])
   await promptAndWait(server, owner.id, call("pstack_run", { action: "status" }))
-  expect(resultText((await toolCalls(server, owner.id, "pstack_run")).at(-1)!)).toContain(`${child} general "nested test worker"`)
+  expect(resultText((await toolCalls(server, owner.id, "pstack_run")).at(-1)!)).toContain(
+    `${child} general "nested test worker"`,
+  )
 
   await promptAndWait(server, owner.id, call("pstack_run", { action: "hold", reason: "operator hold" }))
   expect(resultText((await toolCalls(server, owner.id, "pstack_run")).at(-1)!)).not.toContain("Could not confirm")
   for (const id of [worker, child]) {
-    await promptAndWait(host, id, [
-      call("pstack_run", { action: "start", goal: "must not create a new run" }),
-      call("write", { path: "must-not-write.txt", content: "held" }),
-    ].join("\n"))
+    await promptAndWait(
+      host,
+      id,
+      [
+        call("pstack_run", { action: "start", goal: "must not create a new run" }),
+        call("write", { path: "must-not-write.txt", content: "held" }),
+      ].join("\n"),
+    )
     expect(resultText((await toolCalls(host, id, "pstack_run")).at(-1)!)).toContain("The parent owns this run")
     expect(resultText((await toolCalls(host, id, "write")).at(-1)!)).toContain("zero writes")
   }
@@ -385,18 +667,37 @@ test("read-only workers can read but cannot write, run shell, or delegate", asyn
     call("subagent", { agent: "general", description: "must not spawn", prompt: "REPLY bad" }),
     "REPLY judged",
   ].join("\n")
-  await promptAndWait(server, owner.id, call("pstack_spawn", { agent: "general", description: "read-only judge", readOnly: true, prompt }))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", { agent: "general", description: "read-only judge", readOnly: true, prompt }),
+  )
   const [spawn] = await toolCalls(server, owner.id, "pstack_spawn")
   expect(spawn?.state.status, resultText(spawn!)).toBe("completed")
   const id = String(spawn?.state.metadata?.sessionID)
   await settle(server, [owner.id, id])
   const calls = await toolCalls(server, id)
   expect(calls.map((entry) => [entry.name, entry.state.status])).toEqual([
-    ["read", "completed"], ["write", "error"], ["shell", "error"], ["subagent", "error"],
+    ["read", "completed"],
+    ["write", "error"],
+    ["shell", "error"],
+    ["subagent", "error"],
   ])
   expect(await exists(path.join(server.project, "judge.txt"))).toBe(false)
-  await promptAndWait(server, owner.id, call("pstack_spawn", { agent: "general", description: "ineligible judge", role: "arena cross-judge pool", seat: 1, prompt }))
-  expect(resultText((await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!)).toContain("confirmed different model vendor")
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "general",
+      description: "ineligible judge",
+      role: "arena cross-judge pool",
+      seat: 1,
+      prompt,
+    }),
+  )
+  expect(resultText((await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!)).toContain(
+    "confirmed different model vendor",
+  )
 }, 90_000)
 
 test("arena rejects same-vendor Fable/Opus and admits a judge from another known vendor", async () => {
@@ -405,30 +706,42 @@ test("arena rejects same-vendor Fable/Opus and admits a judge from another known
     title: "vendor independence",
     model: { providerID: "scripted", id: "claude-fable-5-2", variant: "high" },
   })
-  const judge = (model: string) => call("pstack_spawn", {
-    agent: "explore",
-    description: "arena judge",
-    role: "arena cross-judge pool",
-    model,
-    prompt: "REPLY independent",
-  })
-  await promptAndWait(server, owner.id, [
-    judge("scripted/claude-opus-5-5#high"),
-    judge("scripted/gemini-4-neon#high"),
-  ].join("\n"))
+  const judge = (model: string) =>
+    call("pstack_spawn", {
+      agent: "explore",
+      description: "arena judge",
+      role: "arena cross-judge pool",
+      model,
+      prompt: "REPLY independent",
+    })
+  await promptAndWait(
+    server,
+    owner.id,
+    [judge("scripted/claude-opus-5-5#high"), judge("scripted/gemini-4-neon#high")].join("\n"),
+  )
   const [same, other] = await toolCalls(server, owner.id, "pstack_spawn")
   expect(same?.state.status).toBe("error")
   expect(resultText(same!)).toContain("confirmed different model vendor")
   expect(other?.state.status, resultText(other!)).toBe("completed")
   const worker = String(other?.state.metadata?.sessionID)
   await settle(server, [owner.id, worker])
-  expect((await pstackStatus(server, owner.id)).workers).toMatchObject([{ id: worker, readOnly: true, model: "scripted/gemini-4-neon#high" }])
+  expect((await pstackStatus(server, owner.id)).workers).toMatchObject([
+    { id: worker, readOnly: true, model: "scripted/gemini-4-neon#high" },
+  ])
 }, 90_000)
 
 test("an unlinked worker past the configured depth is refused before anything starts", async () => {
   const owner = await newSession("depth")
   const nested = call("pstack_spawn", { agent: "general", description: "too deep", host: "box", prompt: "REPLY never" })
-  await promptAndWait(server, owner.id, call("pstack_spawn", { agent: "poteto-agent", description: "nesting worker", prompt: `${nested}\nREPLY nested-done` }))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "poteto-agent",
+      description: "nesting worker",
+      prompt: `${nested}\nREPLY nested-done`,
+    }),
+  )
   const spawn = (await toolCalls(server, owner.id, "pstack_spawn"))[0]!
   expect(spawn.state.status, resultText(spawn)).toBe("completed")
   const worker = String(spawn.state.metadata?.sessionID)
@@ -436,5 +749,7 @@ test("an unlinked worker past the configured depth is refused before anything st
   const refused = (await toolCalls(server, worker, "pstack_spawn"))[0]!
   expect(refused.state.status).toBe("error")
   expect(resultText(refused)).toContain("Subagent depth limit reached (1)")
-  expect((await host.client.session.list({ directory: host.project })).data.some((session) => session.title === "too deep")).toBe(false)
+  expect(
+    (await host.client.session.list({ directory: host.project })).data.some((session) => session.title === "too deep"),
+  ).toBe(false)
 }, 90_000)

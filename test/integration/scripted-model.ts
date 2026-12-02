@@ -15,7 +15,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 export interface ChatMessage {
   readonly role: string
   readonly content?: unknown
-  readonly tool_calls?: ReadonlyArray<{ readonly id: string; readonly function: { readonly name: string; readonly arguments: string } }>
+  readonly tool_calls?: ReadonlyArray<{
+    readonly id: string
+    readonly function: { readonly name: string; readonly arguments: string }
+  }>
   readonly tool_call_id?: string
 }
 
@@ -47,7 +50,9 @@ export const textOf = (content: unknown): string =>
     : Array.isArray(content)
       ? content
           .map((part: unknown) =>
-            typeof part === "object" && part !== null && (part as { type?: unknown }).type === "text" ? String((part as { text?: unknown }).text ?? "") : "",
+            typeof part === "object" && part !== null && (part as { type?: unknown }).type === "text"
+              ? String((part as { text?: unknown }).text ?? "")
+              : "",
           )
           .join("\n")
       : ""
@@ -68,7 +73,9 @@ export function currentTurn(messages: readonly ChatMessage[]) {
       .filter((message) => message.role === "user")
       .map((message) => textOf(message.content))
       .join("\n"),
-    calls: turn.filter((message) => message.role === "assistant").reduce((count, message) => count + (message.tool_calls?.length ?? 0), 0),
+    calls: turn
+      .filter((message) => message.role === "assistant")
+      .reduce((count, message) => count + (message.tool_calls?.length ?? 0), 0),
     results: turn.filter((message) => message.role === "tool").map((message) => textOf(message.content)),
   }
 }
@@ -126,7 +133,14 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
     const id = `chatcmpl-${++counter}`
     const created = Math.floor(Date.now() / 1000)
     const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }
-    const call = "call" in reply ? { id: `call_${counter}`, type: "function", function: { name: reply.call.name, arguments: JSON.stringify(reply.call.input) } } : undefined
+    const call =
+      "call" in reply
+        ? {
+            id: `call_${counter}`,
+            type: "function",
+            function: { name: reply.call.name, arguments: JSON.stringify(reply.call.input) },
+          }
+        : undefined
     const finish = call ? "tool_calls" : "stop"
     if (!chat.stream) {
       response.writeHead(200, { "content-type": "application/json" })
@@ -136,19 +150,37 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
           object: "chat.completion",
           created,
           model: chat.model,
-          choices: [{ index: 0, message: { role: "assistant", content: call ? null : (reply as { text: string }).text, ...(call ? { tool_calls: [call] } : {}) }, finish_reason: finish }],
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: "assistant",
+                content: call ? null : (reply as { text: string }).text,
+                ...(call ? { tool_calls: [call] } : {}),
+              },
+              finish_reason: finish,
+            },
+          ],
           usage,
         }),
       )
       return
     }
-    response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" })
+    response.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache",
+      connection: "keep-alive",
+    })
     const chunk = (choices: unknown[], extra: Record<string, unknown> = {}) =>
-      response.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model: chat.model, choices, ...extra })}\n\n`)
+      response.write(
+        `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model: chat.model, choices, ...extra })}\n\n`,
+      )
     chunk([
       {
         index: 0,
-        delta: call ? { role: "assistant", tool_calls: [{ index: 0, ...call }] } : { role: "assistant", content: (reply as { text: string }).text },
+        delta: call
+          ? { role: "assistant", tool_calls: [{ index: 0, ...call }] }
+          : { role: "assistant", content: (reply as { text: string }).text },
         finish_reason: null,
       },
     ])

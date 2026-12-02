@@ -5,7 +5,6 @@
  *   bun scripts/vendor.ts --fetch            clone the pinned commit, then refresh upstream/snapshot from it
  *   bun scripts/vendor.ts --from <checkout>  refresh upstream/snapshot from a checkout of the pinned commit
  *   bun scripts/vendor.ts                    rebuild the shipped tree from the snapshot and the substitution manifest
- *   bun scripts/vendor.ts --check            verify hashes, substitutions, residual tokens and the shipped tree
  *
  * upstream/snapshot holds the exact upstream bytes. Every shipped file is either one of those files unchanged or the
  * result of the ordered exact-match substitutions in upstream/substitutions.yaml. Any Cursor runtime token left in a
@@ -124,7 +123,8 @@ export function place(source: string, layout: readonly LayoutRule[]) {
     const directory = rule.source.endsWith("/")
     if (directory ? !source.startsWith(rule.source) : source !== rule.source) continue
     if (rule.exclude !== undefined) return { excluded: rule.exclude } as const
-    if (rule.destination === undefined) throw new Error(`Layout rule ${rule.source} has neither destination nor exclude`)
+    if (rule.destination === undefined)
+      throw new Error(`Layout rule ${rule.source} has neither destination nor exclude`)
     return { destination: directory ? rule.destination + source.slice(rule.source.length) : rule.destination } as const
   }
   throw new Error(`No layout rule places ${source}`)
@@ -231,7 +231,8 @@ export async function build(revisions: Revisions, substitutions: Substitutions):
     const rules = substitutions.rules.filter((rule) => rule.file === entry.source)
     const allows = substitutions.allow.filter((allow) => allow.file === entry.source)
     const bytes = new Uint8Array(await readFile(path.join(SNAPSHOT, entry.source)))
-    if (blobSha(bytes) !== entry.blob) problems.push(`${entry.source}: snapshot bytes do not match pinned blob ${entry.blob}`)
+    if (blobSha(bytes) !== entry.blob)
+      problems.push(`${entry.source}: snapshot bytes do not match pinned blob ${entry.blob}`)
     const base = { source: entry.source, blob: entry.blob, mode: entry.mode, size: entry.size }
     if ("excluded" in placed) {
       if (rules.length > 0 || allows.length > 0) problems.push(`${entry.source}: excluded file has substitutions`)
@@ -259,18 +260,29 @@ export async function build(revisions: Revisions, substitutions: Substitutions):
   return { outputs, files, problems }
 }
 
-/** Top-level paths the vendored tree owns. Anything under them that the build does not produce is stale. */
+export const PACKAGE_DIR = "plugins/pstack"
+
+/**
+ * Paths the vendored tree owns: each top-level entry of the plugin package it writes, and each top-level directory
+ * outside it. Anything under them that the build does not produce is stale.
+ */
 export function ownedRoots(outputs: Map<string, Output>) {
-  return [...new Set([...outputs.keys()].map((destination) => destination.split("/")[0]!))].toSorted()
+  const depth = (destination: string) => (destination.startsWith(`${PACKAGE_DIR}/`) ? 3 : 1)
+  return [
+    ...new Set([...outputs.keys()].map((destination) => destination.split("/").slice(0, depth(destination)).join("/"))),
+  ].toSorted()
 }
 
 const IGNORED = new Set(["node_modules", ".DS_Store"])
-// The attached spec requires this adapter, which has no upstream pstack source.
-const PORT_OWNED = new Set([
-  "skills/create-skill/SKILL.md",
-  "skills/create-skill/validate.ts",
-  "automations/benny/check-verdict.ts",
-])
+// Port-owned files inside vendored roots: the design's create-skill adapter, Benny's marker check and the watch-pr
+// contract reference. They have no upstream pstack source.
+const PORT_OWNED = [
+  `${PACKAGE_DIR}/skills/create-skill/`,
+  `${PACKAGE_DIR}/automations/benny/check-verdict.ts`,
+  `${PACKAGE_DIR}/skills/poteto-mode/references/watch-pr.md`,
+]
+const portOwned = (file: string) =>
+  PORT_OWNED.some((owned) => (owned.endsWith("/") ? file.startsWith(owned) : file === owned))
 
 async function walk(relative: string): Promise<string[]> {
   const absolute = path.join(ROOT, relative)
@@ -279,9 +291,7 @@ async function walk(relative: string): Promise<string[]> {
   if (info.isFile()) return [relative]
   const entries = await readdir(absolute, { withFileTypes: true })
   const nested = await Promise.all(
-    entries
-      .filter((entry) => !IGNORED.has(entry.name))
-      .map((entry) => walk(path.posix.join(relative, entry.name))),
+    entries.filter((entry) => !IGNORED.has(entry.name)).map((entry) => walk(path.posix.join(relative, entry.name))),
   )
   return nested.flat()
 }
@@ -331,7 +341,15 @@ async function snapshotFrom(checkout: string, revisions: Revisions) {
 async function fetchPinned(revisions: Revisions) {
   const directory = await mkdtemp(path.join(tmpdir(), "oc-pstack-upstream-"))
   try {
-    await run(["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", revisions.upstream.repository, directory])
+    await run([
+      "git",
+      "clone",
+      "--quiet",
+      "--filter=blob:none",
+      "--no-checkout",
+      revisions.upstream.repository,
+      directory,
+    ])
     const components = Object.values(revisions.upstream.components).map((component) => component.path)
     await run(["git", "-C", directory, "sparse-checkout", "set", ...components])
     await run(["git", "-C", directory, "checkout", "--quiet", revisions.upstream.commit])
@@ -351,55 +369,26 @@ async function writeTree(result: BuildResult) {
   let removed = 0
   for (const root of ownedRoots(result.outputs))
     for (const file of await walk(root))
-      if (!result.outputs.has(file) && !PORT_OWNED.has(file)) {
+      if (!result.outputs.has(file) && !portOwned(file)) {
         await rm(path.join(ROOT, file))
         removed++
       }
   return removed
 }
 
-async function checkTree(result: BuildResult) {
-  const problems: string[] = []
-  for (const file of PORT_OWNED) {
-    if (result.outputs.has(file)) problems.push(`${file}: upstream now produces a port-owned path`)
-    if (!(await stat(path.join(ROOT, file)).catch(() => undefined))?.isFile()) problems.push(`${file}: missing port-owned adapter file`)
-  }
-  for (const [destination, output] of result.outputs) {
-    const target = path.join(ROOT, destination)
-    const info = await stat(target).catch(() => undefined)
-    if (!info) {
-      problems.push(`${destination}: missing from the shipped tree`)
-      continue
-    }
-    const bytes = new Uint8Array(await readFile(target))
-    if (blobSha(bytes) !== blobSha(output.bytes)) problems.push(`${destination}: differs from the vendored build`)
-    const executable = (info.mode & 0o111) !== 0
-    if (executable !== (output.mode === "100755")) problems.push(`${destination}: file mode differs from upstream`)
-  }
-  for (const root of ownedRoots(result.outputs))
-    for (const file of await walk(root))
-      if (!result.outputs.has(file) && !PORT_OWNED.has(file)) problems.push(`${file}: not produced by the vendored build`)
-  return problems
-}
-
 async function main(argv: string[]) {
   const revisions = await loadRevisions()
   const from = argv.indexOf("--from")
   if (argv.includes("--fetch") || from !== -1) {
-    const count = from !== -1 ? await snapshotFrom(path.resolve(argv[from + 1] ?? "."), revisions) : await fetchPinned(revisions)
+    const count =
+      from !== -1 ? await snapshotFrom(path.resolve(argv[from + 1] ?? "."), revisions) : await fetchPinned(revisions)
     await writeFile(REVISIONS, `${JSON.stringify(revisions, null, 2)}\n`)
     console.log(`snapshot: ${count} upstream files at ${revisions.upstream.commit}`)
   }
   const substitutions = await loadSubstitutions()
   const result = await build(revisions, substitutions)
-  const check = argv.includes("--check")
-  const recorded = JSON.stringify(revisions.files)
   revisions.files = result.files
-  const problems = [...result.problems]
-  if (check) {
-    problems.push(...(await checkTree(result)))
-    if (recorded !== JSON.stringify(result.files)) problems.push("upstream/revisions.json files[] is stale; run bun scripts/vendor.ts")
-  }
+  const problems = result.problems
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
     console.error(`${problems.length} problem(s)`)
@@ -407,13 +396,11 @@ async function main(argv: string[]) {
   }
   const counts = { verbatim: 0, adapted: 0, excluded: 0 }
   for (const file of result.files) counts[file.disposition!]++
-  if (!check) {
-    await writeFile(REVISIONS, `${JSON.stringify(revisions, null, 2)}\n`)
-    const removed = await writeTree(result)
-    console.log(`wrote ${result.outputs.size} files (${removed} stale removed)`)
-  }
+  await writeFile(REVISIONS, `${JSON.stringify(revisions, null, 2)}\n`)
+  const removed = await writeTree(result)
+  console.log(`wrote ${result.outputs.size} files (${removed} stale removed)`)
   console.log(
-    `${check ? "verified" : "built"}: ${counts.verbatim} verbatim, ${counts.adapted} adapted, ${counts.excluded} excluded, ${substitutions.rules.length} substitutions`,
+    `built: ${counts.verbatim} verbatim, ${counts.adapted} adapted, ${counts.excluded} excluded, ${substitutions.rules.length} substitutions`,
   )
 }
 

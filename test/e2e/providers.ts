@@ -1,10 +1,10 @@
 /** Checks the policy model references and then sends a minimal request using each exact tier. No GitHub fixture. */
 import { readFile } from "node:fs/promises"
 import path from "node:path"
-import { catalogFrom, formatRef, type ModelRef } from "../../src/models"
-import { at, startServer } from "../integration/harness"
-import { listed, probeText, verifyServerVersion, warmLocation } from "./model"
-import type { ProviderWire } from "./provider-probe"
+import { catalogFrom, formatRef, type ModelRef } from "../../plugins/pstack/src/models.js"
+import { at, startServer } from "../integration/harness.js"
+import { listed, probeText, verifyServerVersion, warmLocation } from "./model.js"
+import type { ProviderWire } from "./provider-probe/index.js"
 
 const groups = [
   {
@@ -33,7 +33,11 @@ const groups = [
 
 async function wire(serverRoot: string, ref: ModelRef) {
   const content = await readFile(path.join(serverRoot, "provider-wire.jsonl"), "utf8").catch(() => "")
-  const entries = content.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as ProviderWire)
+  const entries = content
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as ProviderWire)
     .filter((entry) => entry.ref === formatRef(ref))
   return {
     request: entries.findLast((entry) => entry.kind === "request"),
@@ -46,8 +50,9 @@ async function runGroup(group: (typeof groups)[number], catalogOnly: boolean) {
   const server = await startServer({
     model: `${group.id}/${group.targets[0]!.id}`,
     plugin: path.join(import.meta.dir, "provider-probe"),
-    // With no credential, inspect the public definitions without trying to use them.
-    config: key ? undefined : { providers: { [group.id]: { activation: "enabled" } } },
+    // With no credential, inspect the public definitions without trying to use them. Configuring a provider, even with
+    // an empty entry, enables it.
+    ...(key ? {} : { config: { providers: { [group.id]: {} } } }),
     env: (root) => ({ OC_PSTACK_E2E_PROVIDER_WIRE: path.join(root, "provider-wire.jsonl") }),
   })
   try {
@@ -59,7 +64,11 @@ async function runGroup(group: (typeof groups)[number], catalogOnly: boolean) {
         { signal: AbortSignal.timeout(20_000) },
       )
     }
-    if (!(await server.client.plugin.list(at(server))).data.some((plugin) => plugin.id === "oc-pstack-provider-probe" && plugin.state.status === "active"))
+    if (
+      !(await server.client.plugin.list(at(server))).data.some(
+        (plugin) => plugin.id === "oc-pstack-provider-probe" && plugin.state.status === "active",
+      )
+    )
       throw new Error("OpenCode did not activate the provider probe plugin.")
     const { data } = await server.client.model.list(at(server))
     const catalog = catalogFrom(data)
@@ -70,18 +79,29 @@ async function runGroup(group: (typeof groups)[number], catalogOnly: boolean) {
       const speed = catalog.find((entry) => entry.providerID === group.id && entry.id === target.id)?.speed
       const expected = { ref: formatRef(ref), version, catalog: key ? "connected" : "public definitions" }
       if (!model || (target.fastOf && (!speed?.faster || speed.base !== target.fastOf))) {
-        reports.push({ ...expected, result: "catalog mismatch", variants: data.find((entry) => entry.id === ref.id)?.variants.map((entry) => entry.id), speed })
+        reports.push({
+          ...expected,
+          result: "catalog mismatch",
+          variants: data.find((entry) => entry.id === ref.id)?.variants.map((entry) => entry.id),
+          speed,
+        })
         continue
       }
       if (!key) {
-        reports.push({ ...expected, result: catalogOnly ? "listed" : "credential missing", credential: group.credentialName })
+        reports.push({
+          ...expected,
+          result: catalogOnly ? "listed" : "credential missing",
+          credential: group.credentialName,
+        })
         continue
       }
       try {
         const proof = await probeText(server, ref)
         const { request, response } = await wire(server.root, ref)
         const expectedSpeed = target.fastOf ? "fast" : undefined
-        const requestMatches = request?.effort === ref.variant && request.model === model.modelID &&
+        const requestMatches =
+          request?.effort === ref.variant &&
+          request.model === model.modelID &&
           (group.id !== "anthropic" || request.speed === expectedSpeed)
         const confirmedSpeed = !expectedSpeed || (response?.speeds.length === 1 && response.speeds[0] === expectedSpeed)
         const completed = response !== undefined && response.status >= 200 && response.status < 300
@@ -94,7 +114,7 @@ async function runGroup(group: (typeof groups)[number], catalogOnly: boolean) {
           response,
         })
       } catch {
-        reports.push({ ...expected, result: "probe failed", ...await wire(server.root, ref) })
+        reports.push({ ...expected, result: "probe failed", ...(await wire(server.root, ref)) })
       }
     }
     return reports
@@ -105,7 +125,8 @@ async function runGroup(group: (typeof groups)[number], catalogOnly: boolean) {
 
 if (import.meta.main) {
   const args = process.argv.slice(2)
-  if (args.some((arg) => arg !== "--catalog-only")) throw new Error("Usage: bun run test:e2e:providers [--catalog-only]")
+  if (args.some((arg) => arg !== "--catalog-only"))
+    throw new Error("Usage: bun run test:e2e:providers [--catalog-only]")
   const catalogOnly = args.includes("--catalog-only")
   const reports = (await Promise.all(groups.map((group) => runGroup(group, catalogOnly)))).flat()
   console.log(JSON.stringify(reports, null, 2))

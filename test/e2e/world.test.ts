@@ -3,8 +3,8 @@
  * Shell commands run through `session.shell`, the same environment and permission checks as a model's shell tool.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { at, run } from "../integration/harness"
-import { disposeInstalledPackage, E2E_REPO, startWorld, type World } from "./world"
+import { at, run } from "../integration/harness.js"
+import { disposeInstalledPackage, E2E_REPO, startWorld, type World } from "./world.js"
 
 const enabled = process.env.OC_PSTACK_E2E_OPENAI === "1" && E2E_REPO !== ""
 let world: World
@@ -15,7 +15,9 @@ async function shell(command: string) {
   await world.client.experimental.session.wait({ sessionID: session.id }).catch(() => undefined)
   const messages = await world.client.session.context({ sessionID: session.id })
   const shellMessage = messages.toReversed().find((message) => message.type === "shell")
-  return shellMessage && shellMessage.type === "shell" ? JSON.stringify(shellMessage) : JSON.stringify(messages.at(-1) ?? {})
+  return shellMessage && shellMessage.type === "shell"
+    ? JSON.stringify(shellMessage)
+    : JSON.stringify(messages.at(-1) ?? {})
 }
 
 describe.skipIf(!enabled)("the end-to-end world", () => {
@@ -29,7 +31,9 @@ describe.skipIf(!enabled)("the end-to-end world", () => {
   })
 
   test("the project is a clone of the disposable repository, made through the scoped credential helper", async () => {
-    expect(await run("git", ["remote", "get-url", "origin"], world.project, world.env)).toBe(`https://github.com/${E2E_REPO}.git`)
+    expect(await run("git", ["remote", "get-url", "origin"], world.project, world.env)).toBe(
+      `https://github.com/${E2E_REPO}.git`,
+    )
     expect(await run("git", ["log", "--oneline", "-1"], world.project, world.env)).not.toBe("")
   })
 
@@ -52,7 +56,9 @@ describe.skipIf(!enabled)("the end-to-end world", () => {
     const session = await world.client.session.create({ ...at(world), title: "hello" })
     await world.client.session.prompt({ sessionID: session.id, text: "Reply with exactly: ready" })
     await world.client.experimental.session.wait({ sessionID: session.id })
-    const reply = JSON.stringify((await world.client.session.context({ sessionID: session.id })).filter((message) => message.type === "assistant"))
+    const reply = JSON.stringify(
+      (await world.client.session.context({ sessionID: session.id })).filter((message) => message.type === "assistant"),
+    )
     expect(reply.toLowerCase()).toContain("ready")
   }, 180_000)
 })

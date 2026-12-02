@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto"
 import type { ModelInfo } from "@opencode/client"
-import manifest from "../../package.json"
-import { catalogFrom, formatRef, type ModelRef, parseValue } from "../../src/models"
-import { at, type Server } from "../integration/harness"
-import { testOpenAICredential } from "./openai"
+import manifest from "../../plugins/pstack/package.json" with { type: "json" }
+import { catalogFrom, formatRef, type ModelRef, parseValue } from "../../plugins/pstack/src/models.js"
+import { at, type Server } from "../integration/harness.js"
+import { testOpenAICredential } from "./openai.js"
 
 const configured = process.env.OC_PSTACK_E2E_MODEL ?? "gpt-6-luna"
 export const E2E_MODEL = configured.includes("/") ? configured : `openai/${configured}`
@@ -19,7 +19,7 @@ export function playbookModel(): ModelRef {
   const ref = parseValue(E2E_MODEL)
   if (ref?.kind !== "ref" || !["openai", "opencode"].includes(ref.providerID))
     throw new Error("Select an OpenAI model or an anonymous OpenCode free model using OC_PSTACK_E2E_MODEL.")
-  return { providerID: ref.providerID, id: ref.id, variant: ref.variant }
+  return { providerID: ref.providerID, id: ref.id, ...(ref.variant === undefined ? {} : { variant: ref.variant }) }
 }
 
 /** OpenCode 2.4.3 activates location registries on a turn. A shell turn makes no model request. */
@@ -53,8 +53,12 @@ export async function admitPlaybookModel(server: Server, model = playbookModel()
   await warmLocation(server)
   const { data } = await server.client.model.list(at(server), { signal: AbortSignal.timeout(15_000) })
   const info = listed(data, model)
-  if (!info) throw new Error(`${formatRef(model)} is not an enabled tool-capable model/variant in the test server's catalog.`)
-  if (model.providerID === "opencode" && (!info.cost.length || info.cost.some((tier) => tier.input !== 0 || tier.output !== 0)))
+  if (!info)
+    throw new Error(`${formatRef(model)} is not an enabled tool-capable model/variant in the test server's catalog.`)
+  if (
+    model.providerID === "opencode" &&
+    (!info.cost.length || info.cost.some((tier) => tier.input !== 0 || tier.output !== 0))
+  )
     throw new Error(`${formatRef(model)} is not listed as free in the anonymous OpenCode catalog.`)
   return info
 }

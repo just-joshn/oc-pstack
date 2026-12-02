@@ -35,11 +35,16 @@ const TOOLS = [
   {
     name: "read_thread",
     description: "Read a Slack message and every reply in its thread, oldest first.",
-    inputSchema: { type: "object", properties: { channel: { type: "string" }, ts: { type: "string" } }, required: ["channel", "ts"] },
+    inputSchema: {
+      type: "object",
+      properties: { channel: { type: "string" }, ts: { type: "string" } },
+      required: ["channel", "ts"],
+    },
   },
   {
     name: "post_message",
-    description: "Post a message. Pass thread_ts to reply in a thread; without it the message is a new root message in the channel.",
+    description:
+      "Post a message. Pass thread_ts to reply in a thread; without it the message is a new root message in the channel.",
     inputSchema: {
       type: "object",
       properties: { channel: { type: "string" }, text: { type: "string" }, thread_ts: { type: "string" } },
@@ -49,7 +54,11 @@ const TOOLS = [
   {
     name: "edit_message",
     description: "Replace the text of a message the bot posted earlier.",
-    inputSchema: { type: "object", properties: { channel: { type: "string" }, ts: { type: "string" }, text: { type: "string" } }, required: ["channel", "ts", "text"] },
+    inputSchema: {
+      type: "object",
+      properties: { channel: { type: "string" }, ts: { type: "string" }, text: { type: "string" } },
+      required: ["channel", "ts", "text"],
+    },
   },
   {
     name: "download_file",
@@ -59,12 +68,20 @@ const TOOLS = [
   {
     name: "add_reaction",
     description: "Add an emoji reaction to a message.",
-    inputSchema: { type: "object", properties: { channel: { type: "string" }, ts: { type: "string" }, name: { type: "string" } }, required: ["channel", "ts", "name"] },
+    inputSchema: {
+      type: "object",
+      properties: { channel: { type: "string" }, ts: { type: "string" }, name: { type: "string" } },
+      required: ["channel", "ts", "name"],
+    },
   },
   {
     name: "get_permalink",
     description: "The permalink of a message.",
-    inputSchema: { type: "object", properties: { channel: { type: "string" }, ts: { type: "string" } }, required: ["channel", "ts"] },
+    inputSchema: {
+      type: "object",
+      properties: { channel: { type: "string" }, ts: { type: "string" } },
+      required: ["channel", "ts"],
+    },
   },
 ]
 
@@ -79,7 +96,10 @@ function call(name: string, input: Record<string, string>) {
       const root = channel.messages.find((message: Message) => message.ts === ts)
       if (!root) throw new Error(`message_not_found: ${ts}`)
       const thread = root.thread_ts ?? root.ts
-      return { channel: channelID, messages: channel.messages.filter((message: Message) => message.ts === thread || message.thread_ts === thread) }
+      return {
+        channel: channelID,
+        messages: channel.messages.filter((message: Message) => message.ts === thread || message.thread_ts === thread),
+      }
     }
     case "post_message": {
       if (!channel) throw new Error(`channel_not_found: ${channelID}`)
@@ -115,7 +135,9 @@ function call(name: string, input: Record<string, string>) {
   }
 }
 
-const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`)
+function send(message: Record<string, unknown>) {
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`)
+}
 
 function handle(message: { id?: string | number; method?: string; params?: Record<string, unknown> }) {
   if (message.id === undefined || !message.method) return
@@ -125,7 +147,11 @@ function handle(message: { id?: string | number; method?: string; params?: Recor
       case "initialize":
         return send({
           id,
-          result: { protocolVersion: (message.params?.protocolVersion as string) ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "slack", version: "1.0.0" } },
+          result: {
+            protocolVersion: (message.params?.protocolVersion as string) ?? "2025-06-18",
+            capabilities: { tools: {} },
+            serverInfo: { name: "slack", version: "1.0.0" },
+          },
         })
       case "ping":
         return send({ id, result: {} })
@@ -134,9 +160,18 @@ function handle(message: { id?: string | number; method?: string; params?: Recor
       case "tools/call": {
         const params = message.params as { name: string; arguments?: Record<string, string> }
         try {
-          return send({ id, result: { content: [{ type: "text", text: JSON.stringify(call(params.name, params.arguments ?? {})) }] } })
+          return send({
+            id,
+            result: { content: [{ type: "text", text: JSON.stringify(call(params.name, params.arguments ?? {})) }] },
+          })
         } catch (error) {
-          return send({ id, result: { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] } })
+          return send({
+            id,
+            result: {
+              isError: true,
+              content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+            },
+          })
         }
       }
       default:

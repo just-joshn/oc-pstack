@@ -3,7 +3,7 @@
  * server where the todo tool and automations are off.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { at, call, promptAndWait, pstackStatus, resultText, type Server, startServer, toolCalls } from "./harness"
+import { at, call, promptAndWait, pstackStatus, resultText, type Server, startServer, toolCalls } from "./harness.js"
 
 let server: Server
 
@@ -42,11 +42,26 @@ test("setup and poteto mode stop before admission when native todos are off", as
 
 test("disabled automations and missing required hosts fail without side effects", async () => {
   const session = await server.client.session.create({ ...at(server), title: "missing runtime dependencies" })
-  await promptAndWait(server, session.id, [
-    call("pstack_run", { action: "start", predicate: "the fixture says done" }),
-    call("pstack_run", { action: "schedule", trigger: { type: "every", every: "1 hour" }, purpose: "required heartbeat" }),
-    call("pstack_spawn", { agent: "general", description: "required remote worker", host: "auto", ref: "main", sha: "a".repeat(40), prompt: "REPLY must-not-start" }),
-  ].join("\n"))
+  await promptAndWait(
+    server,
+    session.id,
+    [
+      call("pstack_run", { action: "start", predicate: "the fixture says done" }),
+      call("pstack_run", {
+        action: "schedule",
+        trigger: { type: "every", every: "1 hour" },
+        purpose: "required heartbeat",
+      }),
+      call("pstack_spawn", {
+        agent: "general",
+        description: "required remote worker",
+        host: "auto",
+        ref: "main",
+        sha: "a".repeat(40),
+        prompt: "REPLY must-not-start",
+      }),
+    ].join("\n"),
+  )
   const schedule = (await toolCalls(server, session.id, "pstack_run")).at(-1)!
   expect(schedule.state.status).toBe("error")
   const [spawn] = await toolCalls(server, session.id, "pstack_spawn")

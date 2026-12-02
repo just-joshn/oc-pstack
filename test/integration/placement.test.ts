@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { realpath } from "node:fs/promises"
-import { eventually, type Server, startServer } from "./harness"
+import { eventually, type Server, startServer } from "./harness.js"
 
 let server: Server
 

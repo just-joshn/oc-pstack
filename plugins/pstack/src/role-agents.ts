@@ -1,0 +1,117 @@
+/**
+ * Native per-role and per-seat agent variants (design: Subagent / Task row and the Delegation chart).
+ *
+ * The native `subagent` tool takes no per-call model, so each role, panel seat and job level gets an agent derived
+ * from a base agent with its resolved `provider/model#variant`. An `inherit-parent` or `auto` role, or a role whose
+ * fallback chain ends at "omit model", gets a variant with no model, so the child inherits the parent's. The variants
+ * are hidden from the agent list, resolved against each location's own catalog, and reloaded with `ctx.agent.reload`
+ * whenever the role file or the catalog changes, for future spawns only.
+ */
+import { Model } from "@opencode/plugin"
+import {
+  catalogFrom,
+  DEFAULTS,
+  EFFORTS,
+  type Effort,
+  formatRef,
+  type ModelRef,
+  PANEL_ROLES,
+  readRoleFile,
+  type Role,
+  ROLES,
+  resolveRole,
+} from "./models.js"
+import type { Ctx } from "./run-state.js"
+
+/** Bases that get role variants: `poteto-agent` for code roles and `general` for every other role. */
+export const VARIANT_BASES = ["poteto-agent", "general"] as const
+
+export interface RoleVariant {
+  readonly id: string
+  readonly base: string
+  readonly role: Role
+  readonly seat?: number
+  readonly effort?: Effort
+  /** Unset means no fixed model: the child inherits the parent's. */
+  readonly model?: ModelRef
+}
+
+const slug = (role: Role) => role.replaceAll(/[^a-z0-9]+/g, "-").replace(/-+$/, "")
+
+/** The variant ID for a spawn: `<base>-<role>` for the role's level, `-<effort>` for a job level, `-<seat>` for a seat. */
+export function variantID(base: string, role: Role, options: { seat?: number; effort?: Effort } = {}) {
+  if (PANEL_ROLES.has(role)) return `${base}-${slug(role)}-${options.seat ?? 1}`
+  return options.effort ? `${base}-${slug(role)}-${options.effort}` : `${base}-${slug(role)}`
+}
+
+/** Every variant the current role file defines, resolved against `catalog`. A role that cannot resolve is skipped. */
+export async function computeVariants(ctx: Ctx): Promise<RoleVariant[]> {
+  const [roleFile, models] = await Promise.all([readRoleFile(), ctx.model.list()])
+  const catalog = catalogFrom(models.data)
+  const variants: RoleVariant[] = []
+  const add = (role: Role, options: { seat?: number; effort?: Effort }) => {
+    let model: ModelRef | undefined
+    try {
+      model = resolveRole({ role, roleFile, catalog, ...options }).ref
+    } catch {
+      return
+    }
+    for (const base of VARIANT_BASES)
+      variants.push({ id: variantID(base, role, options), base, role, ...options, ...(model ? { model } : {}) })
+  }
+  for (const role of ROLES) {
+    if (PANEL_ROLES.has(role)) {
+      const seats = (roleFile.roles[role] ?? DEFAULTS[role]).length
+      for (let seat = 1; seat <= seats; seat++) add(role, { seat })
+      continue
+    }
+    add(role, {})
+    for (const effort of EFFORTS) add(role, { effort })
+  }
+  return variants
+}
+
+const fingerprint = (variants: readonly RoleVariant[]) =>
+  variants.map((variant) => `${variant.id}=${variant.model ? formatRef(variant.model) : "inherit"}`).join("\n")
+
+/** Holds this location's variants and replays them into the agent registry. */
+export class RoleAgents {
+  private variants: readonly RoleVariant[] = []
+
+  constructor(private readonly ctx: Ctx) {}
+
+  get(id: string) {
+    return this.variants.find((variant) => variant.id === id)
+  }
+
+  /** Registers the transform. Variants copy their base after the base itself is registered. */
+  register() {
+    return this.ctx.agent.transform((editor) => {
+      for (const variant of this.variants) {
+        const base = editor.get(variant.base)
+        if (!base || editor.get(variant.id)) continue
+        const settings: Partial<typeof base> = structuredClone(base)
+        delete settings.id
+        delete settings.name
+        delete settings.model
+        editor.update(variant.id, (info) => {
+          Object.assign(info, settings)
+          info.mode = "subagent"
+          info.hidden = true
+          info.description = `${base.description ?? variant.base} (pstack ${variant.role}${variant.seat ? ` seat ${variant.seat}` : ""}${variant.effort ? ` at ${variant.effort}` : ""})`
+          if (variant.model) info.model = Model.Ref.parse(formatRef(variant.model))
+          else delete info.model
+        })
+      }
+    })
+  }
+
+  /** Recomputes from the role file and catalog; reloads the registry when anything changed. */
+  async refresh() {
+    const next = await computeVariants(this.ctx)
+    if (fingerprint(next) === fingerprint(this.variants)) return false
+    this.variants = next
+    await this.ctx.agent.reload()
+    return true
+  }
+}

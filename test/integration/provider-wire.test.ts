@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
-import { probeText, warmLocation } from "../e2e/model"
-import { startServer } from "./harness"
+import { probeText, warmLocation } from "../e2e/model.js"
+import { startServer } from "./harness.js"
 
 test("the Opus Fast probe observes the request and the speed returned by the provider", async () => {
   const ref = { providerID: "anthropic", id: "claude-opus-5-5-fast", variant: "xhigh" }
@@ -11,14 +11,17 @@ test("the Opus Fast probe observes the request and the speed returned by the pro
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      const body = await request.json() as { messages: unknown; speed?: string; output_config?: { effort?: string } }
+      const body = (await request.json()) as { messages: unknown; speed?: string; output_config?: { effort?: string } }
       const nonce = JSON.stringify(body.messages).match(/ready-[a-f0-9]{8}/)?.[0]
       if (!nonce || body.speed !== "fast" || body.output_config?.effort !== "xhigh")
         return new Response("Unexpected probe", { status: 400 })
       // A 200 response can still be standard speed. Preserve that evidence independently of the request.
       const usage = { input_tokens: 5, output_tokens: 8, speed: "standard" }
       const frames = [
-        { type: "message_start", message: { type: "message", id: "msg_test", role: "assistant", model: underlyingModel, content: [], usage } },
+        {
+          type: "message_start",
+          message: { type: "message", id: "msg_test", role: "assistant", model: underlyingModel, content: [], usage },
+        },
         { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
         { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: nonce } },
         { type: "content_block_stop", index: 0 },
@@ -38,7 +41,6 @@ test("the Opus Fast probe observes the request and the speed returned by the pro
       config: {
         providers: {
           anthropic: {
-            activation: "enabled",
             package: "@opencode/ai/providers/anthropic",
             settings: { baseURL: new URL("/v1", provider.url).href, apiKey: "fixture" },
             models: {
@@ -57,8 +59,19 @@ test("the Opus Fast probe observes the request and the speed returned by the pro
       await warmLocation(server)
       expect((await probeText(server, ref)).tokens.output).toBe(8)
       const log = await readFile(path.join(server.root, "provider-wire.jsonl"), "utf8")
-      expect(log.trim().split("\n").map((line) => JSON.parse(line))).toEqual([
-        { kind: "request", ref: "anthropic/claude-opus-5-5-fast#xhigh", model: underlyingModel, effort: "xhigh", speed: "fast" },
+      expect(
+        log
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line)),
+      ).toEqual([
+        {
+          kind: "request",
+          ref: "anthropic/claude-opus-5-5-fast#xhigh",
+          model: underlyingModel,
+          effort: "xhigh",
+          speed: "fast",
+        },
         { kind: "response", ref: "anthropic/claude-opus-5-5-fast#xhigh", status: 200, speeds: ["standard"] },
       ])
     } finally {

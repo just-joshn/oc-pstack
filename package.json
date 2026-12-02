@@ -1,54 +1,55 @@
 {
-  "name": "oc-pstack",
+  "name": "oc-pstack-workspace",
   "version": "0.1.0",
-  "description": "Native OpenCode V2 port of Cursor pstack 0.15.50 and Cursor Team Kit 1.2.0: vendored skills, playbooks and agents, poteto mode, role models, worker placement, continuation and run state.",
+  "private": true,
   "type": "module",
   "license": "MIT",
-  "keywords": [
-    "opencode",
-    "opencode-plugin",
-    "pstack",
-    "poteto-mode"
-  ],
-  "exports": {
-    ".": "./src/index.ts",
-    "./rpc": "./src/rpc.ts"
-  },
-  "files": [
-    "src",
-    "skills",
-    "agents",
-    "automations",
-    "docs",
-    "assets",
-    "upstream/revisions.json",
-    "upstream/substitutions.yaml",
-    "LICENSES",
-    "LICENSE",
-    "README.md",
-    "CHANGELOG.md",
-    "CONFORMANCE.md"
+  "description": "Development workspace for the opencode-pstack plugin in plugins/pstack.",
+  "workspaces": [
+    "plugins/pstack"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "bun test test/unit",
     "test:integration": "bun test --timeout 300000 test/integration",
+    "test:coverage": "bun test --coverage --timeout 300000 test/unit test/integration",
     "test:vendored": "bun scripts/vendored-tests.ts",
     "test:e2e": "bun test --timeout 1800000 test/e2e",
     "test:e2e:playbooks": "bun test/e2e/playbooks.ts",
     "test:e2e:providers": "bun test/e2e/providers.ts",
     "vendor": "bun scripts/vendor.ts",
-    "vendor:check": "bun scripts/vendor.ts --check"
+    "prepare": "husky",
+    "typecheck": "bun check && tsc -p .",
+    "lint": "bun --bun eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
-  "dependencies": {
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@opencode/ai": "2.4.3",
+    "@opencode/cli": "2.4.3",
     "@opencode/client": "2.4.3",
     "@opencode/plugin": "2.4.3",
     "@opencode/schema": "2.4.3",
-    "effect": "4.1.0"
+    "@types/bun": "latest",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "effect": "4.1.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
+    "prettier": "3.10.1",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.74.0",
+    "yaml": "2.9.1"
   },
-  "devDependencies": {
-    "@types/bun": "1.4.5",
-    "typescript": "7.0.2"
+  "trustedDependencies": [
+    "@opencode/cli"
+  ],
+  "lint-staged": {
+    "**/*": "prettier --write --ignore-unknown"
+  },
+  "dependencies": {
+    "opencode-pstack": "workspace:*"
   }
 }

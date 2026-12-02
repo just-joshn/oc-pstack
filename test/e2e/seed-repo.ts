@@ -13,21 +13,31 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { sh } from "./github-ops"
+import { sh } from "./github-ops.js"
 
 const IDENTITY = ["-c", "user.name=oc-pstack e2e", "-c", "user.email=e2e@example.invalid"]
 
 async function main(argv: string[]) {
   const repo = process.env.OC_PSTACK_E2E_GITHUB_REPO ?? ""
-  const remote = argv.includes("--remote") ? argv[argv.indexOf("--remote") + 1]! : repo ? `https://github.com/${repo}.git` : ""
-  if (!remote) throw new Error("Set OC_PSTACK_E2E_GITHUB_REPO to the disposable repository (owner/name), or pass --remote <url>.")
-  const files = JSON.parse(await readFile(path.join(import.meta.dir, "..", "fixtures", "e2e-repo.json"), "utf8")) as Record<string, string>
+  const remote = argv.includes("--remote")
+    ? argv[argv.indexOf("--remote") + 1]!
+    : repo
+      ? `https://github.com/${repo}.git`
+      : ""
+  if (!remote)
+    throw new Error("Set OC_PSTACK_E2E_GITHUB_REPO to the disposable repository (owner/name), or pass --remote <url>.")
+  const files = JSON.parse(
+    await readFile(path.join(import.meta.dir, "..", "fixtures", "e2e-repo.json"), "utf8"),
+  ) as Record<string, string>
   const work = await mkdtemp(path.join(tmpdir(), "oc-pstack-e2e-seed-"))
   try {
     const existing = await sh(["git", "ls-remote", remote, "refs/heads/main"], work).catch((error: unknown) => {
       throw new Error(`cannot reach ${remote}: ${error instanceof Error ? error.message : String(error)}`)
     })
-    if (existing && !argv.includes("--yes")) throw new Error(`${remote} already has a main (${existing.split(/\s/)[0]}). Pass --yes to replace it with the fixture.`)
+    if (existing && !argv.includes("--yes"))
+      throw new Error(
+        `${remote} already has a main (${existing.split(/\s/)[0]}). Pass --yes to replace it with the fixture.`,
+      )
     const git = (...args: string[]) => sh(["git", ...IDENTITY, ...args], work)
     await git("init", "-q", "-b", "main")
     for (const [file, content] of Object.entries(files)) {

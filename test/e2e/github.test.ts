@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { cp, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { PACKAGE_ROOT } from "../integration/harness"
+import { PACKAGE_ROOT } from "../integration/harness.js"
 
 const REPO = process.env.OC_PSTACK_E2E_GITHUB_REPO ?? ""
 const [OWNER, NAME] = REPO.split("/")
@@ -31,13 +31,18 @@ const env = () => {
 
 async function exec(command: string[], cwd: string) {
   const child = Bun.spawn(command, { cwd, env: env(), stdout: "pipe", stderr: "pipe" })
-  const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ])
   return { stdout: stdout.trim(), stderr: stderr.trim(), code }
 }
 
 async function must(command: string[], cwd: string) {
   const result = await exec(command, cwd)
-  if (result.code !== 0) throw new Error(`${command.join(" ")} failed (${result.code}): ${result.stderr || result.stdout}`)
+  if (result.code !== 0)
+    throw new Error(`${command.join(" ")} failed (${result.code}): ${result.stderr || result.stdout}`)
   return result.stdout
 }
 
@@ -61,7 +66,20 @@ async function stackPr(name: string, base: string, files: Record<string, string>
   await git("commit", "-q", "-m", `${name}: ${Object.keys(files).join(", ")}`)
   await git("push", "-q", "-u", "origin", branch)
   branches.push(branch)
-  const url = await gh("pr", "create", "--repo", REPO, "--head", branch, "--base", base, "--title", `${prefix} ${name}`, "--body", "Disposable e2e PR.")
+  const url = await gh(
+    "pr",
+    "create",
+    "--repo",
+    REPO,
+    "--head",
+    branch,
+    "--base",
+    base,
+    "--title",
+    `${prefix} ${name}`,
+    "--body",
+    "Disposable e2e PR.",
+  )
   const number = Number(url.split("/").at(-1))
   opened.push(number)
   return { number, branch }
@@ -76,7 +94,17 @@ async function pushChange(branch: string, files: Record<string, string>, message
 }
 
 async function pr(number: number) {
-  return JSON.parse(await gh("pr", "view", String(number), "--repo", REPO, "--json", "number,state,mergedAt,updatedAt,comments,mergeable,statusCheckRollup")) as {
+  return JSON.parse(
+    await gh(
+      "pr",
+      "view",
+      String(number),
+      "--repo",
+      REPO,
+      "--json",
+      "number,state,mergedAt,updatedAt,comments,mergeable,statusCheckRollup",
+    ),
+  ) as {
     state: string
     mergedAt: string | null
     updatedAt: string
@@ -102,7 +130,8 @@ async function settledChecks(number: number, timeout = 600_000) {
   while (Date.now() < deadline) {
     const view = await pr(number)
     const checks = view.statusCheckRollup
-    if (checks.length > 0 && checks.every((check) => check.status === "COMPLETED") && view.mergeable !== "UNKNOWN") return view
+    if (checks.length > 0 && checks.every((check) => check.status === "COMPLETED") && view.mergeable !== "UNKNOWN")
+      return view
     await Bun.sleep(5_000)
   }
   throw new Error(`checks on #${number} did not settle`)
@@ -116,14 +145,21 @@ interface Verdict {
 }
 
 async function watch(args: string[], timeout = 900_000) {
-  const child = Bun.spawn(["bun", path.join(watcher, "watch-pr", "watch-pr"), "--owner", OWNER!, "--repo", NAME!, ...args], {
-    cwd: work,
-    env: env(),
-    stdout: "pipe",
-    stderr: "pipe",
-  })
+  const child = Bun.spawn(
+    ["bun", path.join(watcher, "watch-pr", "watch-pr"), "--owner", OWNER!, "--repo", NAME!, ...args],
+    {
+      cwd: work,
+      env: env(),
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  )
   const timer = setTimeout(() => child.kill(), timeout)
-  const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ])
   clearTimeout(timer)
   const verdicts = stdout
     .split("\n")
@@ -138,11 +174,15 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
     clone = path.join(work, "repo")
     await must(["git", "clone", "-q", `https://github.com/${REPO}.git`, clone], work)
     watcher = path.join(work, "scripts")
-    await cp(path.join(PACKAGE_ROOT, "skills", "poteto-mode", "scripts"), watcher, { recursive: true, filter: (source) => !source.includes("node_modules") })
+    await cp(path.join(PACKAGE_ROOT, "skills", "poteto-mode", "scripts"), watcher, {
+      recursive: true,
+      filter: (source) => !source.includes("node_modules"),
+    })
   }, 120_000)
 
   afterAll(async () => {
-    for (const number of opened) await exec(["gh", "pr", "close", String(number), "--repo", REPO, "--delete-branch"], work)
+    for (const number of opened)
+      await exec(["gh", "pr", "close", String(number), "--repo", REPO, "--delete-branch"], work)
     for (const branch of branches) await exec(["git", "push", "-q", "origin", "--delete", branch], clone)
     if (work) await rm(work, { recursive: true, force: true })
   }, 300_000)
@@ -160,13 +200,21 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
 
     const result = await watch(["--stack", "--pr", String(s3.number), "--status-only"])
     expect(result.code).toBe(0)
-    expect(result.last).toMatchObject({ kind: "STATUS", terminal: true, exitCode: 0, reason: "status-only", mode: "stack" })
+    expect(result.last).toMatchObject({
+      kind: "STATUS",
+      terminal: true,
+      exitCode: 0,
+      reason: "status-only",
+      mode: "stack",
+    })
     const rows = result.last!.rows as Array<{ kind: string; context: { number: number }; ci?: { kind: string } }>
     expect(rows.map((row) => row.context.number)).toEqual([s1.number, s2.number, s3.number])
     expect(rows.map((row) => row.ci?.kind)).toEqual(["ci-clean", "ci-clean", "ci-clean"])
 
     const after = await Promise.all([s1, s2, s3].map((entry) => pr(entry.number)))
-    expect(after.map((view) => [view.updatedAt, view.comments.length, view.state])).toEqual(before.map((view) => [view.updatedAt, view.comments.length, view.state]))
+    expect(after.map((view) => [view.updatedAt, view.comments.length, view.state])).toEqual(
+      before.map((view) => [view.updatedAt, view.comments.length, view.state]),
+    )
   }, 900_000)
 
   test("a clean stack is READY", async () => {
@@ -175,23 +223,42 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
   }, 600_000)
 
   test("failing CI in the middle of the stack is a BLOCKER on that PR", async () => {
-    await pushChange(s2.branch, { "test/broken.test.mjs": 'import { test } from "node:test"\ntest("broken", () => { throw new Error("deliberately broken") })\n' }, "s2: break a test")
+    await pushChange(
+      s2.branch,
+      {
+        "test/broken.test.mjs":
+          'import { test } from "node:test"\ntest("broken", () => { throw new Error("deliberately broken") })\n',
+      },
+      "s2: break a test",
+    )
     await settledChecks(s2.number)
     const result = await watch(["--stack", "--pr", String(s3.number), "--interval", "5", "--timeout", "300"])
     expect(result.code).toBe(4)
-    expect(result.last).toMatchObject({ kind: "BLOCKER", exitCode: 4, blocker: { kind: "failing-checks", pr: { number: s2.number } } })
+    expect(result.last).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 4,
+      blocker: { kind: "failing-checks", pr: { number: s2.number } },
+    })
   }, 900_000)
 
   test("an upstack conflict outranks the failing CI below it", async () => {
     // c2 fails its CI; c3, stacked on c2, rewrites the line c2 changes next, so c3 no longer merges into c2.
-    const c2 = await stackPr("c2", "main", { "notes.txt": "shared line\n", "test/broken.test.mjs": 'import { test } from "node:test"\ntest("broken", () => { throw new Error("deliberately broken") })\n' })
+    const c2 = await stackPr("c2", "main", {
+      "notes.txt": "shared line\n",
+      "test/broken.test.mjs":
+        'import { test } from "node:test"\ntest("broken", () => { throw new Error("deliberately broken") })\n',
+    })
     const c3 = await stackPr("c3", c2.branch, { "notes.txt": "c3 rewrote this line\n" })
     await pushChange(c2.branch, { "notes.txt": "c2 rewrote this line differently\n" }, "c2: rewrite notes")
     await settledChecks(c2.number)
     await mergeability(c3.number, "CONFLICTING")
     const result = await watch(["--stack", "--pr", String(c3.number), "--interval", "5", "--timeout", "300"])
     expect(result.code).toBe(2)
-    expect(result.last).toMatchObject({ kind: "BLOCKER", exitCode: 2, blocker: { kind: "merge-conflicts", pr: { number: c3.number } } })
+    expect(result.last).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 2,
+      blocker: { kind: "merge-conflicts", pr: { number: c3.number } },
+    })
   }, 900_000)
 
   test("pending checks past the deadline end in TIMEOUT", async () => {
@@ -202,14 +269,33 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
   }, 300_000)
 
   test("queries that keep failing are retried, then reported as a blocker", async () => {
-    const child = Bun.spawn(["bun", path.join(watcher, "watch-pr", "watch-pr"), "--owner", OWNER!, "--repo", `${NAME}-does-not-exist`, "--pr", "1", "--interval", "1", "--max-query-errors", "2"], {
-      cwd: work,
-      env: env(),
-      stdout: "pipe",
-      stderr: "pipe",
-    })
+    const child = Bun.spawn(
+      [
+        "bun",
+        path.join(watcher, "watch-pr", "watch-pr"),
+        "--owner",
+        OWNER!,
+        "--repo",
+        `${NAME}-does-not-exist`,
+        "--pr",
+        "1",
+        "--interval",
+        "1",
+        "--max-query-errors",
+        "2",
+      ],
+      {
+        cwd: work,
+        env: env(),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    )
     const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
-    const verdicts = stdout.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line) as Verdict)
+    const verdicts = stdout
+      .split("\n")
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line) as Verdict)
     expect(verdicts.filter((verdict) => verdict.kind === "RETRY").length).toBeGreaterThanOrEqual(1)
     expect(verdicts.at(-1)).toMatchObject({ kind: "BLOCKER", exitCode: 7, blocker: { kind: "status-query" } })
     expect(code).toBe(7)
@@ -223,7 +309,17 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
     const q1 = await stackPr("q1", base, { [`${prefix}-q1.txt`]: "queue one\n" })
     const q2 = await stackPr("q2", q1.branch, { [`${prefix}-q2.txt`]: "queue two\n" })
     for (const number of [q1.number, q2.number]) await settledChecks(number)
-    const running = watch(["--queued-stack", "--stack-prs", `${q1.number},${q2.number}`, "--interval", "5", "--sweep-interval", "10", "--timeout", "900"])
+    const running = watch([
+      "--queued-stack",
+      "--stack-prs",
+      `${q1.number},${q2.number}`,
+      "--interval",
+      "5",
+      "--sweep-interval",
+      "10",
+      "--timeout",
+      "900",
+    ])
     await Bun.sleep(10_000)
     // The watcher never merges; the operator does, and the watcher confirms each merge from GitHub. As in the
     // Shipping playbook, the next PR's base moves to trunk once the PR below it lands; deleting the merged branch
@@ -239,7 +335,8 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
     expect(result.last).toMatchObject({ kind: "COMPLETE", terminal: true, exitCode: 0 })
     const merged = result.last!.merged as Array<{ context: { number: number }; mergedAt: string | null }>
     expect(merged.map((entry) => entry.context.number)).toEqual([q1.number, q2.number])
-    for (const number of [q1.number, q2.number]) expect((await pr(number)).mergedAt).toBe(merged.find((entry) => entry.context.number === number)!.mergedAt)
+    for (const number of [q1.number, q2.number])
+      expect((await pr(number)).mergedAt).toBe(merged.find((entry) => entry.context.number === number)!.mergedAt)
     // Merged PRs need no cleanup.
     for (const number of [q1.number, q2.number]) opened.splice(opened.indexOf(number), 1)
   }, 1_200_000)

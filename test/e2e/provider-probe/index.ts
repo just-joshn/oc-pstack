@@ -1,22 +1,29 @@
 /** Test-only plugin. Record the negotiated effort and speed fields, never headers or prompt content. */
 import { appendFile } from "node:fs/promises"
 import { Plugin } from "@opencode/plugin"
-import { formatRef } from "../../../src/models"
+import { formatRef } from "../../../plugins/pstack/src/models.js"
 
 export type ProviderWire =
   | { kind: "request"; ref: string; model?: string; effort?: string; speed?: string }
   | { kind: "response"; ref: string; status: number; speeds: string[] }
 
 function speeds(payload: string): string[] {
-  const events = payload.startsWith("{") ? [payload] : payload.split(/\r?\n/)
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice(5).trim())
-  return [...new Set(events.flatMap((line) => {
-    if (!line.startsWith("{")) return []
-    const frame = JSON.parse(line)
-    const speed = frame.usage?.speed ?? frame.message?.usage?.speed
-    return speed === "fast" || speed === "standard" ? [speed as string] : []
-  }))]
+  const events = payload.startsWith("{")
+    ? [payload]
+    : payload
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trim())
+  return [
+    ...new Set(
+      events.flatMap((line) => {
+        if (!line.startsWith("{")) return []
+        const frame = JSON.parse(line)
+        const speed = frame.usage?.speed ?? frame.message?.usage?.speed
+        return speed === "fast" || speed === "standard" ? [speed as string] : []
+      }),
+    ),
+  ]
 }
 
 export default Plugin.define({
@@ -31,7 +38,7 @@ export default Plugin.define({
     })
     const request = await ctx.session.hook("http.request", async (event) => {
       if (event.kind !== "generate") return
-      const body = await event.request.clone().json() as {
+      const body = (await event.request.clone().json()) as {
         model?: string
         speed?: string
         output_config?: { effort?: string }
@@ -39,12 +46,13 @@ export default Plugin.define({
       }
       const pathname = new URL(event.request.url).pathname
       const model = body.model ?? /\/models\/([^/:]+):/.exec(pathname)?.[1]
+      const effort = body.output_config?.effort ?? body.generationConfig?.thinkingConfig?.thinkingLevel?.toLowerCase()
       await save({
         kind: "request",
         ref: formatRef(event.model),
-        model,
-        effort: body.output_config?.effort ?? body.generationConfig?.thinkingConfig?.thinkingLevel?.toLowerCase(),
-        speed: body.speed,
+        ...(model === undefined ? {} : { model }),
+        ...(effort === undefined ? {} : { effort }),
+        ...(body.speed === undefined ? {} : { speed: body.speed }),
       })
     })
     const response = await ctx.session.hook("http.response", async (event) => {
@@ -54,7 +62,8 @@ export default Plugin.define({
         kind: "response",
         ref: formatRef(event.model),
         status,
-        speeds: ok && event.model.providerID === "anthropic" ? speeds((await event.response.clone().text()).trim()) : [],
+        speeds:
+          ok && event.model.providerID === "anthropic" ? speeds((await event.response.clone().text()).trim()) : [],
       })
     })
     return async () => {

@@ -3,8 +3,8 @@
  * read-only /poteto-mode task, to show the real-model path works before the playbook runs.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { at, type Server, startServer, toolCalls } from "../integration/harness"
-import { admitPlaybookModel, E2E_MODEL } from "./model"
+import { at, type Server, startServer, toolCalls } from "../integration/harness.js"
+import { admitPlaybookModel, E2E_MODEL } from "./model.js"
 
 const enabled = process.env.OC_PSTACK_E2E_OPENAI === "1"
 let server: Server
@@ -30,7 +30,10 @@ describe.skipIf(!enabled)("real model smoke", () => {
     await server.client.session.prompt({ sessionID: session.id, text: "Reply with exactly the word: ready" })
     await server.client.experimental.session.wait({ sessionID: session.id })
     const messages = await server.client.session.context({ sessionID: session.id })
-    const reply = messages.filter((message) => message.type === "assistant").map((message) => JSON.stringify(message.content)).join(" ")
+    const reply = messages
+      .filter((message) => message.type === "assistant")
+      .map((message) => JSON.stringify(message.content))
+      .join(" ")
     console.log("SMOKE REPLY", reply.slice(0, 300))
     expect(reply.toLowerCase()).toContain("ready")
   }, 180_000)
@@ -44,15 +47,27 @@ describe.skipIf(!enabled)("real model smoke", () => {
     })
     await server.client.experimental.session.wait({ sessionID: session.id })
     const calls = await toolCalls(server, session.id)
-    console.log("TOOLS", JSON.stringify(calls.map((part) => [part.name, part.state.status, JSON.stringify(part.state.input).slice(0, 160)])))
+    console.log(
+      "TOOLS",
+      JSON.stringify(
+        calls.map((part) => [part.name, part.state.status, JSON.stringify(part.state.input).slice(0, 160)]),
+      ),
+    )
     const messages = await server.client.session.context({ sessionID: session.id })
-    const usage = messages.flatMap((message) => (message.type === "assistant" && "tokens" in message ? [message.tokens] : []))
+    const usage = messages.flatMap((message) =>
+      message.type === "assistant" && "tokens" in message ? [message.tokens] : [],
+    )
     console.log("USAGE", JSON.stringify(usage))
     const last = messages.filter((message) => message.type === "assistant").at(-1)
     console.log("FINAL", JSON.stringify(last && "content" in last ? last.content : "").slice(0, 1500))
     expect(calls.every((part) => part.state.status !== "error" || !part.name.startsWith("pstack_"))).toBe(true)
-    expect(calls.some((part) =>
-      part.name === "read" && part.state.status === "completed" && String(part.state.input?.path).endsWith("src/calc.mjs"),
-    )).toBe(true)
+    expect(
+      calls.some(
+        (part) =>
+          part.name === "read" &&
+          part.state.status === "completed" &&
+          String(part.state.input?.path).endsWith("src/calc.mjs"),
+      ),
+    ).toBe(true)
   }, 600_000)
 })

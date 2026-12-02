@@ -1,7 +1,7 @@
 /** The run store (spec section 9): records, stale-decision fencing, session-to-run lookup, grants and cleanup. */
 import { expect, test } from "bun:test"
-import { boot, keys, RunStore, type WorkerRecord } from "../../src/run-state"
-import { fakeCtx, MemoryStorage } from "./fakes"
+import { boot, keys, RunStore, type WorkerRecord } from "../../plugins/pstack/src/run-state.js"
+import { fakeCtx, MemoryStorage } from "./fakes.js"
 
 const worker = (runID: string, id: string, parentID: string, extra: Partial<WorkerRecord> = {}): WorkerRecord => ({
   id,
@@ -18,19 +18,21 @@ const worker = (runID: string, id: string, parentID: string, extra: Partial<Work
 })
 
 test("a decision made on stale run state is dropped instead of overwriting the newer state", async () => {
-  const store = new RunStore(new MemoryStorage() as never)
+  const store = new RunStore(new MemoryStorage())
   const run = await store.createRun("ses_owner", { goal: "g" })
   const paused = await store.updateRun(run.id, (current) => ({ ...current, status: "paused" }))
   expect(paused?.status).toBe("paused")
   // A loop that read the run before the pause tries to bump its round.
-  expect(await store.updateRun(run.id, (current) => ({ ...current, wake: { ...current.wake, round: 9 } }), run)).toBeUndefined()
+  expect(
+    await store.updateRun(run.id, (current) => ({ ...current, wake: { ...current.wake, round: 9 } }), run),
+  ).toBeUndefined()
   expect((await store.getRun(run.id))?.wake.round).toBe(0)
   expect(await store.updateRun("run_missing", (current) => current)).toBeUndefined()
 })
 
 test("a session's run is found through its mode, its worker record, its metadata or its ancestors", async () => {
   const storage = new MemoryStorage()
-  const store = new RunStore(storage as never)
+  const store = new RunStore(storage)
   const run = await store.createRun("ses_owner")
   await store.putMode("ses_owner", { mode: "one-shot", runID: run.id })
   await store.putWorker(worker(run.id, "ses_worker", "ses_owner"))
@@ -40,11 +42,12 @@ test("a session's run is found through its mode, its worker record, its metadata
       { id: "ses_owner" },
       { id: "ses_worker", parentID: "ses_owner" },
       { id: "ses_grandchild", parentID: "ses_worker" },
-      { id: "ses_marked", metadata: { "oc-pstack": { runID: run.id } } },
+      { id: "ses_marked", metadata: { pstack: { runID: run.id } } },
       { id: "ses_stranger" },
     ],
   })
-  for (const sessionID of ["ses_owner", "ses_worker", "ses_grandchild", "ses_marked"]) expect((await store.runForSession(ctx, sessionID))?.id, sessionID).toBe(run.id)
+  for (const sessionID of ["ses_owner", "ses_worker", "ses_grandchild", "ses_marked"])
+    expect((await store.runForSession(ctx, sessionID))?.id, sessionID).toBe(run.id)
   expect(await store.runForSession(ctx, "ses_stranger")).toBeUndefined()
   expect(await store.runForSession(ctx, "ses_gone")).toBeUndefined()
   // A new process starts with an empty index and still finds the worker by scanning.
@@ -53,7 +56,7 @@ test("a session's run is found through its mode, its worker record, its metadata
 
 test("clearing a mode with no run removes its record", async () => {
   const storage = new MemoryStorage()
-  const store = new RunStore(storage as never)
+  const store = new RunStore(storage)
   await store.putMode("ses_a", { mode: "persistent" })
   expect(storage.data.has(keys.mode("ses_a"))).toBe(true)
   await store.putMode("ses_a", { mode: null })
@@ -61,10 +64,16 @@ test("clearing a mode with no run removes its record", async () => {
 })
 
 test("grants carry the process that recorded them, and revoking is idempotent", async () => {
-  const store = new RunStore(new MemoryStorage() as never)
+  const store = new RunStore(new MemoryStorage())
   const run = await store.createRun("ses_owner")
   await store.addGrant(run.id, { action: "merge", items: ["#1"], sessionID: "ses_owner", granted: 1, boot: boot() })
-  await store.addGrant(run.id, { action: "merge", items: ["#2"], sessionID: "ses_owner", granted: 2, boot: "earlier-process" })
+  await store.addGrant(run.id, {
+    action: "merge",
+    items: ["#2"],
+    sessionID: "ses_owner",
+    granted: 2,
+    boot: "earlier-process",
+  })
   await store.revokeGrants(run.id)
   const first = await store.getGrants(run.id)
   expect(first.grants.every((grant) => grant.revoked !== undefined)).toBe(true)
@@ -75,11 +84,21 @@ test("grants carry the process that recorded them, and revoking is idempotent", 
 
 test("scans page through every record, and deleting a run removes all of its keys", async () => {
   const storage = new MemoryStorage()
-  const store = new RunStore(storage as never)
+  const store = new RunStore(storage)
   const run = await store.createRun("ses_owner")
   const other = await store.createRun("ses_other")
-  for (let index = 0; index < 450; index++) await store.putWorker(worker(run.id, `ses_w${String(index).padStart(4, "0")}`, "ses_owner"))
-  await store.putVerdict(run.id, { id: "v1", patch: "p", head: "h", verifier: "ses_v", result: "PASS", evidence: "e", sessionID: "ses_owner", created: 1 })
+  for (let index = 0; index < 450; index++)
+    await store.putWorker(worker(run.id, `ses_w${String(index).padStart(4, "0")}`, "ses_owner"))
+  await store.putVerdict(run.id, {
+    id: "v1",
+    patch: "p",
+    head: "h",
+    verifier: "ses_v",
+    result: "PASS",
+    evidence: "e",
+    sessionID: "ses_owner",
+    created: 1,
+  })
   await store.putAutomation(run.id, { id: "aut_1", purpose: "p", state: "armed", created: 1, updated: 1 })
   expect(await store.listWorkers(run.id)).toHaveLength(450)
   expect((await store.allRuns()).map((entry) => entry.id).toSorted()).toEqual([run.id, other.id].toSorted())

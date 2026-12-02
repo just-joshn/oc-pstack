@@ -1,12 +1,12 @@
 /** Permission decisions (spec section 27): grants always ask the operator, workers never ask, held workers never write. */
 import { expect, test } from "bun:test"
-import { Authorization, GRANT_ACTION, type PermissionEvaluation } from "../../src/authorization"
-import { RunStore, type RunStatus } from "../../src/run-state"
-import { fakeCtx, MemoryStorage } from "./fakes"
+import { Authorization, GRANT_ACTION, type PermissionEvaluation } from "../../plugins/pstack/src/authorization.js"
+import { RunStore, type RunStatus } from "../../plugins/pstack/src/run-state.js"
+import { fakeCtx, MemoryStorage } from "./fakes.js"
 
 async function setup(status: RunStatus = "active") {
   const storage = new MemoryStorage()
-  const store = new RunStore(storage as never)
+  const store = new RunStore(storage)
   const run = await store.createRun("ses_owner")
   await store.putMode("ses_owner", { mode: "one-shot", runID: run.id })
   if (status !== "active") await store.updateRun(run.id, (current) => ({ ...current, status }))
@@ -24,12 +24,22 @@ async function setup(status: RunStatus = "active") {
   })
   const { ctx } = fakeCtx({
     storage,
-    sessions: [{ id: "ses_owner" }, { id: "ses_worker", parentID: "ses_owner" }, { id: "ses_child", parentID: "ses_worker" }, { id: "ses_plain" }],
+    sessions: [
+      { id: "ses_owner" },
+      { id: "ses_worker", parentID: "ses_owner" },
+      { id: "ses_child", parentID: "ses_worker" },
+      { id: "ses_plain" },
+    ],
   })
   return { authorization: new Authorization(ctx, store), store, run }
 }
 
-async function decide(authorization: Authorization, sessionID: string, action: string, effect: PermissionEvaluation["effect"] = "allow") {
+async function decide(
+  authorization: Authorization,
+  sessionID: string,
+  action: string,
+  effect: PermissionEvaluation["effect"] = "allow",
+) {
   const event: PermissionEvaluation = { sessionID, action, resources: ["*"], effect }
   await authorization.evaluate(event)
   return { effect: event.effect, message: event.message }
@@ -57,14 +67,27 @@ test("a worker never shows the operator a question; the owner and unrelated sess
 for (const status of ["held", "stopped"] as const)
   test(`a ${status} run's workers may only read and report; its owner is unrestricted`, async () => {
     const { authorization, run } = await setup(status)
-    for (const action of ["edit", "shell", "subagent", "pstack_spawn", "pstack_grant", "execute", "generate_image", "github_create_pull_request"]) {
+    for (const action of [
+      "edit",
+      "shell",
+      "subagent",
+      "pstack_spawn",
+      "pstack_grant",
+      "execute",
+      "generate_image",
+      "github_create_pull_request",
+    ]) {
       if (action === GRANT_ACTION) continue
       const result = await decide(authorization, "ses_worker", action)
       expect(result.effect, action).toBe("deny")
-      expect(result.message).toBe(`pstack run ${run.id} is ${status}: zero writes until the operator releases it. Report where you stand and keep your brief.`)
+      expect(result.message).toBe(
+        `pstack run ${run.id} is ${status}: zero writes until the operator releases it. Report where you stand and keep your brief.`,
+      )
     }
-    for (const action of ["read", "glob", "grep", "skill", "todowrite", "pstack_run"]) expect((await decide(authorization, "ses_worker", action)).effect, action).toBe("allow")
-    for (const action of ["edit", "shell", "pstack_spawn"]) expect((await decide(authorization, "ses_owner", action)).effect, action).toBe("allow")
+    for (const action of ["read", "glob", "grep", "skill", "todowrite", "pstack_run"])
+      expect((await decide(authorization, "ses_worker", action)).effect, action).toBe("allow")
+    for (const action of ["edit", "shell", "pstack_spawn"])
+      expect((await decide(authorization, "ses_owner", action)).effect, action).toBe("allow")
   })
 
 test("an active or paused run leaves every worker rule alone, and a session outside any run is untouched", async () => {

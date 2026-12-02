@@ -1,5 +1,5 @@
 /** In-memory stand-ins for the parts of the plugin context the unit tests exercise. */
-import type { Ctx } from "../../src/run-state"
+import type { Ctx } from "../../plugins/pstack/src/run-state.js"
 
 type Json = Parameters<Ctx["storage"]["set"]>[1]
 
@@ -18,7 +18,9 @@ export class MemoryStorage {
   }
   async scan(options: { readonly prefix: string; readonly after?: string; readonly limit?: number }) {
     const limit = options.limit ?? 100
-    const keys = [...this.data.keys()].filter((key) => key.startsWith(options.prefix) && (options.after === undefined || key > options.after)).toSorted()
+    const keys = [...this.data.keys()]
+      .filter((key) => key.startsWith(options.prefix) && (options.after === undefined || key > options.after))
+      .toSorted()
     const page = keys.slice(0, limit)
     return {
       entries: page.map((key) => ({ key, value: structuredClone(this.data.get(key)) as Json })),
@@ -70,7 +72,11 @@ export function fakeCtx(options: {
       context: async ({ sessionID }: { sessionID: string }) => messages[sessionID] ?? [],
       synthetic: async (input: { sessionID: string; text: string; metadata?: Record<string, unknown> }) => {
         synthetic.push(input)
-        ;(messages[input.sessionID] ??= []).push({ type: "synthetic", text: input.text, ...(input.metadata ? { metadata: input.metadata } : {}) })
+        ;(messages[input.sessionID] ??= []).push({
+          type: "synthetic",
+          text: input.text,
+          ...(input.metadata ? { metadata: input.metadata } : {}),
+        })
       },
     },
     rpc: () => ({
@@ -78,7 +84,8 @@ export function fakeCtx(options: {
     }),
     experimental: {
       automation: {
-        list: async ({ sessionID }: { sessionID?: string }) => automations.filter((automation) => sessionID === undefined || automation.sessionID === sessionID),
+        list: async ({ sessionID }: { sessionID?: string }) =>
+          automations.filter((automation) => sessionID === undefined || automation.sessionID === sessionID),
         delete: async ({ automationID }: { automationID: string }) => {
           deleted.push(automationID)
           const index = automations.findIndex((automation) => automation.id === automationID)

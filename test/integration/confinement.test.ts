@@ -7,8 +7,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { confinementPermissions } from "../e2e/world"
-import { at, call, promptAndWait, resultText, type Server, startServer, toolCalls } from "./harness"
+import { confinementPermissions } from "../e2e/world.js"
+import { at, call, promptAndWait, resultText, type Server, startServer, toolCalls } from "./harness.js"
 
 let server: Server
 let protectedHome: string

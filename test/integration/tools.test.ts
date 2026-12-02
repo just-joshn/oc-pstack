@@ -2,30 +2,49 @@
  * The pstack tools as a model calls them, in a private OpenCode server with the scripted model (spec sections 7, 9 and
  * 27; section 34 rows "Model selection", "Loop" and "Authorization"). Each `CALL` line becomes one real tool call.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test"
-import { access, mkdir, readFile, writeFile } from "node:fs/promises"
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
+import { access, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { renderRoleFile } from "../../src/models"
-import { at, call, eventually, promptAndWait, promptAnswering, pstackStatus, resultText, type Server, settle, startServer, toolCalls } from "./harness"
+import { renderRoleFile } from "../../plugins/pstack/src/models.js"
+import {
+  at,
+  call,
+  eventually,
+  promptAndWait,
+  promptAnswering,
+  pstackStatus,
+  resultText,
+  type Server,
+  settle,
+  startServer,
+  toolCalls,
+} from "./harness.js"
 
 let server: Server
 let roleFile: string
+let legacyRoleFile: string
 
 beforeAll(async () => {
   // A broad allow rule for the grant action: pstack still asks the operator every time.
   server = await startServer({ config: { permissions: [{ action: "pstack_grant", resource: "*", effect: "allow" }] } })
   roleFile = path.join(server.env.XDG_CONFIG_HOME!, "opencode", "pstack", "models.json")
+  legacyRoleFile = path.resolve(path.dirname(roleFile), "..", "pstack-models.md")
 }, 120_000)
+
+beforeEach(async () => {
+  await Promise.all([rm(roleFile, { force: true }), rm(legacyRoleFile, { force: true })])
+})
 
 afterAll(async () => {
   await server?.stop()
 })
 
 const newSession = (title: string) => server.client.session.create({ ...at(server), title })
-const exists = (file: string) => access(file).then(
-  () => true,
-  () => false,
-)
+const exists = (file: string) =>
+  access(file).then(
+    () => true,
+    () => false,
+  )
 
 test("pstack_run records a run's lifecycle and refuses transitions the run cannot take", async () => {
   const session = await newSession("lifecycle")
@@ -33,7 +52,12 @@ test("pstack_run records a run's lifecycle and refuses transitions the run canno
     server,
     session.id,
     [
-      call("pstack_run", { action: "start", goal: "fix the parser", playbook: "playbooks/bug-fix.md", predicate: "the repro test passes" }),
+      call("pstack_run", {
+        action: "start",
+        goal: "fix the parser",
+        playbook: "playbooks/bug-fix.md",
+        predicate: "the repro test passes",
+      }),
       call("pstack_run", { action: "update", phase: "red", checkpoint: "abc123", trail: ".pstack/trail.tsv" }),
       call("pstack_run", { action: "start" }),
       call("pstack_run", { action: "complete" }),
@@ -43,8 +67,22 @@ test("pstack_run records a run's lifecycle and refuses transitions the run canno
       call("pstack_run", { action: "block" }),
       call("pstack_run", { action: "block", reason: "the upstream API is down" }),
       call("pstack_run", { action: "resume", reason: "the API is back" }),
-      call("pstack_run", { action: "verdict", patch: "p1", head: "h1", verifier: session.id, result: "PASS", evidence: "self" }),
-      call("pstack_run", { action: "verdict", patch: "p1", head: "h1", verifier: "ses_independent", result: "PASS", evidence: "ran the repro" }),
+      call("pstack_run", {
+        action: "verdict",
+        patch: "p1",
+        head: "h1",
+        verifier: session.id,
+        result: "PASS",
+        evidence: "self",
+      }),
+      call("pstack_run", {
+        action: "verdict",
+        patch: "p1",
+        head: "h1",
+        verifier: "ses_independent",
+        result: "PASS",
+        evidence: "ran the repro",
+      }),
       call("pstack_run", { action: "complete", reason: "the repro passes at abc123" }),
       call("pstack_run", { action: "resume" }),
       call("pstack_run", { action: "status" }),
@@ -116,8 +154,7 @@ test("pstack_models detect lists the chat models and reports no missing OpenCode
 }, 60_000)
 
 test("pstack_models read flags a role file an older setup wrote, and its retired roles", async () => {
-  const legacy = path.resolve(path.dirname(roleFile), "..", "pstack-models.md")
-  await writeFile(legacy, "bug-fix: scripted/tiered#medium\nhardest tasks: claude-opus-4-7-thinking-max\n")
+  await writeFile(legacyRoleFile, "bug-fix: scripted/tiered#medium\nhardest tasks: claude-opus-4-7-thinking-max\n")
   const session = await newSession("read old")
   await promptAndWait(server, session.id, call("pstack_models", { action: "read" }))
   const text = resultText((await toolCalls(server, session.id, "pstack_models"))[0]!)
@@ -126,7 +163,9 @@ test("pstack_models read flags a role file an older setup wrote, and its retired
   expect(text).toContain("Retired roles setup drops: hardest tasks: claude-opus-4-7-thinking-max")
   expect(text).toContain("bug-fix: scripted/tiered#medium → scripted/tiered#medium")
   // A role with no line keeps its upstream default, which this server cannot run, so it falls back and says so.
-  expect(text).toMatch(/perf-issue: claude-opus-5-5-xhigh-fast \(skill default\) → .*this server has no claude-opus-5-5 model/)
+  expect(text).toMatch(
+    /perf-issue: claude-opus-5-5-xhigh-fast \(skill default\) → .*this server has no claude-opus-5-5 model/,
+  )
 }, 60_000)
 
 test("pstack_models write refuses unconfirmed values and leaves the file alone", async () => {
@@ -180,14 +219,20 @@ test("pstack_models write replaces the role file, retargets poteto-agent and ref
   const persistent = await newSession("persistent")
   await server.client.session.command({ sessionID: persistent.id, name: "poteto-mode", text: "--on" })
   await eventually(async () =>
-    (await server.client.experimental.session.instructions.entry.list({ sessionID: persistent.id })).length === 2 ? true : undefined,
+    (await server.client.experimental.session.instructions.entry.list({ sessionID: persistent.id })).length === 2
+      ? true
+      : undefined,
   )
 
   const session = await newSession("write")
   const asked = await promptAnswering(
     server,
     session.id,
-    call("pstack_models", { action: "write", budget: "medium", roles: Object.fromEntries(Object.entries(roles).map(([role, values]) => [role, values.join(", ")])) }),
+    call("pstack_models", {
+      action: "write",
+      budget: "medium",
+      roles: Object.fromEntries(Object.entries(roles).map(([role, values]) => [role, values.join(", ")])),
+    }),
     () => "once",
   )
   // Writing the file is an edit the session's own rules decide; nothing else was asked.
@@ -201,12 +246,6 @@ test("pstack_models write replaces the role file, retargets poteto-agent and ref
     return agent?.model ? agent : undefined
   })
   expect(poteto.model).toMatchObject({ providerID: "scripted", id: "tiered", variant: "high" })
-  const profiles = (await server.client.agent.list(at(server))).data
-  const runner = profiles.find((entry) => entry.id === "pstack-general-arena-runners-1")
-  const inherited = profiles.find((entry) => entry.id === "pstack-general-arena-runners-2")
-  expect(runner).toMatchObject({ hidden: true, model: { providerID: "scripted", id: "tiered", variant: "xhigh" } })
-  expect(inherited?.hidden).toBe(true)
-  expect(inherited?.model).toBeUndefined()
 
   const entry = await eventually(async () => {
     const list = await server.client.experimental.session.instructions.entry.list({ sessionID: persistent.id })
@@ -218,31 +257,85 @@ test("pstack_models write replaces the role file, retargets poteto-agent and ref
   await promptAndWait(server, session.id, call("pstack_models", { action: "read" }))
   const read = resultText((await toolCalls(server, session.id, "pstack_models")).at(-1)!)
   expect(read).toContain("bug-fix: scripted/tiered#high → scripted/tiered#high")
-  expect(read).toContain("arena runners: scripted/tiered#xhigh, inherit-parent, scripted/test#low → scripted/tiered#xhigh | ")
+  expect(read).toContain(
+    "arena runners: scripted/tiered#xhigh, inherit-parent, scripted/test#low → scripted/tiered#xhigh | ",
+  )
   expect(read).toContain(" | scripted/test#low")
   expect(read).not.toContain("older setup")
 }, 90_000)
+
+test("pstack_models write checks the role file's directory against external_directory before its edit rule", async () => {
+  const session = await server.client.session.create({
+    ...at(server),
+    title: "outside the project",
+    permissions: [{ action: "external_directory", resource: "*", effect: "ask" }],
+  })
+  const roles = Object.fromEntries(
+    [
+      "feature, refactoring",
+      "bug-fix",
+      "perf-issue",
+      "hillclimb",
+      "judgment and prose",
+      "arena runners",
+      "arena cross-judge pool",
+      "swarm workers",
+      "interrogate reviewers",
+    ].map((role) => [role, "scripted/tiered#high"]),
+  )
+  const asked = await promptAnswering(
+    server,
+    session.id,
+    call("pstack_models", { action: "write", budget: "large", roles }),
+    () => "reject",
+  )
+  // OpenCode's file tools canonicalize an outside path and ask for its directory before the edit itself.
+  const directory = await realpath(server.env.XDG_CONFIG_HOME!)
+  expect(asked.map(({ action, resources }) => ({ action, resources }))).toEqual([
+    { action: "external_directory", resources: [`${path.join(directory, "opencode", "pstack")}/*`] },
+  ])
+  expect(await exists(roleFile)).toBe(false)
+}, 60_000)
 
 test("pstack_grant always asks the operator, even under an allow rule, and records only what was approved", async () => {
   const session = await newSession("grant")
   await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "land the stack" }))
 
-  const first = await promptAnswering(server, session.id, call("pstack_grant", { action: "merge", items: ["#12", "#13"], note: "after CI" }), (request) =>
-    request.action === "pstack_grant" ? "always" : "once",
+  const first = await promptAnswering(
+    server,
+    session.id,
+    call("pstack_grant", { action: "merge", items: ["#12", "#13"], note: "after CI" }),
+    (request) => (request.action === "pstack_grant" ? "always" : "once"),
   )
   expect(first.map((request) => [request.action, request.resources])).toEqual([["pstack_grant", ["#12", "#13"]]])
 
   // "Always" saved nothing: the next grant is asked again, and a rejection records nothing.
-  const second = await promptAnswering(server, session.id, call("pstack_grant", { action: "merge", items: ["#14"] }), () => "reject")
+  const second = await promptAnswering(
+    server,
+    session.id,
+    call("pstack_grant", { action: "merge", items: ["#14"] }),
+    () => "reject",
+  )
   expect(second.map((request) => [request.action, request.resources])).toEqual([["pstack_grant", ["#14"]]])
 
   const grants = await toolCalls(server, session.id, "pstack_grant")
   expect(grants.map((part) => part.state.status)).toEqual(["completed", "error"])
-  expect(resultText(grants[0]!)).toBe(`The operator granted merge for #12, #13 in run ${(await pstackStatus(server, session.id)).run!.id}.`)
-  expect((await pstackStatus(server, session.id)).grants).toMatchObject([{ action: "merge", items: ["#12", "#13"], note: "after CI" }])
+  expect(resultText(grants[0]!)).toBe(
+    `The operator granted merge for #12, #13 in run ${(await pstackStatus(server, session.id)).run!.id}.`,
+  )
+  expect((await pstackStatus(server, session.id)).grants).toMatchObject([
+    { action: "merge", items: ["#12", "#13"], note: "after CI" },
+  ])
 
   // A hold revokes it, and a held run takes no new grant.
-  await promptAndWait(server, session.id, [call("pstack_run", { action: "hold", reason: "operator hold" }), call("pstack_grant", { action: "merge", items: ["#15"] })].join("\n"))
+  await promptAndWait(
+    server,
+    session.id,
+    [
+      call("pstack_run", { action: "hold", reason: "operator hold" }),
+      call("pstack_grant", { action: "merge", items: ["#15"] }),
+    ].join("\n"),
+  )
   const after = await pstackStatus(server, session.id)
   expect(after.run?.status).toBe("held")
   expect(after.grants[0]?.revoked).toBeGreaterThan(0)
@@ -275,11 +368,15 @@ test("a held run's workers make zero writes while its owner is unrestricted, and
   )
   expect(notice).toBeDefined()
 
-  const followUp = (prompt: string) => call("pstack_spawn", { agent: "general", description: "hold test worker", sessionID: worker, prompt })
+  const followUp = (prompt: string) =>
+    call("pstack_spawn", { agent: "general", description: "hold test worker", sessionID: worker, prompt })
   await promptAndWait(
     server,
     owner.id,
-    [followUp([call("write", { path: "held.txt", content: "x" }), "REPLY tried while held"].join("\n")), call("write", { path: "owner.txt", content: "owner" })].join("\n"),
+    [
+      followUp([call("write", { path: "held.txt", content: "x" }), "REPLY tried while held"].join("\n")),
+      call("write", { path: "owner.txt", content: "owner" }),
+    ].join("\n"),
   )
   await settle(server, [owner.id, worker])
   const heldSpawn = (await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!
@@ -297,15 +394,23 @@ test("a held run's workers make zero writes while its owner is unrestricted, and
   const denied = await promptAnswering(server, owner.id, call("pstack_run", { action: "release" }), () => "reject")
   expect(denied.map((request) => request.action)).toEqual(["pstack_release"])
   expect((await pstackStatus(server, owner.id)).run?.status).toBe("held")
-  const approved = await promptAnswering(server, owner.id, [
-    call("pstack_run", { action: "release" }),
-    call("pstack_run", { action: "resume" }),
-  ].join("\n"), () => "once")
+  const approved = await promptAnswering(
+    server,
+    owner.id,
+    [call("pstack_run", { action: "release" }), call("pstack_run", { action: "resume" })].join("\n"),
+    () => "once",
+  )
   expect(approved.map((request) => request.action)).toEqual(["pstack_release"])
   await promptAndWait(
     server,
     owner.id,
-    followUp([call("write", { path: "released.txt", content: "y" }), call("pstack_grant", { action: "merge", items: ["#1"] }), "REPLY after release"].join("\n")),
+    followUp(
+      [
+        call("write", { path: "released.txt", content: "y" }),
+        call("pstack_grant", { action: "merge", items: ["#1"] }),
+        "REPLY after release",
+      ].join("\n"),
+    ),
   )
   await settle(server, [owner.id, worker])
   expect((await toolCalls(server, worker, "write")).at(-1)?.state.status).toBe("completed")

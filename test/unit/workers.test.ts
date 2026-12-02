@@ -1,6 +1,6 @@
 /** Worker identifiers, options and report extraction (spec section 8). */
 import { expect, test } from "bun:test"
-import { lastReply, newSessionID, parseWorkerOptions, relayMessageID } from "../../src/workers"
+import { lastReply, newSessionID, parseWorkerOptions, relayMessageID } from "../../plugins/pstack/src/workers.js"
 
 test("a pre-recorded session ID has OpenCode's descending layout, so a retry adopts the same session", () => {
   const first = newSessionID()
@@ -28,7 +28,10 @@ test("options keep only well-formed hosts, and the depth defaults to OpenCode's 
         "nonsense",
       ],
     }),
-  ).toEqual({ hosts: [{ name: "box", url: "https://box", directory: "/srv/repo", headers: { authorization: "Bearer x" } }], subagentDepth: 3 })
+  ).toEqual({
+    hosts: [{ name: "box", url: "https://box", directory: "/srv/repo", headers: { authorization: "Bearer x" } }],
+    subagentDepth: 3,
+  })
   for (const depth of [0, -1, 1.5, "2"]) expect(parseWorkerOptions({ subagent_depth: depth }).subagentDepth).toBe(1)
 })
 
@@ -37,7 +40,10 @@ test("a worker's report is its last assistant text", () => {
     lastReply([
       { type: "assistant", content: [{ type: "text", text: "first" }] },
       { type: "user", content: "follow-up" },
-      { type: "assistant", content: [{ type: "tool" }, { type: "text", text: "final " }, { type: "text", text: "report" }] },
+      {
+        type: "assistant",
+        content: [{ type: "tool" }, { type: "text", text: "final " }, { type: "text", text: "report" }],
+      },
       { type: "assistant", content: [{ type: "tool" }] },
     ]),
   ).toBe("final \nreport")

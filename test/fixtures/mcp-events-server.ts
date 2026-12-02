@@ -25,7 +25,8 @@ interface Message {
 const log = (entry: Record<string, unknown>) => {
   if (logFile) appendFileSync(logFile, `${JSON.stringify({ at: Date.now(), ...entry })}\n`)
 }
-const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`)
+const send = (message: Record<string, unknown>) =>
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`)
 const reply = (id: Id, result: Record<string, unknown>) => send({ id, result: { resultType: "complete", ...result } })
 const fail = (id: Id, code: number, message: string) => send({ id, error: { code, message } })
 const notify = (method: string, subscription: Id, params: Record<string, unknown>) =>
@@ -39,7 +40,13 @@ const TYPES = [
     inputSchema: { type: "object", properties: { job: { type: "string" } } },
     payloadSchema: { type: "object", properties: { job: { type: "string" }, status: { type: "string" } } },
   },
-  { name: "job.polled", description: "Poll-only job status.", delivery: ["poll"], inputSchema: { type: "object" }, payloadSchema: { type: "object" } },
+  {
+    name: "job.polled",
+    description: "Poll-only job status.",
+    delivery: ["poll"],
+    inputSchema: { type: "object" },
+    payloadSchema: { type: "object" },
+  },
 ]
 
 interface Emitted {
@@ -54,7 +61,8 @@ const emitted: Emitted[] = []
 const streams = new Map<Id, { readonly name: string }>()
 
 function deliver(event: Emitted) {
-  for (const [id, stream] of streams) if (stream.name === event.name) notify("notifications/events/event", id, { ...event })
+  for (const [id, stream] of streams)
+    if (stream.name === event.name) notify("notifications/events/event", id, { ...event })
 }
 
 // The test appends events to the outbox; each new line goes out once, in order.
@@ -64,7 +72,13 @@ setInterval(() => {
   const lines = readFileSync(outbox, "utf8").split("\n").filter(Boolean)
   for (const line of lines.slice(consumed)) {
     const entry = JSON.parse(line) as { name: string; eventId: string; data?: unknown }
-    const event = { name: entry.name, eventId: entry.eventId, timestamp: new Date().toISOString(), data: entry.data ?? {}, cursor: `c${emitted.length + 1}` }
+    const event = {
+      name: entry.name,
+      eventId: entry.eventId,
+      timestamp: new Date().toISOString(),
+      data: entry.data ?? {},
+      cursor: `c${emitted.length + 1}`,
+    }
     emitted.push(event)
     log({ emitted: event.eventId })
     deliver(event)
@@ -78,7 +92,8 @@ setInterval(() => {
 }, 5_000)
 
 function handle(message: Message) {
-  const { _meta: _envelope, ...params } = message.params ?? {}
+  const params = { ...message.params }
+  delete params._meta
   log({ method: message.method, ...(message.id !== undefined ? { id: message.id } : {}), params })
   if (message.method === "notifications/cancelled") {
     streams.delete(params.requestId as Id)
@@ -91,7 +106,10 @@ function handle(message: Message) {
       return reply(id, {
         _meta: { "io.modelcontextprotocol/serverInfo": { name: "jobs", version: "1.0.0" } },
         supportedVersions: ["2026-07-28"],
-        capabilities: { tools: { listChanged: false }, extensions: { "io.modelcontextprotocol/events": { listChanged: true } } },
+        capabilities: {
+          tools: { listChanged: false },
+          extensions: { "io.modelcontextprotocol/events": { listChanged: true } },
+        },
       })
     case "ping":
       return reply(id, {})
@@ -104,11 +122,17 @@ function handle(message: Message) {
       return notify("notifications/subscriptions/acknowledged", id, { notifications: params.notifications })
     case "events/stream": {
       const name = String(params.name)
-      if (!TYPES.some((type) => type.name === name && type.delivery.includes("push"))) return fail(id, -32602, `No push event ${name}`)
+      if (!TYPES.some((type) => type.name === name && type.delivery.includes("push")))
+        return fail(id, -32602, `No push event ${name}`)
       streams.set(id, { name })
       const from = typeof params.cursor === "string" ? Number(params.cursor.slice(1)) : emitted.length
-      notify("notifications/events/active", id, { cursor: params.cursor ?? `c${emitted.length}`, truncated: false, heartbeatMs: 30_000 })
-      for (const event of emitted.slice(from)) if (event.name === name) notify("notifications/events/event", id, { ...event })
+      notify("notifications/events/active", id, {
+        cursor: params.cursor ?? `c${emitted.length}`,
+        truncated: false,
+        heartbeatMs: 30_000,
+      })
+      for (const event of emitted.slice(from))
+        if (event.name === name) notify("notifications/events/event", id, { ...event })
       return
     }
     default:

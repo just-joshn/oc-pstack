@@ -11,9 +11,12 @@ import { createServer } from "node:net"
 import { homedir, tmpdir } from "node:os"
 import path from "node:path"
 import { OpenCode } from "@opencode/client"
-import { type ScriptedModel, scriptedProvider, startScriptedModel } from "./scripted-model"
+import { type ScriptedModel, scriptedProvider, startScriptedModel } from "./scripted-model.js"
 
-export const PACKAGE_ROOT = path.resolve(import.meta.dir, "..", "..")
+/** The repository: tests, fixtures, scripts and the design live here. */
+export const REPO_ROOT = path.resolve(import.meta.dir, "..", "..")
+/** The opencode-pstack plugin package. */
+export const PACKAGE_ROOT = path.join(REPO_ROOT, "plugins", "pstack")
 
 export type Client = ReturnType<typeof OpenCode.make>
 
@@ -39,7 +42,9 @@ async function freePort() {
     const server = createServer()
     server.listen(0, "127.0.0.1", () => {
       const address = server.address()
-      server.close(() => (typeof address === "object" && address ? resolve(address.port) : reject(new Error("no port"))))
+      server.close(() =>
+        typeof address === "object" && address ? resolve(address.port) : reject(new Error("no port")),
+      )
     })
   })
 }
@@ -97,7 +102,9 @@ async function prepare(options: StartOptions): Promise<Prepared> {
   const base = await realpath(process.env.OC_PSTACK_TEST_TMP ?? tmpdir())
   const realHome = await realpath(homedir())
   if (base === realHome || base.startsWith(`${realHome}${path.sep}`))
-    throw new Error(`OC_PSTACK_TEST_TMP (${base}) is inside the real home directory; use a directory outside ${realHome}.`)
+    throw new Error(
+      `OC_PSTACK_TEST_TMP (${base}) is inside the real home directory; use a directory outside ${realHome}.`,
+    )
   // macOS tmpdir() sits behind a symlink, and OpenCode reports canonical paths.
   const root = await realpath(await mkdtemp(path.join(base, "oc-pstack-it-")))
   await options.prepare?.(root)
@@ -119,7 +126,14 @@ async function prepare(options: StartOptions): Promise<Prepared> {
     GIT_CONFIG_NOSYSTEM: "1",
     ...options.env?.(root),
   }
-  for (const directory of [env.XDG_CONFIG_HOME!, env.XDG_DATA_HOME!, env.XDG_STATE_HOME!, env.XDG_CACHE_HOME!, env.TMPDIR!, project])
+  for (const directory of [
+    env.XDG_CONFIG_HOME!,
+    env.XDG_DATA_HOME!,
+    env.XDG_STATE_HOME!,
+    env.XDG_CACHE_HOME!,
+    env.TMPDIR!,
+    project,
+  ])
     await mkdir(directory, { recursive: true })
   await writeFile(env.GIT_CONFIG_GLOBAL!, `[init]\n\tdefaultBranch = main\n${options.gitconfig?.(root) ?? ""}`)
   for (const [file, content] of Object.entries(options.homeFiles ?? {})) {
@@ -171,15 +185,22 @@ async function launchService(prepared: Prepared): Promise<Server> {
   const port = await freePort()
   await run("opencode", ["service", "set", "port", String(port)], prepared.project, prepared.env)
   await run("opencode", ["service", "start"], prepared.project, prepared.env)
-  const state = JSON.parse(await readFile(path.join(prepared.env.XDG_STATE_HOME!, "opencode", "service.json"), "utf8")) as { url: string; password: string; pid: number }
-  const client = OpenCode.make({ baseUrl: state.url, headers: { authorization: `Basic ${btoa(`opencode:${state.password}`)}` } })
+  const state = JSON.parse(
+    await readFile(path.join(prepared.env.XDG_STATE_HOME!, "opencode", "service.json"), "utf8"),
+  ) as { url: string; password: string; pid: number }
+  const client = OpenCode.make({
+    baseUrl: state.url,
+    headers: { authorization: `Basic ${btoa(`opencode:${state.password}`)}` },
+  })
   const stopService = async () => {
     await run("opencode", ["service", "stop"], prepared.project, prepared.env).catch(() => undefined)
     // A service that does not stop in time is ended by its process ID, so no daemon outlives the test.
     try {
       process.kill(state.pid, 0)
       process.kill(state.pid, "SIGTERM")
-    } catch {}
+    } catch {
+      // The service already exited.
+    }
   }
   const logs = () => {
     try {
@@ -215,11 +236,15 @@ async function launch(prepared: Prepared): Promise<Server> {
   if (prepared.service) return launchService(prepared)
   const port = await freePort()
   let output = ""
-  const child: ChildProcess = spawn("opencode", ["serve", "--hostname", "127.0.0.1", "--port", String(port), "--print-logs"], {
-    cwd: prepared.project,
-    env: prepared.env,
-    stdio: ["ignore", "pipe", "pipe"],
-  })
+  const child: ChildProcess = spawn(
+    "opencode",
+    ["serve", "--hostname", "127.0.0.1", "--port", String(port), "--print-logs"],
+    {
+      cwd: prepared.project,
+      env: prepared.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  )
   child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()))
   child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()))
   const exited = new Promise<void>((resolve) => child.on("exit", () => resolve()))
@@ -278,13 +303,20 @@ export async function eventually<T>(check: () => Promise<T | undefined>, timeout
     }
     await new Promise((resolve) => setTimeout(resolve, interval))
   }
-  throw new Error(`condition not met within ${timeout}ms${last ? `: ${last instanceof Error ? last.message : String(last)}` : ""}`)
+  throw new Error(
+    `condition not met within ${timeout}ms${last ? `: ${last instanceof Error ? last.message : String(last)}` : ""}`,
+  )
 }
 
 export const at = (server: Server, directory = server.project) => ({ location: { directory } })
 
 /** Sends a prompt and waits until the session's agent has finished with it. */
-export async function promptAndWait(server: Server, sessionID: string, text: string, extra: Record<string, unknown> = {}) {
+export async function promptAndWait(
+  server: Server,
+  sessionID: string,
+  text: string,
+  extra: Record<string, unknown> = {},
+) {
   await server.client.session.prompt({ sessionID, text, ...extra })
   await server.client.experimental.session.wait({ sessionID })
 }
@@ -324,7 +356,10 @@ export async function toolCalls(server: Server, sessionID: string, name?: string
 
 /** A tool call's result text, with its error when it failed. */
 export const resultText = (part: ToolPart) =>
-  [...(part.state.content ?? []).map((content) => content.text ?? ""), part.state.error === undefined ? "" : JSON.stringify(part.state.error)]
+  [
+    ...(part.state.content ?? []).map((content) => content.text ?? ""),
+    part.state.error === undefined ? "" : JSON.stringify(part.state.error),
+  ]
     .filter(Boolean)
     .join("\n")
 
@@ -365,7 +400,12 @@ export async function answerUntilIdle(
   const waiting = server.client.experimental.session.wait({ sessionID }).finally(() => {
     done = true
   })
-  const answered: Array<{ readonly sessionID: string; readonly action: string; readonly resources: readonly string[]; readonly decision: Decision }> = []
+  const answered: Array<{
+    readonly sessionID: string
+    readonly action: string
+    readonly resources: readonly string[]
+    readonly decision: Decision
+  }> = []
   const seen = new Set<string>()
   while (!done) {
     for (const target of [sessionID, ...watch]) {
@@ -385,13 +425,28 @@ export async function answerUntilIdle(
 
 /** pstack's read-only status for a session, through the plugin's RPC. */
 export async function pstackStatus(server: Server, sessionID: string, directory = server.project) {
-  const { PstackRpc } = await import("../../src/rpc")
+  const { PstackRpc } = await import("../../plugins/pstack/src/rpc.js")
   // Plugin RPC is served per location. `opencode serve` defaults to the folder it started in, but a managed background
   // service's default location has no pstack instance, so the call names the session's location.
   return (await server.client.rpc(PstackRpc).status({ sessionID }, { location: { directory } })) as {
     mode: { mode: string | null; runID?: string } | null
-    run: { id: string; status: string; reason?: string; wake: { idle: boolean; round: number; quiet?: string }; [key: string]: unknown } | null
-    workers: Array<{ id: string; state: string; placement: string; model?: string; directory?: string; sha?: string; linked: boolean; [key: string]: unknown }>
+    run: {
+      id: string
+      status: string
+      reason?: string
+      wake: { idle: boolean; round: number; quiet?: string }
+      [key: string]: unknown
+    } | null
+    workers: Array<{
+      id: string
+      state: string
+      placement: string
+      model?: string
+      directory?: string
+      sha?: string
+      linked: boolean
+      [key: string]: unknown
+    }>
     automations: Array<{ id: string; state: string; reason?: string; purpose: string }>
     verdicts: Array<{ result: string; patch: string; verifier: string }>
     grants: Array<{ action: string; items: string[]; revoked?: number; boot: string }>
@@ -408,11 +463,22 @@ export async function settle(server: Server, sessionIDs: readonly string[], quie
   let last = ""
   while (Date.now() < deadline) {
     for (const sessionID of sessionIDs) await server.client.experimental.session.wait({ sessionID })
-    const counts = await Promise.all(sessionIDs.map(async (sessionID) => (await server.client.session.context({ sessionID })).length))
+    const counts = await Promise.all(
+      sessionIDs.map(async (sessionID) => (await server.client.session.context({ sessionID })).length),
+    )
     const snapshot = counts.join(",")
     if (snapshot === last) return
     last = snapshot
     await new Promise((resolve) => setTimeout(resolve, quiet))
   }
   throw new Error(`sessions did not settle within ${timeout}ms`)
+}
+
+/** The model the session's latest assistant turn actually ran on, as `provider/model#variant`. */
+export async function ranOn(server: Server, sessionID: string) {
+  const messages = await server.client.session.context({ sessionID })
+  const last = messages.filter((message) => message.type === "assistant").at(-1)
+  if (!last || !("model" in last)) return undefined
+  const model = last.model as { readonly providerID: string; readonly id: string; readonly variant?: string }
+  return `${model.providerID}/${model.id}${model.variant ? `#${model.variant}` : ""}`
 }

@@ -28,7 +28,7 @@ const SUITES: readonly Suite[] = [
   // skills/poteto-mode/scripts/package.json: "test": "bun test watch-pr", installed from its bun.lock.
   {
     name: "watch-pr",
-    source: "skills/poteto-mode/scripts",
+    source: "plugins/pstack/skills/poteto-mode/scripts",
     cwd: ".",
     install: ["bun", "install", "--frozen-lockfile"],
     test: ["bun", "test", "watch-pr"],
@@ -37,7 +37,7 @@ const SUITES: readonly Suite[] = [
   // Its tests read the skill's references, so the whole skill is copied.
   {
     name: "statechart",
-    source: "skills/statechart",
+    source: "plugins/pstack/skills/statechart",
     cwd: "scripts",
     install: ["bun", "install"],
     test: ["node", "--disable-warning=ExperimentalWarning", "--test", "test/*.test.ts"],
@@ -58,7 +58,10 @@ async function main() {
     const env = { ...process.env, TMPDIR: path.join(work, "tmp") } as Record<string, string>
     try {
       await mkdir(env.TMPDIR!)
-      await cp(path.join(ROOT, suite.source), copy, { recursive: true, filter: (source) => !source.split(path.sep).includes("node_modules") })
+      await cp(path.join(ROOT, suite.source), copy, {
+        recursive: true,
+        filter: (source) => !source.split(path.sep).includes("node_modules"),
+      })
       const cwd = path.join(copy, suite.cwd)
       console.log(`\n== ${suite.name}: ${suite.install.join(" ")}`)
       let code = await exec(suite.install, cwd, env)
@@ -72,7 +75,8 @@ async function main() {
     }
   }
   console.log("")
-  for (const result of results) console.log(`${result.code === 0 ? "pass" : "FAIL"} ${result.name} (exit ${result.code})`)
+  for (const result of results)
+    console.log(`${result.code === 0 ? "pass" : "FAIL"} ${result.name} (exit ${result.code})`)
   process.exit(results.every((result) => result.code === 0) ? 0 : 1)
 }
 
