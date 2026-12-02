@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1 - 2026-12-02
+
+### Fixed
+
+- **Authorization & worker isolation:** Enforce tool-call checks in `tool.hook("execute.before")` (`checkTool`) so held, stopped, or completed workers cannot invoke state-changing tools and Arena/Eval judges cannot invoke write tools or session-reading tools (`opencode_session_search`, `opencode_session_read`) either directly or through Code Mode. Harden `edit`, `shell`, and `cd` checkout fencing with canonical `realpath` checks and reject remote `machine:` prefixes on local workers.
+- **Model resolution & fallback:** Strip regional and gateway provider prefixes (`us.anthropic.`, `eu.anthropic.`, `global.anthropic.`, etc.) when resolving model families and vendors, recognize OpenCode 2.4.3's Claude Fast tier on `canonical === "anthropic"` providers, track runtime-rejected models per run (plus `pstack_spawn` `exclude` retries) across the entire fallback chain (`role -> skill fallback -> same family -> omit model`), exclude restricted Fable models in `nearest()`, and fix the toggle-only `"thinking"` variant validation catch-22.
+- **Worker lifecycle & placement:** Refresh role-agent variants on cold worker location registration and before reusing cached profiles, ignore `mode` in `sameProfile()`, fix parent-model catalog checks, preserve `depth`, `ownerID`, and `remote: false` on local independent workers while enforcing depth limits, pass `branch: targetSha` to local `ctx.worktree.create()` (failing fast on bad refs), allow sanitized temp directories and explicit `model` overrides for `interrogate` reviewers, keep `fetchRemoteRef` private refs until remote worktree creation completes, recursively un-hold descendant workers on resume, interrupt running sessions without waking them on `pause` and `complete`, and add bounded exponential-backoff SSE reconnection in `watchRemote()`.
+- **Continuation & history:** Deduplicate active timer ticks per run, scan all trailing user messages after the last assistant message in `checkQueuedWake()`, unconditionally clear `wake.idle` on `disarm()`, include a playbook re-read instruction in continuation wakes, fix local prior-run worker context lookups, canonical worktree matching, live-worker reporting under archived owners, and same-project cross-worktree remote context reads.
+- **Mode & plugin setup:** Enforce `requireTodo` on direct `@poteto-mode` mentions, invalidate cached run state on change, track sessions receiving refreshed model entries, and await initial `refreshAgentModel()` during plugin `setup()`.
+- **Benny & `create-skill`:** Allow Slack utility/debug bot replies in `check-verdict.ts` without returning `"invalid"` while still failing closed on malformed non-bot replies; include the bundled plugin `skills/` directory and `playbooks/` supporting paths in `create-skill/validate.ts` and require paired delimiters in skill references.
+- **Playbooks, skills & docs parity:** Restore verbatim wording in `principle-sequence-verifiable-units` and `README.md`, align `playbooks/` (`shipping`, `eval`, `autopilot-full`, `worktree-cleanup`, `feature`, `bug-fix`, `babysit`), `references/bugbot-triage.md`, skills (`poteto-help`, `setup-pstack`, `swarm`, `arena`, `no-comments`, `control-ui`), Benny templates/docs, guides, and `CONFORMANCE.md` with `opencode-v2-native-pstack-flowcharts.md` and OpenCode 2.4.3 semantics.
+
 ## 0.2.0 - 2026-12-02
 
 ### Adherence to `opencode-v2-native-pstack-flowcharts.md`

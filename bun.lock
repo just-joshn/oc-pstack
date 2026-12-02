@@ -30,7 +30,7 @@
     },
     "plugins/pstack": {
       "name": "opencode-pstack",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
         "@opencode/ai": "2.4.3",
         "@opencode/client": "2.4.3",
