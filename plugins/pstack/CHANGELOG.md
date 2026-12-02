@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-02
 
 ### Adherence to `opencode-v2-native-pstack-flowcharts.md`
 
+- **Breaking:** Bug fix, Perf issue, Feature, Refactoring, Autopilot-full, Opening a PR, the Non-negotiables, `no-comments` and Benny's fix step carry the design's labels again. Bug fix and Perf issue delegate implementation to their configured role and run `architect` across a function boundary. Bug fix writes the failing test first when a cheap local test path exists. Feature requires `arena` when the implementation has multiple valid shapes. Refactoring pins behavior with a characterization test, snapshot or equivalence harness before any move. Opening a PR uses the `type(scope): subject` title and the six-heading body. The `/deslop` trigger fires before commit and `no-comments` before review.
 - The plugin now follows the design verbatim. `test/unit/flowcharts.test.ts` requires every node label, edge condition and obligation paragraph of the 42 charts in the shipped files, in chart order, along with the design's package layout, skill set, commands, agents, configuration example and default model table.
 - **Breaking:** the package moved to `plugins/pstack/`, named `opencode-pstack`, with `index.ts` exporting `Plugin.define({ id: "pstack", setup })`. Configure it as `"plugins": ["./plugins/pstack"]`. The RPC ID and session metadata keys are now `pstack`.
 - **Breaking:** removed the Team Kit skills and agents the design does not list (`check-compiler-errors`, `fix-ci`, `fix-merge-conflicts`, `get-pr-comments`, `loop-on-ci`, `make-pr-easy-to-review`, `new-branch-and-pr`, `pr-review-canvas`, `review-and-ship`, `run-smoke-tests`, `thermo-nuclear-code-quality-review`, `verify-this`, `weekly-review`, `what-did-i-get-done`, `workflow-from-chats`, and the `ci-watcher` and `thermo-nuclear-code-quality-review` agents). `control-ui`, `control-cli`, `deslop` and `create-skill` stay bundled.
@@ -36,6 +37,10 @@
 
 ### Fixed
 
+- Stopping a run, deleting its owner session or starting a new run over a stopped one finishes grant revocation, worker halt and automation disarm even after a crash. The run records the pending cleanup and the next start, deletion or reconcile completes it. A disarmed automation is deleted before its record clears.
+- Reconcile disarms recorded automations that OpenCode deleted, not only those that finished. A wake from a run's own automation is admitted without the `pstack wake` prefix.
+- `ensureRun` and `pstack_spawn` open a fresh run when the caller's last run is closed, instead of attaching new workers to it.
+- `bun scripts/vendor.ts` refuses to overwrite or remove a file with local changes, an untracked path it never wrote, or a path behind a symlinked parent. `scripts/derive-rules.ts` writes `upstream/substitutions.yaml` only after the candidate rebuild reproduces every edit, and fails if the file changed meanwhile.
 - Recognize OpenCode 2.4.3's advertised Claude Fast mode from its underlying model ID and request settings. `/setup-pstack` distinguishes catalog availability from account entitlement.
 - Keep Arena artifacts and rationales in each candidate's checkout, and assign Interrogate reviewers their configured seats.
 - Make the native todo step explicit for read-only playbooks and schedule Autonomous run wakes on the run `/poteto-mode` already opened.
