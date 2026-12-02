@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "target": "ESNext",
+    "module": "nodenext",
+    "moduleDetection": "force",
+    "types": ["bun"],
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true
+  },
+  "include": [
+    "plugins/pstack/index.ts",
+    "plugins/pstack/src",
+    "test",
+    "scripts",
+    "eslint.config.ts",
+    "plugins/pstack/skills/create-skill/validate.ts",
+    "plugins/pstack/automations/benny/check-verdict.ts"
+  ]
+}

@@ -1,0 +1,303 @@
+/**
+ * The pstack continuation and its native automations (spec section 19; section 34 rows "Loop" and "Native
+ * automation"), in a private server with the scripted model. The last test restarts the server on the same data.
+ */
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
+import { Goal } from "@opencode/schema/goal"
+import {
+  at,
+  call,
+  eventually,
+  promptAndWait,
+  promptAnswering,
+  pstackStatus,
+  resultText,
+  type Server,
+  settle,
+  startServer,
+  toolCalls,
+} from "./harness.js"
+import { currentTurn, textOf } from "./scripted-model.js"
+
+let server: Server
+
+beforeAll(async () => {
+  server = await startServer()
+}, 120_000)
+
+afterEach(() => {
+  server.model.script = undefined
+})
+
+afterAll(async () => {
+  await server?.stop()
+})
+
+const newSession = (title: string) => server.client.session.create({ ...at(server), title })
+
+/** The continuation messages pstack admitted into a session, in order. */
+async function continuations(sessionID: string) {
+  return (await server.client.session.context({ sessionID })).filter(
+    (message) => message.type === "synthetic" && message.text.startsWith("<pstack-continuation"),
+  )
+}
+
+const arm = (goal: string) =>
+  [
+    call("pstack_run", { action: "start", goal, predicate: "the fixture says done" }),
+    call("pstack_run", { action: "wake", idle: true }),
+    "REPLY armed",
+  ].join("\n")
+
+test("an armed run continues once after a round that used tools, then stays quiet when nothing moved", async () => {
+  const session = await newSession("quiet")
+  await promptAndWait(server, session.id, arm("quiet test"))
+  await eventually(async () => ((await continuations(session.id)).length > 0 ? true : undefined))
+  await settle(server, [session.id])
+  const admitted = await continuations(session.id)
+  expect(admitted).toHaveLength(1)
+  const run = (await pstackStatus(server, session.id)).run!
+  expect(admitted[0]!.type === "synthetic" ? admitted[0].text : "").toContain(
+    `<pstack-continuation run="${run.id}" round="1">`,
+  )
+  expect(admitted[0]!.type === "synthetic" ? admitted[0].text : "").toContain("Goal: quiet test")
+  expect(run.wake).toMatchObject({
+    idle: true,
+    round: 1,
+    quiet: "the last continuation made no tool call, so this one waits for new input, a report or a heartbeat",
+  })
+
+  // New input that moves the run wakes it again.
+  await promptAndWait(
+    server,
+    session.id,
+    [call("pstack_run", { action: "update", phase: "green" }), "REPLY moved"].join("\n"),
+  )
+  await eventually(async () => ((await continuations(session.id)).length === 2 ? true : undefined))
+  await settle(server, [session.id])
+  expect(await continuations(session.id)).toHaveLength(2)
+}, 90_000)
+
+test("continuations keep coming while each round makes progress, and stop when the run records completion", async () => {
+  server.model.script = (request) => {
+    const turn = currentTurn(request.messages)
+    const round = /<pstack-continuation run="[^"]+" round="(\d+)">/.exec(turn.text)?.[1]
+    if (!round || turn.calls > 0) return undefined
+    if (round === "1") return { call: { name: "pstack_run", input: { action: "update", phase: "round 1" } } }
+    if (round === "2") return { call: { name: "pstack_run", input: { action: "update", phase: "round 2" } } }
+    return { call: { name: "pstack_run", input: { action: "complete", reason: "the fixture says done" } } }
+  }
+  const session = await newSession("progress")
+  await promptAndWait(server, session.id, arm("progress test"))
+  await eventually(async () => ((await pstackStatus(server, session.id)).run?.status === "complete" ? true : undefined))
+  await settle(server, [session.id])
+  expect(await continuations(session.id)).toHaveLength(3)
+  const run = (await pstackStatus(server, session.id)).run!
+  expect(run).toMatchObject({ status: "complete", reason: "the fixture says done", phase: "round 2" })
+  expect(run.wake.idle).toBe(false)
+}, 90_000)
+
+test("the continuation stands down while a native /goal drives the session, and takes over once it is cleared", async () => {
+  const objective = "OBJECTIVE-7731 finish the fixture"
+  let verdicts = 0
+  server.model.script = (request) => {
+    const last = textOf(request.messages.at(-1)?.content)
+    if (last.includes('"verdict"'))
+      return {
+        text: JSON.stringify({ verdict: "continue", reason: `still going ${++verdicts}`, next_step: "keep going" }),
+      }
+    const turn = currentTurn(request.messages)
+    if (turn.text.includes("OBJECTIVE-7731") && turn.calls === 0)
+      return { call: { name: "pstack_run", input: { action: "status" } } }
+    return undefined
+  }
+  const session = await newSession("goal")
+  await promptAndWait(server, session.id, arm("goal test"))
+  await eventually(async () => ((await continuations(session.id)).length === 1 ? true : undefined))
+  await settle(server, [session.id])
+
+  await server.client.session.command({ sessionID: session.id, name: "goal", text: objective })
+  const goal = await eventually(async () => {
+    const state = await server.client.rpc(Goal.Definition).get({ sessionID: session.id })
+    return state && state.status === "active" && state.rounds >= 2 ? state : undefined
+  })
+  expect(goal.objective).toBe(objective)
+  const during = await pstackStatus(server, session.id)
+  expect(during.run?.wake.quiet).toBe(
+    "a native /goal is active in this session, so the pstack continuation stands down",
+  )
+  expect(await continuations(session.id)).toHaveLength(1)
+
+  // Cleared, the goal no longer drives the session: the next idle after a round that moved continues the run again.
+  await server.client.session.command({ sessionID: session.id, name: "goal", text: "clear" })
+  await settle(server, [session.id])
+  expect(await server.client.rpc(Goal.Definition).get({ sessionID: session.id })).toBeNull()
+  await promptAndWait(server, session.id, [call("pstack_run", { action: "status" }), "REPLY nudge"].join("\n"))
+  await eventually(async () => ((await continuations(session.id)).length >= 2 ? true : undefined))
+  await settle(server, [session.id])
+  const rounds = (await continuations(session.id)).map((message) =>
+    message.type === "synthetic" ? /round="(\d+)"/.exec(message.text)?.[1] : undefined,
+  )
+  expect(rounds[0]).toBe("1")
+  expect(rounds.slice(1).every((round) => Number(round) >= 2)).toBe(true)
+}, 120_000)
+
+test("a recorded automation is deleted when its run completes, and an unknown one is refused", async () => {
+  const session = await newSession("automation")
+  await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "watch CI" }))
+  // The agent creates heartbeats with the native automation tool; the test makes the same native call.
+  const heartbeat = await server.client.experimental.automation.create({
+    sessionID: session.id,
+    name: "ci heartbeat",
+    trigger: { type: "every", every: "1 hour" },
+    action: { type: "prompt", prompt: "Check CI for the pstack run." },
+  })
+  await promptAndWait(
+    server,
+    session.id,
+    [
+      call("pstack_run", { action: "automation", automation: heartbeat.id, purpose: "hourly CI check" }),
+      call("pstack_run", { action: "automation", automation: "aut_doesnotexist0000000000", purpose: "ghost" }),
+      "REPLY recorded",
+    ].join("\n"),
+  )
+  const [recorded, ghost] = await toolCalls(server, session.id, "pstack_run").then((calls) => calls.slice(-2))
+  expect(recorded?.state.status, resultText(recorded!)).toBe("completed")
+  expect(ghost?.state.status).toBe("error")
+  expect(resultText(ghost!)).toContain("No automation aut_doesnotexist0000000000 owned by this session")
+  expect((await pstackStatus(server, session.id)).automations).toMatchObject([
+    { id: heartbeat.id, state: "armed", purpose: "hourly CI check" },
+  ])
+
+  await promptAndWait(server, session.id, call("pstack_run", { action: "complete", reason: "CI is green" }))
+  const listed = await server.client.experimental.automation.list({ sessionID: session.id })
+  expect(listed.some((automation) => automation.id === heartbeat.id)).toBe(false)
+  expect((await pstackStatus(server, session.id)).automations).toMatchObject([
+    { id: heartbeat.id, state: "disarmed", reason: "run complete" },
+  ])
+}, 90_000)
+
+test("a scheduled timer wakes only the original run with its current predicate and is deleted on hold", async () => {
+  const owner = await newSession("scheduled owner")
+  const stranger = await newSession("other session")
+  const schedule = call("pstack_run", {
+    action: "schedule",
+    trigger: { type: "at", at: "in 5 seconds" },
+    purpose: "timer audit",
+    wakePrompt: "REPLY scheduled-wake",
+  })
+  await promptAndWait(
+    server,
+    owner.id,
+    [
+      call("pstack_run", { action: "start", playbook: "playbooks/autonomous-run.md", predicate: "old predicate" }),
+      schedule,
+      schedule,
+      call("pstack_run", { action: "update", predicate: "latest predicate" }),
+    ].join("\n"),
+  )
+  const [, created, duplicate] = await toolCalls(server, owner.id, "pstack_run")
+  expect(created?.state.status, resultText(created!)).toBe("completed")
+  expect(resultText(duplicate!)).toContain("already has an armed timer")
+  const auto = String(created?.state.metadata?.automationID)
+  const run = (await pstackStatus(server, owner.id)).run!.id
+  await promptAndWait(
+    server,
+    stranger.id,
+    call("pstack_run", { action: "automation", run, automation: auto, disarm: true }),
+  )
+  expect((await toolCalls(server, stranger.id, "pstack_run"))[0]?.state.status).toBe("error")
+  const delivered = await eventually(async () =>
+    (await server.client.session.context({ sessionID: owner.id })).find(
+      (message) =>
+        message.type === "user" &&
+        message.text.startsWith("<pstack-continuation") &&
+        message.text.includes("latest predicate"),
+    ),
+  )
+  expect(delivered.type).toBe("user")
+  await promptAndWait(server, owner.id, call("pstack_run", { action: "hold", reason: "operator stop" }))
+  expect((await pstackStatus(server, owner.id)).automations).toMatchObject([{ id: auto, state: "disarmed" }])
+  expect(
+    (await server.client.experimental.automation.list({ sessionID: owner.id })).some((entry) => entry.id === auto),
+  ).toBe(false)
+}, 90_000)
+
+test("deleting a session deletes its run's automations, so nothing wakes a session that is gone", async () => {
+  const session = await newSession("deleted")
+  await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "babysit" }))
+  const heartbeat = await server.client.experimental.automation.create({
+    sessionID: session.id,
+    name: "babysit heartbeat",
+    trigger: { type: "every", every: "30 minutes" },
+    action: { type: "prompt", prompt: "Babysit the PR." },
+  })
+  await promptAndWait(
+    server,
+    session.id,
+    call("pstack_run", { action: "automation", automation: heartbeat.id, purpose: "babysit" }),
+  )
+  await server.client.session.remove({ sessionID: session.id })
+  await eventually(async () => {
+    const listed = await server.client.experimental.automation.list({ directory: server.project })
+    return listed.some((automation) => automation.id === heartbeat.id) ? undefined : true
+  })
+}, 90_000)
+
+test("after a restart, persistent mode resumes, earlier grants are flagged and automations deleted outside pstack are marked", async () => {
+  const persistent = await newSession("restart mode")
+  await server.client.session.command({ sessionID: persistent.id, name: "poteto-mode", text: "--on" })
+  await eventually(async () =>
+    (await server.client.experimental.session.instructions.entry.list({ sessionID: persistent.id })).length === 2
+      ? true
+      : undefined,
+  )
+  await server.client.experimental.session.instructions.entry.put({
+    sessionID: persistent.id,
+    key: "pstack-mode",
+    value: "Legacy inline mode body",
+  })
+  const session = await newSession("restart")
+  await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "ship the stack" }))
+  await promptAnswering(server, session.id, call("pstack_grant", { action: "merge", items: ["#7"] }), () => "once")
+  const heartbeat = await server.client.experimental.automation.create({
+    sessionID: session.id,
+    name: "restart heartbeat",
+    trigger: { type: "every", every: "1 hour" },
+    action: { type: "prompt", prompt: "Check the stack." },
+  })
+  await promptAndWait(
+    server,
+    session.id,
+    call("pstack_run", { action: "automation", automation: heartbeat.id, purpose: "stack check" }),
+  )
+  // Deleted behind pstack's back, while the record still says armed.
+  await server.client.experimental.automation.delete({ automationID: heartbeat.id })
+
+  server = await server.restart()
+  const status = await eventually(async () => {
+    const current = await pstackStatus(server, session.id)
+    return current.automations[0]?.state === "disarmed" ? current : undefined
+  })
+  expect(status.automations[0]).toMatchObject({ id: heartbeat.id, state: "disarmed", reason: "it no longer exists" })
+  expect(status.run?.status).toBe("active")
+  expect(status.grants).toMatchObject([{ action: "merge", items: ["#7"] }])
+  expect(status.grants[0]?.revoked).toBeUndefined()
+
+  await promptAndWait(server, session.id, call("pstack_run", { action: "status" }))
+  const text = resultText((await toolCalls(server, session.id, "pstack_run")).at(-1)!)
+  expect(text).toContain(
+    "- merge: #7 (recorded before the server restarted; reconfirm with the operator before relying on it)",
+  )
+
+  // The mode lives in the session's own instructions and pstack's storage, so the next round still has it.
+  expect((await pstackStatus(server, persistent.id)).mode?.mode).toBe("persistent")
+  await promptAndWait(server, persistent.id, "REPLY after restart")
+  const instructions = server.model.requests
+    .at(-1)!
+    .messages.map((message) => textOf(message.content))
+    .join("\n")
+  expect(instructions).toContain('<context key="pstack-mode">')
+  expect(instructions).toContain("load the `poteto-mode` skill by ID")
+  expect(instructions).not.toContain("Legacy inline mode body")
+}, 120_000)

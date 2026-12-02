@@ -1,0 +1,343 @@
+/**
+ * The vendored PR watcher against live GitHub (spec section 22; section 34 row "PR lifecycle"). Opt-in: it runs only
+ * when OC_PSTACK_E2E_GITHUB_REPO names a disposable repository (owner/name) seeded by `seed-repo.ts`, whose main has the
+ * calc fixture and a CI workflow. It opens real pull requests, merges the queued pair into a temporary base branch,
+ * and cleans up its branches.
+ *
+ *   OC_PSTACK_E2E_GITHUB_REPO=owner/name bun test --timeout 1800000 test/e2e/github.test.ts
+ *
+ * Set OC_PSTACK_E2E_GH_USE_KEYRING=1 to drop GITHUB_TOKEN and GH_TOKEN from child processes, so `gh` and git use the
+ * keyring login instead of a narrower token in the environment. The watcher runs from a temporary copy of its scripts
+ * folder, the way an installed package runs it, and installs its own pinned dependencies there.
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { cp, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { PACKAGE_ROOT } from "../integration/harness.js"
+
+const REPO = process.env.OC_PSTACK_E2E_GITHUB_REPO ?? ""
+const [OWNER, NAME] = REPO.split("/")
+const IDENTITY = ["-c", "user.name=oc-pstack e2e", "-c", "user.email=e2e@example.invalid"]
+
+const env = () => {
+  const values = { ...process.env } as Record<string, string>
+  if (process.env.OC_PSTACK_E2E_GH_USE_KEYRING === "1") {
+    delete values.GITHUB_TOKEN
+    delete values.GH_TOKEN
+  }
+  return values
+}
+
+async function exec(command: string[], cwd: string) {
+  const child = Bun.spawn(command, { cwd, env: env(), stdout: "pipe", stderr: "pipe" })
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ])
+  return { stdout: stdout.trim(), stderr: stderr.trim(), code }
+}
+
+async function must(command: string[], cwd: string) {
+  const result = await exec(command, cwd)
+  if (result.code !== 0)
+    throw new Error(`${command.join(" ")} failed (${result.code}): ${result.stderr || result.stdout}`)
+  return result.stdout
+}
+
+let work: string
+let clone: string
+let watcher: string
+const prefix = `e2e-${Date.now().toString(36)}`
+const opened: number[] = []
+const branches: string[] = []
+
+const gh = (...args: string[]) => must(["gh", ...args], work)
+const git = (...args: string[]) => must(["git", ...IDENTITY, ...args], clone)
+
+/** Creates a branch off `base` with these files committed, pushes it, and opens a PR into `base`. */
+async function stackPr(name: string, base: string, files: Record<string, string>) {
+  const branch = `${prefix}/${name}`
+  await git("checkout", "-q", base)
+  await git("checkout", "-q", "-b", branch)
+  for (const [file, content] of Object.entries(files)) await writeFile(path.join(clone, file), content)
+  await git("add", ".")
+  await git("commit", "-q", "-m", `${name}: ${Object.keys(files).join(", ")}`)
+  await git("push", "-q", "-u", "origin", branch)
+  branches.push(branch)
+  const url = await gh(
+    "pr",
+    "create",
+    "--repo",
+    REPO,
+    "--head",
+    branch,
+    "--base",
+    base,
+    "--title",
+    `${prefix} ${name}`,
+    "--body",
+    "Disposable e2e PR.",
+  )
+  const number = Number(url.split("/").at(-1))
+  opened.push(number)
+  return { number, branch }
+}
+
+async function pushChange(branch: string, files: Record<string, string>, message: string) {
+  await git("checkout", "-q", branch)
+  for (const [file, content] of Object.entries(files)) await writeFile(path.join(clone, file), content)
+  await git("add", ".")
+  await git("commit", "-q", "-m", message)
+  await git("push", "-q", "origin", branch)
+}
+
+async function pr(number: number) {
+  return JSON.parse(
+    await gh(
+      "pr",
+      "view",
+      String(number),
+      "--repo",
+      REPO,
+      "--json",
+      "number,state,mergedAt,updatedAt,comments,mergeable,statusCheckRollup",
+    ),
+  ) as {
+    state: string
+    mergedAt: string | null
+    updatedAt: string
+    comments: unknown[]
+    mergeable: string
+    statusCheckRollup: Array<{ status?: string; conclusion?: string }>
+  }
+}
+
+/** Waits until GitHub reports the PR's mergeability as this value. A conflicting PR runs no pull_request checks. */
+async function mergeability(number: number, wanted: string, timeout = 300_000) {
+  const deadline = Date.now() + timeout
+  while (Date.now() < deadline) {
+    if ((await pr(number)).mergeable === wanted) return
+    await Bun.sleep(5_000)
+  }
+  throw new Error(`#${number} never became ${wanted}`)
+}
+
+/** Waits until every check on the PR has completed and GitHub has computed mergeability. */
+async function settledChecks(number: number, timeout = 600_000) {
+  const deadline = Date.now() + timeout
+  while (Date.now() < deadline) {
+    const view = await pr(number)
+    const checks = view.statusCheckRollup
+    if (checks.length > 0 && checks.every((check) => check.status === "COMPLETED") && view.mergeable !== "UNKNOWN")
+      return view
+    await Bun.sleep(5_000)
+  }
+  throw new Error(`checks on #${number} did not settle`)
+}
+
+interface Verdict {
+  readonly kind: string
+  readonly terminal: boolean
+  readonly exitCode?: number
+  readonly [key: string]: unknown
+}
+
+async function watch(args: string[], timeout = 900_000) {
+  const child = Bun.spawn(
+    ["bun", path.join(watcher, "watch-pr", "watch-pr"), "--owner", OWNER!, "--repo", NAME!, ...args],
+    {
+      cwd: work,
+      env: env(),
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  )
+  const timer = setTimeout(() => child.kill(), timeout)
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ])
+  clearTimeout(timer)
+  const verdicts = stdout
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line) as Verdict)
+  return { code, verdicts, stderr, last: verdicts.at(-1) }
+}
+
+describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => {
+  beforeAll(async () => {
+    work = await realpath(await mkdtemp(path.join(tmpdir(), "oc-pstack-gh-")))
+    clone = path.join(work, "repo")
+    await must(["git", "clone", "-q", `https://github.com/${REPO}.git`, clone], work)
+    watcher = path.join(work, "scripts")
+    await cp(path.join(PACKAGE_ROOT, "skills", "poteto-mode", "scripts"), watcher, {
+      recursive: true,
+      filter: (source) => !source.includes("node_modules"),
+    })
+  }, 120_000)
+
+  afterAll(async () => {
+    for (const number of opened)
+      await exec(["gh", "pr", "close", String(number), "--repo", REPO, "--delete-branch"], work)
+    for (const branch of branches) await exec(["git", "push", "-q", "origin", "--delete", branch], clone)
+    if (work) await rm(work, { recursive: true, force: true })
+  }, 300_000)
+
+  let s1: { number: number; branch: string }
+  let s2: { number: number; branch: string }
+  let s3: { number: number; branch: string }
+
+  test("status-only reads a three-PR stack bottom to top and changes nothing on GitHub", async () => {
+    s1 = await stackPr("s1", "main", { "s1.txt": "one\n" })
+    s2 = await stackPr("s2", s1.branch, { "s2.txt": "two\n", "notes.txt": "shared line from s2\n" })
+    s3 = await stackPr("s3", s2.branch, { "s3.txt": "three\n" })
+    for (const number of [s1.number, s2.number, s3.number]) await settledChecks(number)
+    const before = await Promise.all([s1, s2, s3].map((entry) => pr(entry.number)))
+
+    const result = await watch(["--stack", "--pr", String(s3.number), "--status-only"])
+    expect(result.code).toBe(0)
+    expect(result.last).toMatchObject({
+      kind: "STATUS",
+      terminal: true,
+      exitCode: 0,
+      reason: "status-only",
+      mode: "stack",
+    })
+    const rows = result.last!.rows as Array<{ kind: string; context: { number: number }; ci?: { kind: string } }>
+    expect(rows.map((row) => row.context.number)).toEqual([s1.number, s2.number, s3.number])
+    expect(rows.map((row) => row.ci?.kind)).toEqual(["ci-clean", "ci-clean", "ci-clean"])
+
+    const after = await Promise.all([s1, s2, s3].map((entry) => pr(entry.number)))
+    expect(after.map((view) => [view.updatedAt, view.comments.length, view.state])).toEqual(
+      before.map((view) => [view.updatedAt, view.comments.length, view.state]),
+    )
+  }, 900_000)
+
+  test("a clean stack is READY", async () => {
+    const result = await watch(["--stack", "--pr", String(s3.number), "--interval", "5", "--timeout", "300"])
+    expect(result.last).toMatchObject({ kind: "READY", terminal: true, exitCode: 0, scope: { kind: "stack" } })
+  }, 600_000)
+
+  test("failing CI in the middle of the stack is a BLOCKER on that PR", async () => {
+    await pushChange(
+      s2.branch,
+      {
+        "test/broken.test.mjs":
+          'import { test } from "node:test"\ntest("broken", () => { throw new Error("deliberately broken") })\n',
+      },
+      "s2: break a test",
+    )
+    await settledChecks(s2.number)
+    const result = await watch(["--stack", "--pr", String(s3.number), "--interval", "5", "--timeout", "300"])
+    expect(result.code).toBe(4)
+    expect(result.last).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 4,
+      blocker: { kind: "failing-checks", pr: { number: s2.number } },
+    })
+  }, 900_000)
+
+  test("an upstack conflict outranks the failing CI below it", async () => {
+    // c2 fails its CI; c3, stacked on c2, rewrites the line c2 changes next, so c3 no longer merges into c2.
+    const c2 = await stackPr("c2", "main", {
+      "notes.txt": "shared line\n",
+      "test/broken.test.mjs":
+        'import { test } from "node:test"\ntest("broken", () => { throw new Error("deliberately broken") })\n',
+    })
+    const c3 = await stackPr("c3", c2.branch, { "notes.txt": "c3 rewrote this line\n" })
+    await pushChange(c2.branch, { "notes.txt": "c2 rewrote this line differently\n" }, "c2: rewrite notes")
+    await settledChecks(c2.number)
+    await mergeability(c3.number, "CONFLICTING")
+    const result = await watch(["--stack", "--pr", String(c3.number), "--interval", "5", "--timeout", "300"])
+    expect(result.code).toBe(2)
+    expect(result.last).toMatchObject({
+      kind: "BLOCKER",
+      exitCode: 2,
+      blocker: { kind: "merge-conflicts", pr: { number: c3.number } },
+    })
+  }, 900_000)
+
+  test("pending checks past the deadline end in TIMEOUT", async () => {
+    await pushChange(s1.branch, { "s1.txt": "one, again\n" }, "s1: retrigger CI")
+    const result = await watch(["--pr", String(s1.number), "--interval", "1", "--timeout", "2"])
+    expect(result.code).toBe(5)
+    expect(result.last).toMatchObject({ kind: "TIMEOUT", exitCode: 5 })
+  }, 300_000)
+
+  test("queries that keep failing are retried, then reported as a blocker", async () => {
+    const child = Bun.spawn(
+      [
+        "bun",
+        path.join(watcher, "watch-pr", "watch-pr"),
+        "--owner",
+        OWNER!,
+        "--repo",
+        `${NAME}-does-not-exist`,
+        "--pr",
+        "1",
+        "--interval",
+        "1",
+        "--max-query-errors",
+        "2",
+      ],
+      {
+        cwd: work,
+        env: env(),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    )
+    const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
+    const verdicts = stdout
+      .split("\n")
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line) as Verdict)
+    expect(verdicts.filter((verdict) => verdict.kind === "RETRY").length).toBeGreaterThanOrEqual(1)
+    expect(verdicts.at(-1)).toMatchObject({ kind: "BLOCKER", exitCode: 7, blocker: { kind: "status-query" } })
+    expect(code).toBe(7)
+  }, 300_000)
+
+  test("a frozen queued stack advances only as GitHub confirms each merge, then completes", async () => {
+    const base = `${prefix}/queue-base`
+    await git("branch", base, "main")
+    await git("push", "-q", "origin", base)
+    branches.push(base)
+    const q1 = await stackPr("q1", base, { [`${prefix}-q1.txt`]: "queue one\n" })
+    const q2 = await stackPr("q2", q1.branch, { [`${prefix}-q2.txt`]: "queue two\n" })
+    for (const number of [q1.number, q2.number]) await settledChecks(number)
+    const running = watch([
+      "--queued-stack",
+      "--stack-prs",
+      `${q1.number},${q2.number}`,
+      "--interval",
+      "5",
+      "--sweep-interval",
+      "10",
+      "--timeout",
+      "900",
+    ])
+    await Bun.sleep(10_000)
+    // The watcher never merges; the operator does, and the watcher confirms each merge from GitHub. As in the
+    // Shipping playbook, the next PR's base moves to trunk once the PR below it lands; deleting the merged branch
+    // first would close it instead.
+    await gh("pr", "merge", String(q1.number), "--repo", REPO, "--merge")
+    await gh("pr", "edit", String(q2.number), "--repo", REPO, "--base", base)
+    await settledChecks(q2.number)
+    await gh("pr", "merge", String(q2.number), "--repo", REPO, "--merge")
+    const result = await running
+    const kinds = result.verdicts.map((verdict) => verdict.kind)
+    expect(kinds[0]).toBe("QUEUE")
+    expect(kinds).toContain("ADVANCE")
+    expect(result.last).toMatchObject({ kind: "COMPLETE", terminal: true, exitCode: 0 })
+    const merged = result.last!.merged as Array<{ context: { number: number }; mergedAt: string | null }>
+    expect(merged.map((entry) => entry.context.number)).toEqual([q1.number, q2.number])
+    for (const number of [q1.number, q2.number])
+      expect((await pr(number)).mergedAt).toBe(merged.find((entry) => entry.context.number === number)!.mergedAt)
+    // Merged PRs need no cleanup.
+    for (const number of [q1.number, q2.number]) opened.splice(opened.indexOf(number), 1)
+  }, 1_200_000)
+})
