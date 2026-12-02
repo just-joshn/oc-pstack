@@ -57,10 +57,6 @@ function namedSkills(markdown: string) {
   return ids
 }
 
-/**
- * Validates a skill's ID, metadata, relative paths, and named skills. The default roots are the directory containing
- * the skill's directory and pstack's bundled skills directory.
- */
 export async function validateSkill(file: string, skillRoots?: readonly string[]): Promise<string[]> {
   const problems: string[] = []
   const directory = path.dirname(path.resolve(file))

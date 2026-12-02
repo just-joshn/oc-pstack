@@ -48,12 +48,10 @@ export interface ModeDeps {
   readonly modelsText: () => Promise<string>
   /** Disarms a run's wakes when a newer run or `--off` closes it. */
   readonly onRunClosed: (run: RunRecord) => Promise<void>
-  /** Clears cached session-to-run lookups when a session opens or supersedes a run. */
   readonly onRunChanged?: (sessionID: string) => void
 }
 
 export class ModeController {
-  /** Sessions that received `pstack-models` via a skill attachment without a ModeRecord. */
   private readonly modelsSessions = new Set<string>()
   constructor(
     private readonly ctx: Ctx,

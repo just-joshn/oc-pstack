@@ -278,7 +278,6 @@ async function setup(ctx: Plugin.Context) {
     if (!controller.signal.aborted) console.warn("pstack: event subscription ended", error)
   })
 
-  // Populate role variants before returning so immediate spawns and direct subagent calls see them.
   await refreshAgentModel().catch(() => undefined)
 
   // Reconcile what an earlier process left: gone sessions, missing automations, remote watches

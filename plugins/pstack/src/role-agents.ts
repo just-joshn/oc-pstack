@@ -49,7 +49,6 @@ type RoleModelInputs = {
   readonly models: Awaited<ReturnType<Ctx["model"]["list"]>>
 }
 
-/** Every variant the current role file defines. A role that cannot resolve is skipped. */
 export async function computeVariants(ctx: Ctx, preloaded?: RoleModelInputs): Promise<RoleVariant[]> {
   const [roleFile, models] = preloaded
     ? [preloaded.roleFile, preloaded.models]

@@ -664,7 +664,6 @@ export class Workers {
     const base = (await this.ctx.agent.get({ agentID: agent }, { signal: context.signal })).data
     if (base.mode === "primary") throw new Error(`${input.agent} cannot run as a subagent.`)
     const agentModel = toRef(base.model)
-    // An agent with no model inherits: the child session takes the parent's model, never the server default.
     const model = explicit ?? (agentModel ? undefined : toRef(caller.model))
     const childID = newSessionID()
     const now = Date.now()
@@ -800,8 +799,6 @@ export class Workers {
     caller: { readonly projectID: string; readonly location: { readonly directory: string } },
     signal: AbortSignal,
   ): Promise<Checkout> {
-    // Eval, Arena, and Interrogate candidates may run in a sanitized directory under the system temporary directory,
-    // outside any Git checkout, whether or not the caller is in one (design: 12 · Eval).
     const sanitizedAllowed =
       input.role === "arena runners" || input.role === "interrogate reviewers" || input.model !== undefined
     if (input.directory && sanitizedAllowed && !input.ref && !input.sha) {
@@ -1438,10 +1435,6 @@ export class Workers {
     }
   }
 
-  /**
-   * Fetches one ref without touching the host's branch, index or shared FETCH_HEAD. Returns a cleanup callback that
-   * removes the temporary private ref and session once the worktree has been created from the fetched commit.
-   */
   private async fetchRemoteRef(
     client: ReturnType<typeof OpenCode.make>,
     directory: string,
@@ -1673,7 +1666,6 @@ export class Workers {
     return this.haltWorkers(await this.localTree(run.sessionID, run.id, run.created), notice)
   }
 
-  /** Interrupts only currently running delegated sessions with `resume: false`, without waking idle ones. */
   async interruptRunning(run: RunRecord) {
     const running = (await this.localTree(run.sessionID, run.id, run.created)).filter(
       (worker) => worker.state === "running" || worker.state === "pending" || worker.state === "placed",

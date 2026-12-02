@@ -59,7 +59,6 @@ export interface RunRecord {
   readonly phase?: string
   readonly checkpoint?: string
   readonly trail?: string
-  /** Model references rejected at runtime in this run; never retried across the fallback chain. */
   readonly rejectedModels?: readonly string[]
   readonly wake: {
     readonly idle: boolean
@@ -422,7 +421,6 @@ export class RunStore {
     return found ? this.getWorker(found.runID, found.workerID) : undefined
   }
 
-  /** Records a model reference rejected at runtime in this run so future spawns never retry it. */
   async recordRejectedModel(runID: string, model: string) {
     return this.updateRun(runID, (current) => ({
       ...current,
@@ -593,9 +591,7 @@ export interface RunHooks {
   readonly closed: (run: RunRecord) => Promise<void>
   /** A hold or stop: grants are revoked and each live worker gets the zero-writes order. */
   readonly held: (run: RunRecord) => Promise<readonly string[]>
-  /** A completed run: grants are revoked and any still-running worker is interrupted without waking idle ones. */
   readonly completed?: (run: RunRecord) => Promise<readonly string[]>
-  /** A paused run: running delegated workers are interrupted with resume: false at a safe boundary. */
   readonly paused?: (run: RunRecord) => Promise<readonly string[]>
   readonly recordAutomation: (run: RunRecord, automationID: string, purpose: string) => Promise<void>
   readonly disarmAutomation: (run: RunRecord, automationID: string, reason: string) => Promise<void>

@@ -332,7 +332,6 @@ const VENDORS: ReadonlyArray<readonly [RegExp, string]> = [
 const STRIP_MODEL_PREFIX =
   /^(?:cursor-|(?:(?:us|eu|ap|global)\.)?(?:anthropic|meta|mistral|amazon|google|deepseek|cohere)\.)/
 
-/** Upstream arena rule: by prefix, longest match wins, after dropping provider/region prefixes and leading `cursor-`. */
 export function familyOf(id: string) {
   const name = id.toLowerCase().replace(/^.*\//, "").replace(STRIP_MODEL_PREFIX, "")
   if (name.startsWith("claude-fable-")) return "claude-fable"
@@ -569,7 +568,6 @@ export interface ResolveInput {
   readonly catalog: readonly CatalogModel[]
   /** The calling session's model: what `auto` and `inherit-parent` inherit, checked against the xhigh ceiling. */
   readonly parent?: ModelRef
-  /** References already rejected in this run; never retried across the fallback chain. */
   readonly rejected?: ReadonlySet<string>
 }
 

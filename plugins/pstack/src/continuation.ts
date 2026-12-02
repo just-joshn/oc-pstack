@@ -34,7 +34,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 export class Continuation {
   private readonly scheduling = new Set<string>()
-  /** Timer automations currently running or queued for an active tick, preventing overlapping ticks. */
   private readonly activeTimerTicks = new Set<string>()
   constructor(
     private readonly ctx: Ctx,

@@ -61,7 +61,6 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
             )
             cursor = page.cursor.next ?? undefined
           } while (cursor)
-          // A worktree's parent can live in a different directory, or be archived while a worker still lives.
           const sessionIDs = new Set(sessions.map((session) => session.id))
           const allRuns = await store.allRuns()
           const runs = []
