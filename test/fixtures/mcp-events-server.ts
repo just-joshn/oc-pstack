@@ -65,7 +65,6 @@ function deliver(event: Emitted) {
     if (stream.name === event.name) notify("notifications/events/event", id, { ...event })
 }
 
-// The test appends events to the outbox; each new line goes out once, in order.
 let consumed = 0
 setInterval(() => {
   if (!outbox || !existsSync(outbox)) return

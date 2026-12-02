@@ -591,7 +591,7 @@ function parentChoice(parent: ModelRef | undefined, value: string | undefined, n
   const rank = rankOf(parent?.variant)
   if (rank !== undefined && rank > CEILING)
     throw new ResolveError(
-      `The parent runs at ${parent!.variant}, above the xhigh ceiling. Choose an allowed parent level or map this role explicitly.`,
+      `The parent runs at ${parent?.variant}, above the xhigh ceiling. Choose an allowed parent level or map this role explicitly.`,
     )
   return {
     source: "parent",
@@ -919,7 +919,7 @@ export function registerModelsTool(ctx: Ctx, hooks: ModelsHooks) {
         "Detects the models pstack can use, reads the pstack role file and how each role resolves, and writes the role file after validating every value.",
       input: ModelsInput,
       options: { namespace: "pstack", codemode: false },
-      execute: (input, context) => execute(input, context),
+      execute,
     })
   })
 }

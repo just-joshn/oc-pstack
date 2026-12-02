@@ -4,7 +4,7 @@
  * location, worktrees included, loads it. By default the only provider is a local scripted endpoint. The opt-in
  * end-to-end runner can select a live model explicitly. Nothing touches the user's real OpenCode setup.
  */
-import { type ChildProcess, spawn } from "node:child_process"
+import { spawn } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
@@ -212,7 +212,7 @@ async function launchService(prepared: Prepared): Promise<Server> {
       return ""
     }
   }
-  const server: Server = {
+  return {
     ...prepared,
     client,
     baseUrl: state.url,
@@ -229,22 +229,17 @@ async function launchService(prepared: Prepared): Promise<Server> {
       if (process.env.OC_PSTACK_KEEP_TMP !== "1") await rm(prepared.root, { recursive: true, force: true })
     },
   }
-  return server
 }
 
 async function launch(prepared: Prepared): Promise<Server> {
   if (prepared.service) return launchService(prepared)
   const port = await freePort()
   let output = ""
-  const child: ChildProcess = spawn(
-    "opencode",
-    ["serve", "--hostname", "127.0.0.1", "--port", String(port), "--print-logs"],
-    {
-      cwd: prepared.project,
-      env: prepared.env,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  )
+  const child = spawn("opencode", ["serve", "--hostname", "127.0.0.1", "--port", String(port), "--print-logs"], {
+    cwd: prepared.project,
+    env: prepared.env,
+    stdio: ["ignore", "pipe", "pipe"],
+  })
   child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()))
   child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()))
   const exited = new Promise<void>((resolve) => child.on("exit", () => resolve()))
@@ -266,7 +261,7 @@ async function launch(prepared: Prepared): Promise<Server> {
     if (child.exitCode === null) child.kill("SIGTERM")
     await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5_000))])
   }
-  const server: Server = {
+  return {
     ...prepared,
     client,
     baseUrl,
@@ -283,7 +278,6 @@ async function launch(prepared: Prepared): Promise<Server> {
       if (process.env.OC_PSTACK_KEEP_TMP !== "1") await rm(prepared.root, { recursive: true, force: true })
     },
   }
-  return server
 }
 
 export async function startServer(options: StartOptions = {}): Promise<Server> {

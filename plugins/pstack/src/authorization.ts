@@ -81,13 +81,10 @@ export class Authorization {
       event.message = "This pstack judge is read-only: no writes, shell, subagents, or MCP tools."
       return
     }
-    if (
-      scope?.directory &&
-      event.action === "edit" &&
-      event.resources.some((resource) => !inside(scope.directory!, resource))
-    ) {
+    const directory = scope?.directory
+    if (directory && event.action === "edit" && event.resources.some((resource) => !inside(directory, resource))) {
       event.effect = "deny"
-      event.message = `This pstack worker can edit only its own checkout at ${scope.directory}.`
+      event.message = `This pstack worker can edit only its own checkout at ${directory}.`
       return
     }
     if (scope?.held && !HOLD_ALLOWED.has(event.action)) {

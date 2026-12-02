@@ -56,7 +56,6 @@ const branches: string[] = []
 const gh = (...args: string[]) => must(["gh", ...args], work)
 const git = (...args: string[]) => must(["git", ...IDENTITY, ...args], clone)
 
-/** Creates a branch off `base` with these files committed, pushes it, and opens a PR into `base`. */
 async function stackPr(name: string, base: string, files: Record<string, string>) {
   const branch = `${prefix}/${name}`
   await git("checkout", "-q", base)

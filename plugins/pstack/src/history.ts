@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import type { Ctx, RunStore } from "./run-state.js"
-import type { Workers } from "./workers.js"
+import { isBusy, type Workers } from "./workers.js"
 
 const HistoryInput = Schema.Struct({
   action: Schema.Literals(["list", "context", "worktrees"]),
@@ -55,7 +55,7 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
                 directory: session.location.directory,
                 parentID: session.parentID,
                 updated: session.time.updated,
-                active: (session.time.busy ?? 0) > (session.time.idle ?? 0),
+                active: isBusy(session.time),
               })),
             )
             cursor = page.cursor.next ?? undefined

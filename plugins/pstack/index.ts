@@ -63,7 +63,7 @@ async function setup(ctx: Plugin.Context) {
   if (!pstackSkills.has(MODE_SKILL)) throw new Error("pstack is missing skills/poteto-mode/SKILL.md")
   const options = parseWorkerOptions(ctx.options)
 
-  // ---- role models for agent profiles: poteto-agent defaults to the code role's model, as upstream's does, and every
+  // Role models for agent profiles: poteto-agent defaults to the code role's model, as upstream's does, and every
   // role, seat and job level gets a native agent variant carrying its model. Both refresh for future spawns only.
   let potetoModel: ModelRef | undefined
   const roleAgents = new RoleAgents(ctx)
@@ -238,7 +238,7 @@ async function setup(ctx: Plugin.Context) {
     },
   })
 
-  // ---- events: worker lifecycle, relays for unlinked workers, deleted sessions, catalog changes
+  // Worker lifecycle, relays for unlinked workers, deleted sessions and catalog changes.
   const controller = new AbortController()
   void (async () => {
     for await (const event of ctx.event.subscribe({ types: [...WATCHED], signal: controller.signal })) {
@@ -263,7 +263,7 @@ async function setup(ctx: Plugin.Context) {
     if (!controller.signal.aborted) console.warn("pstack: event subscription ended", error)
   })
 
-  // ---- reconcile what an earlier process left: gone sessions, missing automations, remote watches
+  // Reconcile what an earlier process left: gone sessions, missing automations, remote watches
   void (async () => {
     await mode.restorePersistentEntries()
     await refreshAgentModel()

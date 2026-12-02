@@ -366,9 +366,7 @@ export class RunStore {
       }
       const worker = await this.workerForSession(current)
       if (worker) return this.getRun(worker.runID)
-      const session: Awaited<ReturnType<Ctx["session"]["get"]>> | undefined = await ctx.session
-        .get({ sessionID: current })
-        .catch(() => undefined)
+      const session: Session | undefined = await ctx.session.get({ sessionID: current }).catch(() => undefined)
       const marker = session?.metadata?.["pstack"]
       if (isRecord(marker) && typeof marker.runID === "string") {
         const run = await this.getRun(marker.runID)
@@ -592,6 +590,14 @@ export interface RunHooks {
   readonly forget: (sessionID?: string) => void
 }
 
+const CLOSING_STATUS = {
+  pause: "paused",
+  block: "blocked",
+  complete: "complete",
+  stop: "stopped",
+  hold: "held",
+} as const satisfies Record<string, RunStatus>
+
 const RUN_FIELDS = ["goal", "playbook", "predicate", "scope", "phase", "checkpoint", "trail"] as const
 const WORKER_FIELDS = ["phase", "checkpoint", "trail", "branch"] as const
 
@@ -774,12 +780,13 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       }
       case "wake": {
         if (!owner) throw new Error("Only the run's owner session arms or disarms its continuation.")
-        if (input.idle === undefined) throw new Error("wake needs idle: true or false.")
-        if (input.idle && run.status !== "active")
+        const { idle } = input
+        if (idle === undefined) throw new Error("wake needs idle: true or false.")
+        if (idle && run.status !== "active")
           throw new Error(`Run ${run.id} is ${run.status}. Resume it before arming its continuation.`)
         const next = await store.updateRun(run.id, (current) => ({
           ...current,
-          wake: { idle: input.idle!, round: current.wake.round },
+          wake: { idle, round: current.wake.round },
         }))
         return { content: describeRun(next ?? run) }
       }
@@ -839,16 +846,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
               ? "complete needs the predicate evidence in reason."
               : "block needs the dead end in reason.",
           )
-        const status: RunStatus =
-          input.action === "pause"
-            ? "paused"
-            : input.action === "block"
-              ? "blocked"
-              : input.action === "complete"
-                ? "complete"
-                : input.action === "stop"
-                  ? "stopped"
-                  : "held"
+        const status = CLOSING_STATUS[input.action]
         if (!OPEN_STATUSES.has(run.status) && status !== run.status)
           throw new Error(`Run ${run.id} is already ${run.status}.`)
         return close(run, status, input.reason, context)
@@ -900,7 +898,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       ].join("\n"),
       input: RunInput,
       options: { namespace: "pstack", codemode: false },
-      execute: (input, context) => execute(input, context),
+      execute,
     })
   })
 }

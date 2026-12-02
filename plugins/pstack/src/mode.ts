@@ -242,9 +242,13 @@ export class ModeController {
     const run = await this.deps.store.getRun(mode.runID)
     if (!run || !OPEN_STATUSES.has(run.status)) return
     const attached = event.messages.some((message) => {
-      const mode = message.metadata?.["pstack"]
+      const marker = message.metadata?.["pstack"]
       return (
-        message.role === "user" && typeof mode === "object" && mode !== null && "runID" in mode && mode.runID === run.id
+        message.role === "user" &&
+        typeof marker === "object" &&
+        marker !== null &&
+        "runID" in marker &&
+        marker.runID === run.id
       )
     })
     if (attached && mode.queued) await this.markDelivered(event.sessionID, run.id)

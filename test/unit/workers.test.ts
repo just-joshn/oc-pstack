@@ -13,7 +13,6 @@ test("a relayed report's message ID is derived from its event, so every observer
   expect(id).toMatch(/^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$/)
   expect(relayMessageID(1_796_000_000_000, "run_a:ses_w:evt_1")).toBe(id)
   expect(relayMessageID(1_796_000_000_000, "run_a:ses_w:evt_2")).not.toBe(id)
-  // Ascending: a later event sorts after an earlier one.
   expect(relayMessageID(1_796_000_000_001, "run_a:ses_w:evt_1") > id).toBe(true)
 })
 

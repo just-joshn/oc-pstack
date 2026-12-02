@@ -322,6 +322,10 @@ export interface FileEdit {
   readonly session: string
 }
 
+/** When a tool call was made; parts carry it beside their state. */
+export const callTime = (part: Evidence["calls"][number]) =>
+  (part as { time?: { created?: number } }).time?.created ?? 0
+
 /**
  * The files every completed edit, write and patch call touched, oldest first. A patch names its files only inside
  * `patchText` (`*** Add File: <path>`, `*** Update File: <path>`, `*** Move to: <path>`), so matching tool input as JSON
@@ -332,7 +336,7 @@ export function fileEdits(calls: Evidence["calls"]): FileEdit[] {
   for (const part of calls) {
     if (!["edit", "write", "patch"].includes(part.name) || part.state.status !== "completed") continue
     const input = part.state.input ?? {}
-    const when = (part as { time?: { created?: number } }).time?.created ?? 0
+    const when = callTime(part)
     if (part.name !== "patch") {
       edits.push({
         path: String(input.path ?? input.filePath ?? ""),
@@ -627,7 +631,6 @@ async function recordScenario(world: World, scenario: Scenario, reports: string,
   }
   await mkdir(reports, { recursive: true })
   await writeFile(path.join(reports, `${scenario.id}.json`), JSON.stringify(report, null, 2))
-  // The full transcript of every session, for reading the run in detail.
   const transcripts: Record<string, unknown> = {}
   for (const session of evidence?.sessions ?? [])
     transcripts[session.id] = {

@@ -209,7 +209,10 @@ export class Continuation {
     const automation = event.metadata?.automation
     if (!isRecord(automation) || typeof automation.id !== "string") return
     const wake = /^pstack wake (run_[a-z0-9]+)\n/.exec(event.prompt.text)
-    const run = wake ? await this.store.getRun(wake[1]!) : await this.automationRun(event.sessionID, automation.id)
+    const wakeRunID = wake?.[1]
+    const run = wakeRunID
+      ? await this.store.getRun(wakeRunID)
+      : await this.automationRun(event.sessionID, automation.id)
     if (!wake && !run) return
     if (!run || !(await this.isArmed(run, event.sessionID, automation.id)))
       throw new Error("That pstack wake is no longer armed.")

@@ -192,9 +192,10 @@ export function scan(destination: string, text: string, tokens: readonly Token[]
   }
   for (const { token, regex } of compiled) {
     for (const hit of masked.matchAll(regex)) {
-      const line = text.split("\n")[Number(lineAndColumn(text, hit.index).split(":")[0]) - 1] ?? ""
+      const position = lineAndColumn(text, hit.index)
+      const line = text.split("\n")[Number(position.split(":")[0]) - 1] ?? ""
       problems.push(
-        `${destination}:${lineAndColumn(text, hit.index)}: unreviewed ${token.label} ${JSON.stringify(hit[0])} in ${JSON.stringify(line.trim().slice(0, 160))}`,
+        `${destination}:${position}: unreviewed ${token.label} ${JSON.stringify(hit[0])} in ${JSON.stringify(line.trim().slice(0, 160))}`,
       )
     }
   }
@@ -323,6 +324,11 @@ async function fetchPinned(revisions: Revisions) {
   }
 }
 
+const lstatIfExists = (file: string) =>
+  lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+  })
+
 async function writeTree(result: BuildResult, previous: readonly FileEntry[]) {
   const owned = new Map(previous.flatMap((entry) => (entry.destination ? [[entry.destination, entry] as const] : [])))
   const gitRoot = await run(["git", "rev-parse", "--show-toplevel"]).catch(() => "")
@@ -345,9 +351,7 @@ async function writeTree(result: BuildResult, previous: readonly FileEntry[]) {
     if (directory === root) return true
     const known = checkedParents.get(directory)
     if (known !== undefined) return known
-    const info = await lstat(directory).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error
-    })
+    const info = await lstatIfExists(directory)
     const safe = (!info || info.isDirectory()) && (await safeParent(path.dirname(directory)))
     checkedParents.set(directory, safe)
     return safe
@@ -360,9 +364,7 @@ async function writeTree(result: BuildResult, previous: readonly FileEntry[]) {
     }
     const output = result.outputs.get(destination)
     const prior = owned.get(destination)
-    const info = await lstat(target).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error
-    })
+    const info = await lstatIfExists(target)
     if (info && !info.isFile()) {
       conflicts.push(destination)
       continue
@@ -403,10 +405,9 @@ async function main(argv: string[]) {
   const substitutions = await loadSubstitutions()
   const result = await build(revisions, substitutions)
   revisions.files = result.files
-  const problems = result.problems
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(problem)
-    console.error(`${problems.length} problem(s)`)
+  if (result.problems.length > 0) {
+    for (const problem of result.problems) console.error(problem)
+    console.error(`${result.problems.length} problem(s)`)
     process.exit(1)
   }
   const counts = { verbatim: 0, adapted: 0, excluded: 0 }
