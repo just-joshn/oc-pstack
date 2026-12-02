@@ -34,7 +34,6 @@ import {
   ResolveError,
   resolveRole,
   ROLES,
-  type Role,
   vendorOf,
 } from "./models.js"
 import { PACKAGE_ROOT } from "./resources.js"
@@ -43,6 +42,7 @@ import { PstackRpc, release } from "./rpc.js"
 import {
   boot,
   type Ctx,
+  OPEN_STATUSES,
   reportedProgress,
   type RunRecord,
   type RunStore,
@@ -56,8 +56,11 @@ const exec = promisify(execFile)
 const PLACEMENT_TIMEOUT_MS = 15_000
 const PLACEMENT_RETRY_MS = 200
 
+type AgentInfo = Awaited<ReturnType<Ctx["agent"]["get"]>>["data"]
+type CallerSession = Awaited<ReturnType<Ctx["session"]["get"]>>
+
 type LocationInventory = {
-  readonly agent: Awaited<ReturnType<Ctx["agent"]["get"]>>["data"]
+  readonly agent: AgentInfo
   readonly models: Awaited<ReturnType<Ctx["model"]["list"]>>
 }
 type LocationReader = (agentID: string, signal: AbortSignal) => Promise<LocationInventory | undefined>
@@ -125,16 +128,14 @@ export interface WorkerOptions {
 export function parseWorkerOptions(options: Readonly<Record<string, unknown>>): WorkerOptions {
   const hosts = Array.isArray(options.hosts) ? options.hosts : []
   const parsed: HostOption[] = []
-  for (const host of hosts) {
-    if (typeof host !== "object" || host === null) continue
-    const entry = host as Record<string, unknown>
+  for (const entry of hosts) {
+    if (!isRecord(entry)) continue
     if (typeof entry.name !== "string" || typeof entry.url !== "string" || typeof entry.directory !== "string") continue
-    const headers =
-      typeof entry.headers === "object" && entry.headers !== null
-        ? Object.fromEntries(
-            Object.entries(entry.headers).filter((pair): pair is [string, string] => typeof pair[1] === "string"),
-          )
-        : undefined
+    const headers = isRecord(entry.headers)
+      ? Object.fromEntries(
+          Object.entries(entry.headers).filter((pair): pair is [string, string] => typeof pair[1] === "string"),
+        )
+      : undefined
     parsed.push({ name: entry.name, url: entry.url, directory: entry.directory, ...(headers ? { headers } : {}) })
   }
   const depth =
@@ -143,8 +144,6 @@ export function parseWorkerOptions(options: Readonly<Record<string, unknown>>): 
       : 1
   return { hosts: parsed, subagentDepth: depth }
 }
-
-// ------------------------------------------------------------------------------------------------- identifiers
 
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
@@ -170,8 +169,6 @@ export const newSessionID = () => `ses_${identifier(Date.now(), randomBytes(14),
 export function relayMessageID(created: number, seed: string) {
   return `msg_${identifier(created, createHash("sha256").update(seed).digest(), false)}`
 }
-
-// ------------------------------------------------------------------------------------------------- helpers
 
 async function git(cwd: string, args: readonly string[], signal: AbortSignal) {
   const { stdout } = await exec("git", ["-C", cwd, ...args], { timeout: 60_000, signal })
@@ -282,32 +279,28 @@ async function callTool(context: ToolContext, name: string, input: Record<string
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
+const textParts = (parts: readonly unknown[]) =>
+  parts
+    .flatMap((part) => (isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : []))
+    .join("\n")
+
 const contentText = (content: unknown) =>
-  typeof content === "string"
-    ? content
-    : Array.isArray(content)
-      ? content
-          .flatMap((part) =>
-            isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : [],
-          )
-          .join("\n")
-      : ""
+  typeof content === "string" ? content : Array.isArray(content) ? textParts(content) : ""
 
 /** The last assistant text of a session, which is what a native report carries. */
 export function lastReply(messages: ReadonlyArray<{ readonly type: string; readonly content?: unknown }>) {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!
     if (message.type !== "assistant" || !Array.isArray(message.content)) continue
-    const text = message.content
-      .flatMap((part: unknown) =>
-        isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : [],
-      )
-      .join("\n")
-      .trim()
+    const text = textParts(message.content).trim()
     if (text !== "") return text
   }
   return ""
 }
+
+/** Whether a session's last busy mark is newer than its last idle mark. */
+export const isBusy = (time: { readonly busy?: number | undefined; readonly idle?: number | undefined }) =>
+  (time.busy ?? 0) > (time.idle ?? 0)
 
 const toRef = (
   model: { readonly id: string; readonly providerID: string; readonly variant?: string } | undefined,
@@ -322,8 +315,6 @@ function usesLegacyRoleAgent(agent: string | undefined, worker: WorkerRecord) {
   const role = worker.role.replaceAll(/[^a-z0-9-]+/g, "-")
   return agent === `pstack-${worker.agent}-${role}-${worker.seat ?? 1}`
 }
-
-// ------------------------------------------------------------------------------------------------- tool
 
 export const SpawnInput = Schema.Struct({
   agent: Schema.String.annotate({
@@ -414,8 +405,6 @@ interface WorkerModel {
 const sameRef = (a: ModelRef | undefined, b: ModelRef | undefined) =>
   (a ? formatRef(a) : undefined) === (b ? formatRef(b) : undefined)
 
-type AgentInfo = Awaited<ReturnType<Ctx["agent"]["get"]>>["data"]
-
 /**
  * Whether a role variant still matches its base's final definition apart from the model. Configuration is applied
  * after plugin transforms, so a user or project override of the base (its prompt or permissions) reaches the base but
@@ -477,7 +466,7 @@ export class Workers {
     try {
       const catalog = catalogFrom(available.data)
       const resolved = resolveRole({
-        ...(input.role ? { role: input.role as Role } : {}),
+        ...(input.role ? { role: input.role } : {}),
         ...(input.seat !== undefined ? { seat: input.seat } : {}),
         ...(input.effort ? { effort: input.effort } : {}),
         ...(input.model ? { model: input.model } : {}),
@@ -498,19 +487,18 @@ export class Workers {
             "The judge must have a confirmed different model vendor from the parent. Try the next eligible seat or skip Phase C and disclose why.",
           )
       }
+      const { ref } = resolved
       if (
         resolved.source === "parent" &&
-        resolved.ref &&
+        ref &&
         !catalog.some(
           (entry) =>
-            entry.providerID === resolved.ref!.providerID &&
-            entry.id === resolved.ref!.id &&
-            (!resolved.ref!.variant || entry.variants.includes(resolved.ref!.variant)),
+            entry.providerID === ref.providerID &&
+            entry.id === ref.id &&
+            (!ref.variant || entry.variants.includes(ref.variant)),
         )
       )
-        throw new ResolveError(
-          `The parent's model ${formatRef(resolved.ref)} is not available at the worker's location.`,
-        )
+        throw new ResolveError(`The parent's model ${formatRef(ref)} is not available at the worker's location.`)
       return resolved
     } catch (error) {
       if (error instanceof ResolveError)
@@ -525,10 +513,9 @@ export class Workers {
    * agent, with the resolved model on the session. An agent that carries no model inherits the parent's.
    */
   private agentFor(input: SpawnInput, resolved: Resolved): { agent: string; model: ModelRef | undefined } {
-    if (input.model !== undefined) return { agent: input.agent, model: resolved.ref }
-    if (!input.role || !(VARIANT_BASES as readonly string[]).includes(input.agent))
+    const { role } = input
+    if (input.model !== undefined || !role || !(VARIANT_BASES as readonly string[]).includes(input.agent))
       return { agent: input.agent, model: resolved.ref }
-    const role = input.role as Role
     return {
       agent: variantID(
         input.agent,
@@ -587,7 +574,8 @@ export class Workers {
           ? `Session ${input.sessionID} is not a worker of the current session.`
           : `Session ${caller.id} is not part of pstack run ${input.run}.`,
       )
-    const owner = run ?? (await this.deps.ensureRun(caller.id))
+    const fresh = !input.run && !input.sessionID && run?.sessionID === caller.id && !OPEN_STATUSES.has(run.status)
+    const owner = !run || fresh ? await this.deps.ensureRun(caller.id) : run
     if (owner.status !== "active")
       throw new Error(`Run ${owner.id} is ${owner.status}; no workers can start or resume.`)
     if (owner.mirrored) await this.assertDepth(caller.id)
@@ -645,7 +633,7 @@ export class Workers {
   private async spawnHere(
     input: SpawnInput,
     context: ToolContext,
-    caller: Awaited<ReturnType<Ctx["session"]["get"]>>,
+    caller: CallerSession,
     run: RunRecord,
     resolved: Resolved,
   ) {
@@ -727,10 +715,9 @@ export class Workers {
     ].join("\n")
   }
 
-  /** The worker session's selected model, as OpenCode stored it. A model-resolve hook can still route a request elsewhere. */
   /**
    * The worker's model: the one set on its session, otherwise the one its agent carries (a role variant's). With
-   * neither, the child inherits the parent's at run time.
+   * neither, the child inherits the parent's at run time. A model-resolve hook can still route a request elsewhere.
    */
   private async readBack(sessionID: string, agentModel?: ModelRef) {
     const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
@@ -795,15 +782,14 @@ export class Workers {
     // Git checkout, whether or not the caller is in one (design: 12 · Eval, "sanitized per-candidate directories").
     if (input.directory && input.role === "arena runners" && !input.ref && !input.sha) {
       const directory = await realpath(path.resolve(caller.location.directory, input.directory))
-      if (
-        !(await git(directory, ["rev-parse", "--show-toplevel"], signal).then(
-          () => true,
-          () => {
-            signal.throwIfAborted()
-            return false
-          },
-        ))
-      ) {
+      const insideGit = await git(directory, ["rev-parse", "--show-toplevel"], signal).then(
+        () => true,
+        () => {
+          signal.throwIfAborted()
+          return false
+        },
+      )
+      if (!insideGit) {
         const temporaryRoots = await Promise.all([tmpdir(), "/tmp"].map(canonical))
         const isTemporary = temporaryRoots.some((root) => {
           const relative = path.relative(root, directory)
@@ -942,12 +928,7 @@ export class Workers {
     return { resolved, agent: choice.agent, agentModel: toRef(agent.model), model: inherited }
   }
 
-  private async spawnPlaced(
-    input: SpawnInput,
-    context: ToolContext,
-    caller: Awaited<ReturnType<Ctx["session"]["get"]>>,
-    run: RunRecord,
-  ) {
+  private async spawnPlaced(input: SpawnInput, context: ToolContext, caller: CallerSession, run: RunRecord) {
     await this.assertSubagent(context, input.agent)
     const { signal } = context
     const place = await this.checkout(input, caller, signal)
@@ -1081,15 +1062,11 @@ export class Workers {
   /** Fallback when a linked child's move cannot be confirmed: a session created at the target, relayed by event. */
   private async spawnIndependent(
     input: SpawnInput,
-    caller: Awaited<ReturnType<Ctx["session"]["get"]>>,
+    caller: CallerSession,
     run: RunRecord,
     { resolved, model, agent, agentModel }: WorkerModel,
     place: Checkout,
-    permissions: ReadonlyArray<{
-      readonly action: string
-      readonly resource: string
-      readonly effect: "allow" | "deny" | "ask"
-    }>,
+    permissions: ReadonlyArray<PermissionRule>,
     signal: AbortSignal,
   ) {
     await this.assertDepth(caller.id)
@@ -1208,18 +1185,11 @@ export class Workers {
     }
   }
 
-  // ----------------------------------------------------------------------------------------------- remote hosts
-
   private client(host: HostOption) {
     return OpenCode.make({ baseUrl: host.url, ...(host.headers ? { headers: host.headers } : {}) })
   }
 
-  private async spawnOnHost(
-    input: SpawnInput,
-    context: ToolContext,
-    caller: Awaited<ReturnType<Ctx["session"]["get"]>>,
-    run: RunRecord,
-  ) {
+  private async spawnOnHost(input: SpawnInput, context: ToolContext, caller: CallerSession, run: RunRecord) {
     const { signal } = context
     const host =
       input.host === "auto"
@@ -1292,7 +1262,7 @@ export class Workers {
           permissions: workerPermissions(caller, input.readOnly ?? false),
           metadata: {
             pstack: {
-              ...workerMarker(run.id, caller.id, input.readOnly ?? false, directory)["pstack"],
+              ...workerMarker(run.id, caller.id, input.readOnly ?? false, directory).pstack,
               ownerID: run.sessionID,
               depth: (await this.depthOf(caller.id)) + 1,
             },
@@ -1517,7 +1487,7 @@ export class Workers {
             placement: "here",
             linked: true,
             directory: session.location.directory,
-            state: (session.time.busy ?? 0) > (session.time.idle ?? 0) ? "running" : "idle",
+            state: isBusy(session.time) ? "running" : "idle",
             created: session.time.created,
             updated: session.time.updated,
           })
@@ -1685,8 +1655,6 @@ export class Workers {
     return Promise.race([listening, new Promise<void>((resolve) => setTimeout(resolve, 10_000))])
   }
 
-  // ----------------------------------------------------------------------------------------------- events
-
   /** Records a local worker's lifecycle and relays an unlinked worker's rounds. Linked children report natively. */
   async onEvent(event: {
     readonly id: string
@@ -1828,7 +1796,7 @@ const errorText = (error: unknown) =>
   error instanceof Error
     ? error.message
     : typeof error === "object" && error !== null && "message" in error
-      ? String((error as { message: unknown }).message)
+      ? String(error.message)
       : String(error)
 
 /** The transcript fields a round's outcome is read from. */
@@ -1850,26 +1818,19 @@ const ROUND_STARTS = new Set(["user", "synthetic", "skill"])
  * was its move.
  */
 export function finishedRound(messages: ReadonlyArray<TranscriptMessage>) {
-  let start = -1
-  for (let index = messages.length - 1; index >= 0; index--)
-    if (ROUND_STARTS.has(messages[index]!.type)) {
-      start = index
-      break
-    }
+  const start = messages.findLastIndex((message) => ROUND_STARTS.has(message.type))
   if (start === -1) return undefined
   const after = messages.slice(start + 1)
   const end = after.findIndex((message) => message.type === "idle")
   if (end === -1) return undefined
   const idle = after[end]!
   if (!idle.id) return undefined
+  const state: WorkerState =
+    idle.outcome === "failed" ? "failed" : idle.outcome === "interrupted" ? "interrupted" : "idle"
   return {
     id: idle.id,
     created: idle.time?.created ?? Date.now(),
-    state: (idle.outcome === "failed"
-      ? "failed"
-      : idle.outcome === "interrupted"
-        ? "interrupted"
-        : "idle") as WorkerState,
+    state,
     reply: lastReply(after.slice(0, end)),
     ...(idle.error?.message ? { error: idle.error.message } : {}),
   }

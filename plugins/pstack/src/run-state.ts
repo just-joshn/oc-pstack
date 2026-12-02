@@ -50,6 +50,7 @@ export interface RunRecord {
   /** On a worker host the root belongs to another service; only that original root controls the run. */
   readonly mirrored?: true
   readonly status: RunStatus
+  readonly stopCleanupPending?: true
   readonly reason?: string
   readonly goal?: string
   readonly playbook?: string
@@ -132,6 +133,7 @@ export interface AutomationRecord {
   readonly purpose: string
   readonly trigger?: "timer" | "event"
   readonly state: "armed" | "disarmed"
+  readonly deletePending?: true
   readonly reason?: string
   readonly created: number
   readonly updated: number
@@ -310,9 +312,9 @@ export class RunStore {
     return this.withModeChange(sessionID, async () => {
       const mode = await this.getMode(sessionID)
       const existing = mode?.runID ? await this.getRun(mode.runID) : undefined
-      if (existing) return existing
+      if (existing && OPEN_STATUSES.has(existing.status)) return existing
       const run = await this.createRun(sessionID)
-      await this.putMode(sessionID, { mode: mode?.mode ?? null, runID: run.id })
+      await this.putMode(sessionID, { mode: mode?.mode === "persistent" ? "persistent" : null, runID: run.id })
       return run
     })
   }
@@ -364,9 +366,7 @@ export class RunStore {
       }
       const worker = await this.workerForSession(current)
       if (worker) return this.getRun(worker.runID)
-      const session: Awaited<ReturnType<Ctx["session"]["get"]>> | undefined = await ctx.session
-        .get({ sessionID: current })
-        .catch(() => undefined)
+      const session: Session | undefined = await ctx.session.get({ sessionID: current }).catch(() => undefined)
       const marker = session?.metadata?.["pstack"]
       if (isRecord(marker) && typeof marker.runID === "string") {
         const run = await this.getRun(marker.runID)
@@ -430,6 +430,8 @@ export class RunStore {
     return serialize(keys.run(runID), async () => {
       if ((await this.getRun(runID))?.status !== "active") throw new Error(`Run ${runID} is no longer active.`)
       const recorded = await this.listAutomations(runID)
+      if (recorded.some((entry) => entry.id === automation.id && entry.state === "disarmed"))
+        throw new Error(`Automation ${automation.id} was already disarmed.`)
       if (
         recorded.some(
           (entry) => entry.state === "armed" && entry.trigger === automation.trigger && entry.id !== automation.id,
@@ -488,8 +490,6 @@ export class RunStore {
     for (const [sessionID, indexed] of this.workerIndex) if (indexed.runID === runID) this.workerIndex.delete(sessionID)
   }
 }
-
-// ------------------------------------------------------------------------------------------------- pstack_run
 
 export const RUN_ACTIONS = [
   "start",
@@ -589,6 +589,14 @@ export interface RunHooks {
   ) => Promise<{ descendants: readonly WorkerRecord[]; unreachable: readonly string[] }>
   readonly forget: (sessionID?: string) => void
 }
+
+const CLOSING_STATUS = {
+  pause: "paused",
+  block: "blocked",
+  complete: "complete",
+  stop: "stopped",
+  hold: "held",
+} as const satisfies Record<string, RunStatus>
 
 const RUN_FIELDS = ["goal", "playbook", "predicate", "scope", "phase", "checkpoint", "trail"] as const
 const WORKER_FIELDS = ["phase", "checkpoint", "trail", "branch"] as const
@@ -772,12 +780,13 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       }
       case "wake": {
         if (!owner) throw new Error("Only the run's owner session arms or disarms its continuation.")
-        if (input.idle === undefined) throw new Error("wake needs idle: true or false.")
-        if (input.idle && run.status !== "active")
+        const { idle } = input
+        if (idle === undefined) throw new Error("wake needs idle: true or false.")
+        if (idle && run.status !== "active")
           throw new Error(`Run ${run.id} is ${run.status}. Resume it before arming its continuation.`)
         const next = await store.updateRun(run.id, (current) => ({
           ...current,
-          wake: { idle: input.idle!, round: current.wake.round },
+          wake: { idle, round: current.wake.round },
         }))
         return { content: describeRun(next ?? run) }
       }
@@ -837,16 +846,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
               ? "complete needs the predicate evidence in reason."
               : "block needs the dead end in reason.",
           )
-        const status: RunStatus =
-          input.action === "pause"
-            ? "paused"
-            : input.action === "block"
-              ? "blocked"
-              : input.action === "complete"
-                ? "complete"
-                : input.action === "stop"
-                  ? "stopped"
-                  : "held"
+        const status = CLOSING_STATUS[input.action]
         if (!OPEN_STATUSES.has(run.status) && status !== run.status)
           throw new Error(`Run ${run.id} is already ${run.status}.`)
         return close(run, status, input.reason, context)
@@ -898,7 +898,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       ].join("\n"),
       input: RunInput,
       options: { namespace: "pstack", codemode: false },
-      execute: (input, context) => execute(input, context),
+      execute,
     })
   })
 }

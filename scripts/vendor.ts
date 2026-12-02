@@ -11,7 +11,7 @@
  * shipped file must be covered by an explicit allow entry, so no difference from upstream is silent.
  */
 import { createHash } from "node:crypto"
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -192,9 +192,10 @@ export function scan(destination: string, text: string, tokens: readonly Token[]
   }
   for (const { token, regex } of compiled) {
     for (const hit of masked.matchAll(regex)) {
-      const line = text.split("\n")[Number(lineAndColumn(text, hit.index).split(":")[0]) - 1] ?? ""
+      const position = lineAndColumn(text, hit.index)
+      const line = text.split("\n")[Number(position.split(":")[0]) - 1] ?? ""
       problems.push(
-        `${destination}:${lineAndColumn(text, hit.index)}: unreviewed ${token.label} ${JSON.stringify(hit[0])} in ${JSON.stringify(line.trim().slice(0, 160))}`,
+        `${destination}:${position}: unreviewed ${token.label} ${JSON.stringify(hit[0])} in ${JSON.stringify(line.trim().slice(0, 160))}`,
       )
     }
   }
@@ -260,42 +261,6 @@ export async function build(revisions: Revisions, substitutions: Substitutions):
   return { outputs, files, problems }
 }
 
-export const PACKAGE_DIR = "plugins/pstack"
-
-/**
- * Paths the vendored tree owns: each top-level entry of the plugin package it writes, and each top-level directory
- * outside it. Anything under them that the build does not produce is stale.
- */
-export function ownedRoots(outputs: Map<string, Output>) {
-  const depth = (destination: string) => (destination.startsWith(`${PACKAGE_DIR}/`) ? 3 : 1)
-  return [
-    ...new Set([...outputs.keys()].map((destination) => destination.split("/").slice(0, depth(destination)).join("/"))),
-  ].toSorted()
-}
-
-const IGNORED = new Set(["node_modules", ".DS_Store"])
-// Port-owned files inside vendored roots: the design's create-skill adapter, Benny's marker check and the watch-pr
-// contract reference. They have no upstream pstack source.
-const PORT_OWNED = [
-  `${PACKAGE_DIR}/skills/create-skill/`,
-  `${PACKAGE_DIR}/automations/benny/check-verdict.ts`,
-  `${PACKAGE_DIR}/skills/poteto-mode/references/watch-pr.md`,
-]
-const portOwned = (file: string) =>
-  PORT_OWNED.some((owned) => (owned.endsWith("/") ? file.startsWith(owned) : file === owned))
-
-async function walk(relative: string): Promise<string[]> {
-  const absolute = path.join(ROOT, relative)
-  const info = await stat(absolute).catch(() => undefined)
-  if (!info) return []
-  if (info.isFile()) return [relative]
-  const entries = await readdir(absolute, { withFileTypes: true })
-  const nested = await Promise.all(
-    entries.filter((entry) => !IGNORED.has(entry.name)).map((entry) => walk(path.posix.join(relative, entry.name))),
-  )
-  return nested.flat()
-}
-
 async function run(command: string[], cwd = ROOT) {
   const child = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "pipe" })
   const [stdout, stderr, code] = await Promise.all([
@@ -359,45 +324,96 @@ async function fetchPinned(revisions: Revisions) {
   }
 }
 
-async function writeTree(result: BuildResult) {
-  for (const [destination, output] of result.outputs) {
+const lstatIfExists = (file: string) =>
+  lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+  })
+
+async function writeTree(result: BuildResult, previous: readonly FileEntry[]) {
+  const owned = new Map(previous.flatMap((entry) => (entry.destination ? [[entry.destination, entry] as const] : [])))
+  const gitRoot = await run(["git", "rev-parse", "--show-toplevel"]).catch(() => "")
+  const root = await realpath(ROOT)
+  const changed = new Set<string>()
+  const cleanTracked = new Set<string>()
+  if (gitRoot.trim() === root) {
+    const [tracked, status] = await Promise.all([
+      run(["git", "ls-files", "-z"]),
+      run(["git", "status", "--porcelain=v1", "--no-renames", "-z", "--untracked-files=all"]),
+    ])
+    for (const entry of status.split("\0")) if (entry) changed.add(entry.slice(3))
+    for (const file of tracked.split("\0")) if (file && !changed.has(file)) cleanTracked.add(file)
+  }
+  const conflicts: string[] = []
+  const writes = new Map<string, Output>()
+  const removals: string[] = []
+  const checkedParents = new Map<string, boolean>()
+  const safeParent = async (directory: string): Promise<boolean> => {
+    if (directory === root) return true
+    const known = checkedParents.get(directory)
+    if (known !== undefined) return known
+    const info = await lstatIfExists(directory)
+    const safe = (!info || info.isDirectory()) && (await safeParent(path.dirname(directory)))
+    checkedParents.set(directory, safe)
+    return safe
+  }
+  for (const destination of new Set([...result.outputs.keys(), ...owned.keys()])) {
+    const target = path.resolve(root, destination)
+    if (!target.startsWith(`${root}${path.sep}`) || !(await safeParent(path.dirname(target)))) {
+      conflicts.push(destination)
+      continue
+    }
+    const output = result.outputs.get(destination)
+    const prior = owned.get(destination)
+    const info = await lstatIfExists(target)
+    if (info && !info.isFile()) {
+      conflicts.push(destination)
+      continue
+    }
+    const bytes = info ? await readFile(target) : undefined
+    const mode = info && info.mode & 0o100 ? "100755" : "100644"
+    if (output && bytes?.equals(output.bytes) && mode === output.mode) continue
+    if (!output && !info) continue
+    const matchesVerbatim =
+      !gitRoot && prior?.disposition === "verbatim" && bytes && blobSha(bytes) === prior.blob && mode === prior.mode
+    if (changed.has(destination) || (info && (!prior || (!cleanTracked.has(destination) && !matchesVerbatim)))) {
+      conflicts.push(destination)
+      continue
+    }
+    if (output) writes.set(destination, output)
+    else removals.push(destination)
+  }
+  if (conflicts.length) throw new Error(`Vendoring would overwrite or remove local files:\n${conflicts.join("\n")}`)
+  for (const [destination, output] of writes) {
     const target = path.join(ROOT, destination)
     await mkdir(path.dirname(target), { recursive: true })
     await writeFile(target, output.bytes)
     await chmod(target, output.mode === "100755" ? 0o755 : 0o644)
   }
-  let removed = 0
-  for (const root of ownedRoots(result.outputs))
-    for (const file of await walk(root))
-      if (!result.outputs.has(file) && !portOwned(file)) {
-        await rm(path.join(ROOT, file))
-        removed++
-      }
-  return removed
+  for (const file of removals) await rm(path.join(ROOT, file))
+  return removals.length
 }
 
 async function main(argv: string[]) {
   const revisions = await loadRevisions()
+  const previous = revisions.files
   const from = argv.indexOf("--from")
   if (argv.includes("--fetch") || from !== -1) {
     const count =
       from !== -1 ? await snapshotFrom(path.resolve(argv[from + 1] ?? "."), revisions) : await fetchPinned(revisions)
-    await writeFile(REVISIONS, `${JSON.stringify(revisions, null, 2)}\n`)
     console.log(`snapshot: ${count} upstream files at ${revisions.upstream.commit}`)
   }
   const substitutions = await loadSubstitutions()
   const result = await build(revisions, substitutions)
   revisions.files = result.files
-  const problems = result.problems
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(problem)
-    console.error(`${problems.length} problem(s)`)
+  if (result.problems.length > 0) {
+    for (const problem of result.problems) console.error(problem)
+    console.error(`${result.problems.length} problem(s)`)
     process.exit(1)
   }
   const counts = { verbatim: 0, adapted: 0, excluded: 0 }
   for (const file of result.files) counts[file.disposition!]++
+  const removed = await writeTree(result, previous)
   await writeFile(REVISIONS, `${JSON.stringify(revisions, null, 2)}\n`)
-  const removed = await writeTree(result)
   console.log(`wrote ${result.outputs.size} files (${removed} stale removed)`)
   console.log(
     `built: ${counts.verbatim} verbatim, ${counts.adapted} adapted, ${counts.excluded} excluded, ${substitutions.rules.length} substitutions`,

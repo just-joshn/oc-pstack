@@ -1,7 +1,9 @@
 /** The idle continuation's decisions (spec section 19), against a context whose transcript the test controls. */
 import { expect, test } from "bun:test"
 import { Message } from "@opencode/ai"
-import type { SessionContext } from "@opencode/plugin/promise/session"
+import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
+import type { ToolContext } from "@opencode/plugin/promise/tool"
+import { Effect } from "effect"
 import { Continuation, continuationText } from "../../plugins/pstack/src/continuation.js"
 import { RunStore } from "../../plugins/pstack/src/run-state.js"
 import { type FakeMessage, fakeCtx, MemoryStorage } from "./fakes.js"
@@ -123,13 +125,26 @@ test("closing a run deletes its recorded automations and disarms its idle wake",
 test("a native wake already queued before a hold cannot cause a tool call", async () => {
   const { continuation, store, run } = await setup()
   await continuation.record(run, "aut_a", "heartbeat")
+  const native = (): SessionPrompt => ({
+    sessionID: "ses_owner" as SessionPrompt["sessionID"],
+    messageID: "msg_native" as SessionPrompt["messageID"],
+    delivery: "steer",
+    metadata: { automation: { id: "aut_a" } },
+    prompt: { text: "Check CI." },
+  })
+  const admitted = native()
+  await continuation.prepareWake(admitted)
+  expect(admitted.delivery).toBe("queue")
+  expect(admitted.prompt.text).toBe("Check CI.")
+  const metadata = admitted.metadata
+  expect(metadata?.["pstack-wake"]).toEqual({ runID: run.id, automationID: "aut_a" })
   const turn = () =>
     ({
       sessionID: "ses_owner",
       messages: [
         {
           ...Message.user("Work forward from this tick."),
-          metadata: { "pstack-wake": { runID: run.id, automationID: "aut_a" } },
+          metadata,
         },
       ],
       tools: { shell: { description: "Run shell", input: { type: "object" } } },
@@ -139,11 +154,78 @@ test("a native wake already queued before a hold cannot cause a tool call", asyn
   expect(Object.keys(active.tools)).toEqual(["shell"])
 
   await store.updateRun(run.id, (current) => ({ ...current, status: "held" }))
+  await expect(continuation.prepareWake(native())).rejects.toThrow("no longer armed")
   const held = turn()
   await continuation.checkQueuedWake(held)
   expect(Object.keys(held.tools)).toEqual([])
   expect(JSON.stringify(held.messages)).toContain("This queued pstack wake was cancelled")
 }, 10_000)
+
+test("a native timer deleted outside pstack does not block a replacement", async () => {
+  const { continuation, ctx, store, run, automations } = await setup()
+  await continuation.record(run, "aut_a", "old timer")
+  await ctx.experimental.automation.delete({ automationID: "aut_a" })
+  const context = {
+    signal: new AbortController().signal,
+    tool: {
+      call: () => {
+        automations.push({
+          id: "aut_replacement",
+          sessionID: "ses_owner",
+          trigger: { type: "every" },
+          action: { type: "prompt", to: { session: "ses_owner" } },
+        })
+        return Effect.succeed({ output: { id: "aut_replacement" } })
+      },
+    },
+  } as unknown as ToolContext
+  await continuation.schedule(
+    run,
+    { action: "schedule", trigger: { type: "every", every: "1 hour" }, purpose: "new" },
+    context,
+  )
+  expect(await store.listAutomations(run.id)).toMatchObject([
+    { id: "aut_a", state: "disarmed" },
+    { id: "aut_replacement", state: "armed" },
+  ])
+  await ctx.experimental.automation.delete({ automationID: "aut_replacement" })
+  automations.push({
+    id: "aut_native",
+    sessionID: "ses_owner",
+    trigger: { type: "every" },
+    action: { type: "prompt", to: { session: "ses_owner" } },
+  })
+  await continuation.record(run, "aut_native", "recorded replacement")
+  expect(await store.listAutomations(run.id)).toMatchObject([
+    { id: "aut_a", state: "disarmed" },
+    { id: "aut_native", state: "armed" },
+    { id: "aut_replacement", state: "disarmed" },
+  ])
+})
+
+test("deletion stops the run and its workers even when deleting a wake fails", async () => {
+  const { continuation, ctx, store, run } = await setup()
+  await continuation.record(run, "aut_a", "heartbeat")
+  const deleteAutomation = ctx.experimental.automation.delete
+  ctx.experimental.automation.delete = async () => {
+    throw new Error("backend unavailable")
+  }
+  const stopped: string[] = []
+  const cleanup = new Continuation(ctx, store, async (record) => {
+    expect((await store.getRun(record.id))?.status).toBe("stopped")
+    stopped.push(record.id)
+  })
+  await expect(cleanup.sessionDeleted(run.sessionID)).rejects.toThrow("Cleanup failed")
+  expect(stopped).toEqual([run.id])
+  expect(await store.getRun(run.id)).toMatchObject({ status: "stopped", stopCleanupPending: true })
+  expect(await store.listAutomations(run.id)).toMatchObject([{ id: "aut_a", state: "disarmed", deletePending: true }])
+  expect(await store.getMode(run.sessionID)).toBeUndefined()
+  ctx.experimental.automation.delete = deleteAutomation
+  await cleanup.reconcile()
+  expect((await store.getRun(run.id))?.stopCleanupPending).toBeUndefined()
+  expect(await store.listAutomations(run.id)).toMatchObject([{ id: "aut_a", state: "disarmed" }])
+  expect((await store.listAutomations(run.id))[0]?.deletePending).toBeUndefined()
+})
 
 test("a continuation round that has started keeps its steps and tools after its run closes or its wake turns off", async () => {
   // OpenCode runs the context hook again for each tool-driven step of the same round.

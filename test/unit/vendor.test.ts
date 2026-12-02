@@ -53,6 +53,38 @@ test("the pinned snapshot generates the shipped resource tree", async () => {
   )
 }, 60_000)
 
+test("vendoring preserves files it never owned and refuses to overwrite a local edit", async () => {
+  const directory = path.join(copy, "plugins/pstack/skills/why")
+  const note = path.join(directory, "maintainer-notes.md")
+  await writeFile(note, "local work")
+  expect((await vendor(copy)).code).toBe(0)
+  expect(await readFile(note, "utf8")).toBe("local work")
+  const result = await mutated("plugins/pstack/skills/why/SKILL.md", (text) => `${text}\nlocal edit\n`)
+  expect(result.code).toBe(1)
+  expect(result.output).toContain("Vendoring would overwrite or remove local files")
+}, 60_000)
+
+test("a rejected derivation leaves the substitutions file unchanged", async () => {
+  const manifest = path.join(copy, "upstream/substitutions.yaml")
+  const before = await readFile(manifest, "utf8")
+  const edited = "plugins/pstack/skills/why/SKILL.md"
+  const target = path.join(copy, edited)
+  const original = await readFile(target, "utf8")
+  try {
+    await writeFile(target, `${original}\nAskQuestion\n`)
+    const proc = Bun.spawn(
+      ["bun", "scripts/derive-rules.ts", "--id", "test", "--spec", "test", "--why", "test", edited],
+      { cwd: copy, stdout: "ignore", stderr: "pipe" },
+    )
+    const error = await new Response(proc.stderr).text()
+    expect(await proc.exited).toBe(1)
+    expect(error).toContain("unreviewed Cursor question tool")
+    expect(await readFile(manifest, "utf8")).toBe(before)
+  } finally {
+    await writeFile(target, original)
+  }
+}, 60_000)
+
 test("drift in the pinned snapshot is caught by its blob hash", async () => {
   const result = await mutated("upstream/snapshot/pstack/skills/why/SKILL.md", (text) => text.replace("why", "Why"))
   expect(result.code).toBe(1)
@@ -79,4 +111,44 @@ test("a Cursor-specific token no reviewed entry covers is caught", async () => {
   })
   expect(result.code).toBe(1)
   expect(result.output).toContain("plugins/pstack/skills/poteto-help/SKILL.md")
+}, 60_000)
+
+test("a Git checkout protects local changes and new paths claimed by the vendor layout", async () => {
+  const owned = "plugins/pstack/skills/why/SKILL.md"
+  const claimed = "plugins/pstack/skills/why/local-only.md"
+  const note = path.join(copy, claimed)
+  const git = (args: string[]) => Bun.spawnSync(["git", ...args], { cwd: copy, stdout: "pipe", stderr: "pipe" })
+  for (const args of [
+    ["init", "--quiet"],
+    ["add", "--", owned],
+    [
+      "-c",
+      "user.name=Vendor Test",
+      "-c",
+      "user.email=vendor@example.test",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "commit",
+      "--quiet",
+      "-m",
+      "Fixture",
+    ],
+  ]) {
+    const result = git(args)
+    expect(result.exitCode, result.stderr.toString()).toBe(0)
+  }
+  const edited = await mutated(owned, (text) => `${text}\nlocal edit\n`)
+  expect(edited.code).toBe(1)
+  expect(edited.output).toContain(`local files:\n${owned}`)
+
+  await writeFile(note, "local work")
+  const collision = await mutated("upstream/revisions.json", (text) => {
+    const revisions = JSON.parse(text)
+    revisions.layout.unshift({ source: "pstack/skills/why/SKILL.md", destination: claimed })
+    return JSON.stringify(revisions)
+  })
+  expect(collision.code).toBe(1)
+  expect(collision.output).toContain(claimed)
+  expect(await readFile(note, "utf8")).toBe("local work")
+  expect(await readFile(path.join(copy, owned), "utf8")).toContain("# Why")
 }, 60_000)

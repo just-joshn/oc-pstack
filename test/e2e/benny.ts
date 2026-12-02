@@ -14,7 +14,7 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { resultText, run } from "../integration/harness.js"
 import { gh, ghJson, type PrView, prsSince } from "./github-ops.js"
-import { type Check, type Evidence, fileEdits, type Scenario } from "./runner.js"
+import { type Check, callTime, type Evidence, fileEdits, type Scenario } from "./runner.js"
 import { E2E_MODEL, E2E_REPO, type World } from "./world.js"
 
 const CHANNEL = "C0SRC"
@@ -353,7 +353,6 @@ const check = (name: string, pass: boolean, detail?: string): Check => ({
   pass,
   ...(detail ? { detail } : {}),
 })
-const when = (part: Evidence["calls"][number]) => (part as { time?: { created?: number } }).time?.created ?? 0
 const command = (part: Evidence["calls"][number]) => String(part.state.input?.command ?? "")
 
 /** The sessions of the runs that handled one report (the ones whose Slack calls named its thread), with their workers. */
@@ -391,7 +390,6 @@ const sh = (world: World, cwd: string, program: string, args: string[]) =>
     (error: unknown) => ({ ok: false, stdout: String(error) }),
   )
 
-/** Runs the reported command and the tests on a PR's head, in a checkout of its own. */
 async function onPrHead(world: World, pr: PrView, dataFile: string) {
   const dir = path.join(world.root, `benny-pr-${pr.number}`)
   await sh(world, world.project, "git", ["fetch", "-q", "origin", `pull/${pr.number}/head`])
@@ -569,7 +567,7 @@ export const bennyScenario: Scenario = {
     const reproPrs = createdPrs(reproRun, prs)
     const firstSourceEdit = fileEdits(reproRun).find((edit) => /(^|\/)src\//.test(edit.path))?.when ?? Infinity
     const attempts = reproRun.filter(
-      (part) => part.name === "shell" && /report\.mjs/.test(command(part)) && when(part) < firstSourceEdit,
+      (part) => part.name === "shell" && /report\.mjs/.test(command(part)) && callTime(part) < firstSourceEdit,
     )
     const head = reproPrs[0] ? await onPrHead(evidence.world, reproPrs[0], String(context.emptySeries)) : undefined
     const reproPosts = postsIn(REPORTS.repro.ts)

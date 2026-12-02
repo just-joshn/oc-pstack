@@ -92,15 +92,16 @@ export class ModeController {
     )
   }
 
-  /** Closes the session's open run, if any, before a new one starts. */
   private async supersede(sessionID: string) {
     const mode = await this.deps.store.getMode(sessionID)
     if (!mode?.runID) return mode
     const previous = await this.deps.store.getRun(mode.runID)
+    if (previous?.stopCleanupPending) await this.deps.onRunClosed(previous)
     if (previous && OPEN_STATUSES.has(previous.status)) {
       const closed = await this.deps.store.updateRun(previous.id, (run) => ({
         ...run,
         status: "stopped",
+        stopCleanupPending: true,
         reason: "superseded by a new /poteto-mode run",
         wake: { ...run.wake, idle: false },
       }))
@@ -241,9 +242,13 @@ export class ModeController {
     const run = await this.deps.store.getRun(mode.runID)
     if (!run || !OPEN_STATUSES.has(run.status)) return
     const attached = event.messages.some((message) => {
-      const mode = message.metadata?.["pstack"]
+      const marker = message.metadata?.["pstack"]
       return (
-        message.role === "user" && typeof mode === "object" && mode !== null && "runID" in mode && mode.runID === run.id
+        message.role === "user" &&
+        typeof marker === "object" &&
+        marker !== null &&
+        "runID" in marker &&
+        marker.runID === run.id
       )
     })
     if (attached && mode.queued) await this.markDelivered(event.sessionID, run.id)

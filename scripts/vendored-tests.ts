@@ -44,10 +44,8 @@ const SUITES: readonly Suite[] = [
   },
 ]
 
-async function exec(command: readonly string[], cwd: string, env: Record<string, string>) {
-  const child = Bun.spawn([...command], { cwd, env, stdout: "inherit", stderr: "inherit" })
-  return child.exited
-}
+const exec = (command: readonly string[], cwd: string, env: Record<string, string | undefined>) =>
+  Bun.spawn([...command], { cwd, env, stdout: "inherit", stderr: "inherit" }).exited
 
 async function main() {
   const temp = await realpath(tmpdir())
@@ -55,9 +53,10 @@ async function main() {
   for (const suite of SUITES) {
     const work = await mkdtemp(path.join(temp, `oc-pstack-${suite.name}-`))
     const copy = path.join(work, "suite")
-    const env = { ...process.env, TMPDIR: path.join(work, "tmp") } as Record<string, string>
+    const tmp = path.join(work, "tmp")
+    const env = { ...process.env, TMPDIR: tmp }
     try {
-      await mkdir(env.TMPDIR!)
+      await mkdir(tmp)
       await cp(path.join(ROOT, suite.source), copy, {
         recursive: true,
         filter: (source) => !source.split(path.sep).includes("node_modules"),

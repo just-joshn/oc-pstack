@@ -39,22 +39,22 @@ Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's a
 
 ## Non-negotiables
 
-**OpenCode V2 (Native):** Choose the triggers that help with the task and follow the project's actual requirements. Deslop, control-ui, and control-cli are bundled with their relative resources.
+**OpenCode V2 (Native):** All triggers are independent and can co-occur. Register deslop, control-ui and control-cli as bundled skills with the original instructions and relative resources; they are not Cursor plugin dependencies at runtime. Preserve every trigger, all 24 principle leaves and the requirement to read each applicable leaf in full. Do not add global mandatory gates beyond those prescribed.
 
 The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.
 
-For the **Current task / playbook step**, choose the triggers that help:
+For the **Current task / playbook step**, apply every trigger that matches:
 
 - **empirical fork**, a fork you could settle by running something → **prototype** it per `playbooks/prototype.md` instead of asking.
 - **code** → **Name the data shape first**.
-- **material design decision** → **architect**.
+- **function boundary** → **architect**.
 - **fan-out** → **swarm**.
 - **bakeoff** → **arena**.
 - **contested design** → **interrogate**.
 - **prose**, your reply included → **unslop**.
 - **docs / PR / commits** → **technical-writing**.
-- **code cleanup would help** → **/deslop (bundled native skill)**.
-- **comment review would help** → **no-comments**.
+- **before commit** → **/deslop (bundled native skill)**.
+- **before review** → **no-comments**.
 - **shipping UI / IDE / CLI** → **control-ui or control-cli (bundled native skills)**.
 - **measured number** → **benchmark-checklist**.
 - **PR status** → the **Babysit** playbook, not another babysit skill or command.

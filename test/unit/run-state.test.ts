@@ -63,6 +63,19 @@ test("clearing a mode with no run removes its record", async () => {
   expect(storage.data.has(keys.mode("ses_a"))).toBe(false)
 })
 
+test("fresh spawns share a new run after the old run closes", async () => {
+  const store = new RunStore(new MemoryStorage())
+  const old = await store.ensureRun("ses_owner")
+  await store.putMode("ses_owner", { mode: "one-shot", runID: old.id })
+  await store.updateRun(old.id, (run) => ({ ...run, status: "complete" }))
+  const [first, second] = await Promise.all([store.ensureRun("ses_owner"), store.ensureRun("ses_owner")])
+  expect(first).toEqual(second)
+  expect(first.id).not.toBe(old.id)
+  expect(first.status).toBe("active")
+  expect(await store.getMode("ses_owner")).toMatchObject({ mode: null, runID: first.id })
+  expect((await store.getRun(old.id))?.status).toBe("complete")
+})
+
 test("grants carry the process that recorded them, and revoking is idempotent", async () => {
   const store = new RunStore(new MemoryStorage())
   const run = await store.createRun("ses_owner")

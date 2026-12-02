@@ -80,6 +80,30 @@ afterAll(async () => {
 })
 
 const newSession = (title: string) => server.client.session.create({ ...at(server), title })
+
+test("a fresh worker starts a new run in the session that completed the previous one", async () => {
+  const owner = await newSession("fresh run after completion")
+  await promptAndWait(server, owner.id, call("pstack_run", { action: "start", goal: "old task" }))
+  const old = (await pstackStatus(server, owner.id)).run!
+  await promptAndWait(server, owner.id, call("pstack_run", { action: "complete", reason: "old task done" }))
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "general",
+      readOnly: true,
+      description: "new worker",
+      prompt: "REPLY new worker finished",
+    }),
+  )
+  const spawn = (await toolCalls(server, owner.id, "pstack_spawn"))[0]!
+  expect(spawn.state.status, resultText(spawn)).toBe("completed")
+  const current = await pstackStatus(server, owner.id)
+  expect(current.run?.id).not.toBe(old.id)
+  expect(current.run?.status).toBe("active")
+  expect(current.workers).toMatchObject([{ description: "new worker" }])
+})
+
 const exists = (file: string) =>
   access(file).then(
     () => true,

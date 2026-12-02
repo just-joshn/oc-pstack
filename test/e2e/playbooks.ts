@@ -26,10 +26,8 @@ import {
 } from "./github-ops.js"
 import { bennyScenario } from "./benny.js"
 import { admitPlaybookModel, E2E_MODEL, playbookModel, probeText } from "./model.js"
-import { type Check, type Evidence, fileEdits, PACKAGE_ROOT, runScenario, type Scenario } from "./runner.js"
+import { type Check, callTime, type Evidence, fileEdits, PACKAGE_ROOT, runScenario, type Scenario } from "./runner.js"
 import { disposeInstalledPackage, E2E_REPO, type World } from "./world.js"
-
-// ------------------------------------------------------------------------------------------------- helpers
 
 const check = (name: string, pass: boolean, detail?: string): Check => ({
   name,
@@ -72,17 +70,13 @@ const shells = (evidence: Evidence, pattern: RegExp, session?: string) =>
       pattern.test(String(part.state.input?.command ?? "")),
   )
 
-/** Completed edits, writes and patches whose file path matches. */
 const edited = (evidence: Evidence, path: RegExp) => fileEdits(evidence.calls).filter((edit) => path.test(edit.path))
 
 const SRC = /(^|\/)src\//
 
-/** When a tool call was made; parts carry it beside their state. */
-const when = (part: Evidence["calls"][number]) => (part as { time?: { created?: number } }).time?.created ?? 0
-
 /** Whether a shell command matching `command` ran before the first edit to a file matching `path`. */
 function ranBefore(evidence: Evidence, command: RegExp, path: RegExp) {
-  const ran = shells(evidence, command).map(when)
+  const ran = shells(evidence, command).map(callTime)
   const first = edited(evidence, path)[0]
   return ran.length > 0 && (first === undefined || Math.min(...ran) < first.when)
 }
@@ -120,8 +114,6 @@ function openingAPrChecks(pr: Awaited<ReturnType<typeof prView>> | undefined): C
 }
 
 const since = () => new Date(Date.now() - 5_000).toISOString()
-
-// ------------------------------------------------------------------------------------------------- scenarios
 
 const scenarios: Scenario[] = [
   {
@@ -903,8 +895,6 @@ const scenarios: Scenario[] = [
   },
   bennyScenario,
 ]
-
-// ------------------------------------------------------------------------------------------------- main
 
 async function main(argv: string[]) {
   const { values } = parseArgs({

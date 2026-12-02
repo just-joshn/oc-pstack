@@ -174,7 +174,6 @@ export async function worldPrs(
 export const fixtureCommit = async () =>
   (await gh("api", `repos/${E2E_REPO}/git/ref/tags/e2e-fixture`, "--jq", ".object.sha")).trim()
 
-/** Where the repository's main is now. */
 export const trunkCommit = async () =>
   (await gh("api", `repos/${E2E_REPO}/git/ref/heads/main`, "--jq", ".object.sha")).trim()
 
@@ -190,7 +189,6 @@ export async function resetTrunk(sha: string) {
 export const hasVerdict = (pr: PrView) =>
   [...pr.comments, ...pr.reviews].some((entry) => /\bPASS(\+NOTES)?\b|\bFAIL\b/.test(entry.body))
 
-/** Waits until every check on a PR has completed. */
 export async function settledChecks(number: number, timeout = 600_000) {
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
