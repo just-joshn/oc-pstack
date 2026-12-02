@@ -43,7 +43,7 @@ function supportingPaths(markdown: string) {
     for (const match of line.matchAll(/`([^`\s]+)`/g)) {
       const candidate = match[1]!
       if (/[<>*{}$]/.test(candidate)) continue
-      const supporting = /^(?:\.{1,2}\/|references\/|scripts\/|assets\/|templates\/)/.test(candidate)
+      const supporting = /^(?:\.{1,2}\/|references\/|scripts\/|assets\/|templates\/|playbooks\/)/.test(candidate)
       if (supporting && /\.[A-Za-z0-9]+$/.test(candidate)) paths.add(candidate)
     }
   return paths
@@ -53,7 +53,8 @@ function supportingPaths(markdown: string) {
 function namedSkills(markdown: string) {
   const ids = new Set<string>()
   for (const line of prose(markdown))
-    for (const match of line.matchAll(/(?:\*\*|`)([a-z0-9]+(?:-[a-z0-9]+)*)(?:\*\*|`) skill\b/g)) ids.add(match[1]!)
+    for (const match of line.matchAll(/(?:\*\*([a-z0-9]+(?:-[a-z0-9]+)*)\*\*|`([a-z0-9]+(?:-[a-z0-9]+)*)`) skill\b/g))
+      ids.add((match[1] ?? match[2])!)
   return ids
 }
 
@@ -104,7 +105,7 @@ export async function validateSkill(file: string, skillRoots?: readonly string[]
   for (const supporting of supportingPaths(body))
     if (!(await stat(path.resolve(directory, supporting)).catch(() => undefined)))
       problems.push(`Supporting path does not exist: ${supporting}`)
-  const roots = skillRoots ?? [path.dirname(directory)]
+  const roots = skillRoots ?? [...new Set([path.dirname(directory), path.resolve(import.meta.dir, "..")])]
   for (const skill of namedSkills(body)) {
     if (skill === id) continue
     const found = await Promise.all(

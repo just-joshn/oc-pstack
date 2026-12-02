@@ -35,7 +35,8 @@ export function checkVerdict(thread: unknown, channel: string, root: string, aut
       typeof message.ts !== "string" ||
       !timestamp.test(message.ts) ||
       message.thread_ts !== root ||
-      typeof message.user !== "string"
+      (message.user !== undefined && typeof message.user !== "string") ||
+      (message.user === undefined && typeof message.bot_id !== "string" && typeof message.subtype !== "string")
     )
       return { status: "invalid" }
     if (message.user !== author || typeof message.text !== "string") continue
