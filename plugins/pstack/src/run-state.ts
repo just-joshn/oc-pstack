@@ -659,6 +659,13 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       save: [action],
     })
 
+  const stopWorkers = (next: RunRecord, status: RunStatus) => {
+    if (status === "held" || status === "stopped") return hooks.held(next)
+    if (status === "complete") return (hooks.completed ?? hooks.held)(next)
+    if (status === "paused") return hooks.paused?.(next) ?? Promise.resolve([])
+    return Promise.resolve([])
+  }
+
   const close = async (run: RunRecord, status: RunStatus, reason: string | undefined, context: ToolContext) => {
     const next = await store.updateRun(
       run.id,
@@ -671,16 +678,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       run,
     )
     if (!next) throw new Error(`Run ${run.id} changed. Read its status before retrying.`)
-    const results = await Promise.allSettled([
-      hooks.closed(next),
-      status === "held" || status === "stopped"
-        ? hooks.held(next)
-        : status === "complete"
-          ? (hooks.completed ?? hooks.held)(next)
-          : status === "paused"
-            ? (hooks.paused?.(next) ?? Promise.resolve([]))
-            : Promise.resolve([]),
-    ])
+    const results = await Promise.allSettled([hooks.closed(next), stopWorkers(next, status)])
     const [wakeCleanup, workerCleanup] = results
     const failures = workerCleanup.status === "fulfilled" ? workerCleanup.value : [String(workerCleanup.reason)]
     hooks.forget()

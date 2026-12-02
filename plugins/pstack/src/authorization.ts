@@ -172,19 +172,22 @@ export class Authorization {
   }
 
   private async checkStartingDirectory(checkout: string, cwd: string, tool: string, input: unknown) {
+    if (tool !== "cd" && tool !== "shell") return
     const options = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {}
-    let target: unknown
-    let message: string
-    if (tool === "cd") {
-      target = options.path ?? options.directory ?? options.dir
-      message = `This pstack worker must stay inside its own checkout at ${checkout}.`
-    } else if (tool === "shell") {
-      target = typeof options.workdir === "string" ? options.workdir : cwd
-      message = `This pstack worker must start its shell in its own checkout at ${checkout}.`
-    } else return
+    const target =
+      tool === "cd"
+        ? (options.path ?? options.directory ?? options.dir)
+        : typeof options.workdir === "string"
+          ? options.workdir
+          : cwd
     if (typeof target !== "string") return
     const resolved = isMachinePath(target) ? target : path.resolve(cwd, target)
-    if (!(await insideCanonical(checkout, resolved))) throw new Error(message)
+    if (await insideCanonical(checkout, resolved)) return
+    throw new Error(
+      tool === "cd"
+        ? `This pstack worker must stay inside its own checkout at ${checkout}.`
+        : `This pstack worker must start its shell in its own checkout at ${checkout}.`,
+    )
   }
 
   forget(sessionID?: string) {

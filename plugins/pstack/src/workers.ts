@@ -1444,7 +1444,6 @@ export class Workers {
     const sessionID = newSessionID()
     const privateRef = `refs/pstack/placements/${sessionID}`
     await client.session.create({ id: sessionID, title: "pstack placement check", location: { directory } }, { signal })
-    let keepForWorktree = false
     const cleanup = async () => {
       await this.remoteShell(
         client,
@@ -1477,10 +1476,10 @@ export class Workers {
         signal,
       )
       if (fetched !== sha) throw new Error(`${ref} is at ${fetched}, expected ${sha}`)
-      keepForWorktree = true
       return cleanup
-    } finally {
-      if (!keepForWorktree) await cleanup()
+    } catch (error) {
+      await cleanup()
+      throw error
     }
   }
 
