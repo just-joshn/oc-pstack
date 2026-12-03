@@ -19,6 +19,7 @@ import { Effect } from "effect"
 import {
   type AutomationRecord,
   type Ctx,
+  errorText,
   getSessionIfFound,
   isRecord,
   OPEN_STATUSES,
@@ -132,7 +133,10 @@ export class Continuation {
     }
   }
 
-  /** Whether the model called a tool since the run's last continuation, which is what counts as a state transition. */
+  /**
+   * Whether anything moved since the run's last continuation: a tool call, new user input, or a worker report or other
+   * notice. Only a text-only reply to the continuation itself leaves the run quiet.
+   */
   private async progressed(sessionID: string, run: RunRecord) {
     const messages = await this.ctx.session.context({ sessionID })
     const start = messages.findLastIndex(
@@ -140,13 +144,19 @@ export class Continuation {
         message.type === "synthetic" &&
         isRecord(message.metadata) &&
         message.metadata.source === "pstack" &&
-        message.metadata.runID === run.id,
+        message.metadata.runID === run.id &&
+        typeof message.metadata.round === "number",
     )
     return (
       start === -1 ||
       messages
         .slice(start + 1)
-        .some((message) => message.type === "assistant" && message.content.some((part) => part.type === "tool"))
+        .some(
+          (message) =>
+            message.type === "user" ||
+            message.type === "synthetic" ||
+            (message.type === "assistant" && message.content.some((part) => part.type === "tool")),
+        )
     )
   }
 
@@ -235,7 +245,15 @@ export class Continuation {
         signal.throwIfAborted()
         await this.record(run, automationID, purpose)
       } catch (error) {
-        await this.ctx.experimental.automation.delete({ automationID }).catch(() => undefined)
+        try {
+          await this.delete(run, automationID)
+        } catch (cleanupError) {
+          throw new AggregateError(
+            [error, cleanupError],
+            `${errorText(error)} The automation ${automationID} could not be deleted either (${errorText(cleanupError)}), so it may still fire.`,
+            { cause: cleanupError },
+          )
+        }
         throw error
       }
       return { content: `Scheduled ${automationID} for run ${run.id}: ${purpose}.`, metadata: { automationID } }
@@ -337,17 +355,17 @@ export class Continuation {
     if (automation.state === "disarmed" && !automation.deletePending) return
     const disarmed = { ...automation, state: "disarmed" as const, reason, updated: Date.now() }
     await this.store.putAutomation(run.id, { ...disarmed, deletePending: true })
-    await this.delete(run, automation)
+    await this.delete(run, automation.id)
     delete disarmed.deletePending
     await this.store.putAutomation(run.id, disarmed)
   }
 
-  private async delete(run: RunRecord, automation: AutomationRecord) {
+  private async delete(run: RunRecord, automationID: string) {
     try {
-      await this.ctx.experimental.automation.delete({ automationID: automation.id })
+      await this.ctx.experimental.automation.delete({ automationID })
     } catch (error) {
       const remaining = await this.ctx.experimental.automation.list({ sessionID: run.sessionID })
-      if (remaining.some((entry) => entry.id === automation.id)) throw error
+      if (remaining.some((entry) => entry.id === automationID)) throw error
     }
   }
 

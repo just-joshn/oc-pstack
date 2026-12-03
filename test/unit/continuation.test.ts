@@ -59,6 +59,30 @@ test("an armed run gets one continuation per state transition", async () => {
   expect((await store.getRun(run.id))?.wake.round).toBe(2)
 })
 
+test("a quiet run continues after new user input or a worker report, even when the reply is text only", async () => {
+  const { continuation, synthetic, store, run, messages } = await setup()
+  await continuation.idle("ses_owner", [])
+  messages.ses_owner!.push(textRound)
+  await continuation.idle("ses_owner", [])
+  expect((await store.getRun(run.id))?.wake.quiet).toContain("made no tool call")
+
+  messages.ses_owner!.push({ type: "user", text: "keep going" }, textRound)
+  await continuation.idle("ses_owner", [])
+  expect(synthetic).toHaveLength(2)
+
+  // A worker report carries the run's metadata but is not a continuation, so it counts as new input too.
+  messages.ses_owner!.push(textRound)
+  await continuation.idle("ses_owner", [])
+  expect(synthetic).toHaveLength(2)
+  messages.ses_owner!.push(
+    { type: "synthetic", text: "<pstack-worker-result>", metadata: { source: "pstack", runID: run.id, workerID: "w" } },
+    textRound,
+  )
+  await continuation.idle("ses_owner", [])
+  expect(synthetic).toHaveLength(3)
+  expect((await store.getRun(run.id))?.wake.round).toBe(3)
+})
+
 test("nothing is admitted while the session's own work will wake it, or an unlinked worker will report", async () => {
   const own = await setup()
   await own.continuation.idle("ses_owner", [{ kind: "shell", sessionID: "ses_owner" }])
@@ -201,6 +225,41 @@ test("a native timer deleted outside pstack does not block a replacement", async
     { id: "aut_native", state: "armed" },
     { id: "aut_replacement", state: "disarmed" },
   ])
+})
+
+test("a wake that cannot be recorded is deleted, and a failed delete is reported with the original error", async () => {
+  const { continuation, ctx, run, automations } = await setup()
+  const context = {
+    signal: new AbortController().signal,
+    tool: {
+      call: () => {
+        automations.push({
+          id: "aut_stray",
+          sessionID: "ses_owner",
+          trigger: { type: "every" },
+          action: { type: "prompt", to: { session: "ses_elsewhere" } },
+        })
+        return Effect.succeed({ output: { id: "aut_stray" } })
+      },
+    },
+  } as unknown as ToolContext
+  const input = { action: "schedule", trigger: { type: "every", every: "1 hour" }, purpose: "stray" } as const
+  const deleteAutomation = ctx.experimental.automation.delete
+  ctx.experimental.automation.delete = async () => {
+    throw new Error("backend unavailable")
+  }
+  const failure = await continuation.schedule(run, input, context).then(
+    () => undefined,
+    (error: unknown) => error,
+  )
+  expect(failure).toBeInstanceOf(AggregateError)
+  expect((failure as Error).message).toContain("original owner session")
+  expect((failure as Error).message).toContain("aut_stray could not be deleted either (backend unavailable)")
+
+  ctx.experimental.automation.delete = deleteAutomation
+  await expect(continuation.schedule(run, input, context)).rejects.toThrow(
+    "A pstack wake must be a prompt to the original owner session.",
+  )
 })
 
 test("deletion stops the run and its workers even when deleting a wake fails", async () => {
