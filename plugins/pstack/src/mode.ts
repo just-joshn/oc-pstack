@@ -4,7 +4,7 @@ import { Skill } from "@opencode/plugin"
 import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
 import { requireTodo } from "./models.js"
 import { assertSkill, type CommandInput, type CommandSpec, skillRefused, withPromptText } from "./resources.js"
-import { type Ctx, OPEN_STATUSES, type RunRecord, type RunStore } from "./run-state.js"
+import { type Ctx, isRecord, OPEN_STATUSES, type RunRecord, type RunStore } from "./run-state.js"
 
 export const MODE_ENTRY = "pstack-mode"
 export const MODELS_ENTRY = "pstack-models"
@@ -245,13 +245,7 @@ export class ModeController {
     if (!run || !OPEN_STATUSES.has(run.status)) return
     const attached = event.messages.some((message) => {
       const marker = message.metadata?.["pstack"]
-      return (
-        message.role === "user" &&
-        typeof marker === "object" &&
-        marker !== null &&
-        "runID" in marker &&
-        marker.runID === run.id
-      )
+      return message.role === "user" && isRecord(marker) && marker.runID === run.id
     })
     if (attached && mode.queued) await this.markDelivered(event.sessionID, run.id)
     if (attached || mode.queued) return

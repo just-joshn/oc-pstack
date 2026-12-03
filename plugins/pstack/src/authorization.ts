@@ -19,6 +19,7 @@ import {
   boot,
   type Ctx,
   getSessionIfFound,
+  isRecord,
   RELEASE_ACTION,
   type RunRecord,
   type RunStore,
@@ -181,7 +182,7 @@ export class Authorization {
 
   private async checkStartingDirectory(checkout: string, cwd: string, tool: string, input: unknown) {
     if (tool !== "cd" && tool !== "shell") return
-    const options = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {}
+    const options = isRecord(input) ? input : {}
     const target =
       tool === "cd"
         ? (options.path ?? options.directory ?? options.dir)

@@ -27,7 +27,14 @@ import {
 } from "./src/resources.js"
 import { RoleAgents } from "./src/role-agents.js"
 import { PstackRpc, release } from "./src/rpc.js"
-import { getSessionIfFound, OPEN_STATUSES, registerRunTool, type RunRecord, RunStore } from "./src/run-state.js"
+import {
+  getSessionIfFound,
+  isRecord,
+  OPEN_STATUSES,
+  registerRunTool,
+  type RunRecord,
+  RunStore,
+} from "./src/run-state.js"
 import {
   parseWorkerOptions,
   readWorkerLocation,
@@ -197,8 +204,7 @@ async function setup(ctx: Plugin.Context) {
   })
   await ctx.tool.hook("execute.after", async (event) => {
     if (event.tool !== "skill" || event.status !== "completed") return
-    const id =
-      typeof event.input === "object" && event.input !== null ? (event.input as { id?: unknown }).id : undefined
+    const id = isRecord(event.input) ? event.input.id : undefined
     if (typeof id === "string" && pstackSkills.has(id)) await mode.ensureModelsEntry(event.sessionID)
   })
   await ctx.permission.hook("evaluate", (event) => authorization.evaluate(event))
