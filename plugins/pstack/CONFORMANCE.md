@@ -60,12 +60,13 @@ wording is still verified separately against `upstream/substitutions.yaml`.
   the implementation, as [Building plugins][oc-build] describes. `test/unit/rpc.test.ts` checks the modules a fresh
   process loads.
 
-### Verification
+### Verification at an earlier revision
 
-- All 144 unit and integration tests passed with private OpenCode 2.4.3
-  servers and isolated `HOME` and XDG directories. The suite installs and loads the tarball. It covers project skill overrides and denies, persistent mode after restart, native
-  compaction and forks, legacy seat follow-ups, and a worker on a model configured only in its destination checkout.
-  It also covers the fixes from the second audit pass: a continuation round's later steps, a refused native
+- At that revision, 144 unit and integration tests passed with private OpenCode 2.4.3 servers and isolated `HOME` and
+  XDG directories. The suite installed and loaded the tarball. It covered project skill overrides and denies, persistent
+  mode after restart, native compaction and forks, legacy seat follow-ups, and a worker on a model configured only in its
+  destination checkout.
+  It also covered the fixes from the second audit pass: a continuation round's later steps, a refused native
   `subagent` call, cancellation of placement requests, `external_directory` for the role file, persistent mode's
   refusal handling, read-only workers' deny rules, queued `/poteto-mode` tasks, `canonical` vendors, and the modules
   `opencode-pstack/rpc` loads.

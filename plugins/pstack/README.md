@@ -26,7 +26,7 @@ use OpenCode 2.4.3. the package lives at `plugins/pstack` in this repository. ru
 }
 ```
 
-local plugin paths must be directories. relative plugin paths resolve from the config file containing the entry, so from any other config use the path to `plugins/pstack`. the npm name `opencode-pstack` is not published. changes under watched config directories reload automatically; changes to unwatched local dependencies may still require restarting opencode. place the entry in your global config if you want workers to start in checkouts that don't have their own pstack entry. nested workers need `experimental.subagent_depth` above its default of `1`.
+local plugin paths must be directories. relative plugin paths resolve from the config file containing the entry, so from any other config use the path to `plugins/pstack`. the npm name `opencode-pstack` is not published. changes under watched config directories reload automatically; changes to unwatched local dependencies may still require restarting opencode. place the entry in your global config if you want workers to start in checkouts that don't have their own pstack entry.
 
 `experimental.todo` enables `todowrite`. `experimental.subagent_depth` defaults to `1`, so a subagent cannot launch another subagent until you raise it. `/setup-pstack` reports missing capabilities. see OpenCode's [Config](https://opencode.ai/docs/config/#experimental), [Plugins](https://opencode.ai/docs/plugins/), and [Building plugins](https://opencode.ai/docs/build/plugins/) docs.
 

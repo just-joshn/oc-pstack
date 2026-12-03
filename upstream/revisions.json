@@ -720,6 +720,7 @@
         "guide-setup.install",
         "guide-setup.model-catalog",
         "guide-setup.role-file",
+        "guide-setup.role-file-overrides",
         "guide-setup.alias",
         "guide-setup.role-reload",
         "guide-setup.verify-root",

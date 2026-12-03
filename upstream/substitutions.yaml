@@ -1660,6 +1660,15 @@ rules:
       It writes `~/.cursor/rules/pstack-models.mdc`, a small rule every pstack skill reads.
     replace: |-
       It writes `pstack/models.json` in OpenCode's global config directory (`~/.config/opencode` by default), a small role file every pstack skill reads.
+  - id: guide-setup.role-file-overrides
+    file: pstack/docs/guide/01-setup.md
+    count: 1
+    spec: "7"
+    why: "Describe overrides as entries in the JSON role file."
+    find: |-
+      You only override what you care about. A role with no line in the rule keeps the skill's default. To restore a default, delete that role's line. A rerun of `/setup-pstack` keeps any role whose model differs from the default. When a default changes, a rule written before the change still pins the old default until you run `/setup-pstack` again. That run replaces the old defaults it recognizes, tells you which, and keeps your other choices. To drop a pin it does not recognize, delete that role's line or the file first.
+    replace: |-
+      A role you omit from `pstack/models.json` uses the skill's default. Remove a role's entry to restore its default. If a default changes, the role file keeps the old selection until you rerun `/setup-pstack`. Setup replaces recognized older defaults, reports what changed, and keeps your other choices. If setup doesn't recognize a pin, remove its entry or delete the file before rerunning setup.
   - id: guide-setup.alias
     file: pstack/docs/guide/01-setup.md
     count: 1
@@ -2682,7 +2691,7 @@ rules:
     find: |-
       local plugin paths must be directories. relative plugin paths resolve from the config file containing the entry. after `oc-pstack@0.1.0` is published to npm, use that package target in place of the path. changes under watched config directories reload automatically; changes to unwatched local dependencies, such as this checkout's `node_modules`, may still require restarting opencode. add `"-oc-pstack"` after its entry in `plugins` to disable it. place the entry in your global config if you want workers to start in checkouts that don't have their own `oc-pstack` entry.
     replace: |-
-      local plugin paths must be directories. relative plugin paths resolve from the config file containing the entry, so from any other config use the path to `plugins/pstack`. the npm name `opencode-pstack` is not published. changes under watched config directories reload automatically; changes to unwatched local dependencies may still require restarting opencode. place the entry in your global config if you want workers to start in checkouts that don't have their own pstack entry. nested workers need `experimental.subagent_depth` above its default of `1`.
+      local plugin paths must be directories. relative plugin paths resolve from the config file containing the entry, so from any other config use the path to `plugins/pstack`. the npm name `opencode-pstack` is not published. changes under watched config directories reload automatically; changes to unwatched local dependencies may still require restarting opencode. place the entry in your global config if you want workers to start in checkouts that don't have their own pstack entry.
   - id: flowchart.README.5
     file: pstack/README.md
     count: 1
