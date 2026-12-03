@@ -57,7 +57,7 @@ export function installedPackage() {
       JSON.stringify({ name: "e2e-consumer", private: true, type: "module" }),
     )
     await run("bun", ["add", tarball], app, env)
-    return realpath(path.join(app, "node_modules", "opencode-pstack"))
+    return realpath(path.join(app, "node_modules", "@justjoshn", "opencode-pstack"))
   })()
   return installed
 }

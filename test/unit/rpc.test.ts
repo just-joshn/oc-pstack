@@ -34,7 +34,7 @@ test("importing the ./rpc export evaluates only the contract and the package man
 })
 
 test("the contract reports the package version, the pinned upstream revision and the worker protocol", () => {
-  expect(manifest.name).toBe("opencode-pstack")
+  expect(manifest.name).toBe("@justjoshn/opencode-pstack")
   expect(PstackRpc.id).toBe("pstack")
   expect(UPSTREAM_REVISION).toMatch(/^[0-9a-f]{40}$/)
   expect(release).toEqual({ version: manifest.version, upstream: UPSTREAM_REVISION, workerProtocol: 1 })

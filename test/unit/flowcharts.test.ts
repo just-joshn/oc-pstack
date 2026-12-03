@@ -151,7 +151,7 @@ const listed = (heading: string) => {
 }
 
 test("the package layout, ID and manifest are the design's", async () => {
-  expect(manifest.name).toBe("opencode-pstack")
+  expect(manifest.name).toBe("@justjoshn/opencode-pstack")
   expect(manifest.license).toBe("MIT")
   expect(manifest.exports["."]).toBe("./index.ts")
   const entries = new Set(await readdir(PLUGIN))

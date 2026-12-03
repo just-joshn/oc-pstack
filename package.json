@@ -5,6 +5,14 @@
   "type": "module",
   "license": "MIT",
   "description": "Development workspace for the opencode-pstack plugin in plugins/pstack.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/just-joshn/opencode-pstack.git"
+  },
+  "homepage": "https://github.com/just-joshn/opencode-pstack#readme",
+  "bugs": {
+    "url": "https://github.com/just-joshn/opencode-pstack/issues"
+  },
   "workspaces": [
     "plugins/pstack"
   ],
@@ -50,6 +58,6 @@
     "**/*": "prettier --write --ignore-unknown"
   },
   "dependencies": {
-    "opencode-pstack": "workspace:*"
+    "@justjoshn/opencode-pstack": "workspace:*"
   }
 }

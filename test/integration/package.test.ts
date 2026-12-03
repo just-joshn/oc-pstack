@@ -45,7 +45,7 @@ beforeAll(async () => {
   await mkdir(app)
   await writeFile(path.join(app, "package.json"), JSON.stringify({ name: "consumer", private: true, type: "module" }))
   await run("bun", ["add", tarball], app, env())
-  installed = await realpath(path.join(app, "node_modules", "opencode-pstack"))
+  installed = await realpath(path.join(app, "node_modules", "@justjoshn", "opencode-pstack"))
 }, 300_000)
 
 afterAll(async () => {

@@ -2,60 +2,212 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*"
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  release:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: 1.4.5
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+
+      - name: Validate tag, versions, and package metadata
+        env:
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          node -e '
+            const fs = require("node:fs")
+            const tag = process.env.TAG ?? ""
+            const repo = process.env.REPOSITORY ?? ""
+            const semverRe = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/
+            const match = semverRe.exec(tag)
+            if (!match) {
+              console.error(`Tag "${tag}" is not a valid v-prefixed SemVer tag (expected vMAJOR.MINOR.PATCH[-prerelease]).`)
+              process.exit(1)
+            }
+            const tagVersion = tag.slice(1)
+            const rootPkg = JSON.parse(fs.readFileSync("package.json", "utf8"))
+            const pluginPkg = JSON.parse(fs.readFileSync("plugins/pstack/package.json", "utf8"))
+            if (pluginPkg.version !== tagVersion) {
+              console.error(`Tag ${tag} does not match plugins/pstack/package.json version v${pluginPkg.version}`)
+              process.exit(1)
+            }
+            if (rootPkg.version !== tagVersion) {
+              console.error(`Tag ${tag} does not match root package.json version v${rootPkg.version}`)
+              process.exit(1)
+            }
+            if (pluginPkg.private === true) {
+              console.error("plugins/pstack/package.json must not set private: true for npm publishing.")
+              process.exit(1)
+            }
+            const expectedRepoUrl = `git+https://github.com/${repo}.git`
+            const actualRepoUrl = typeof pluginPkg.repository === "string" ? pluginPkg.repository : pluginPkg.repository?.url
+            if (actualRepoUrl !== expectedRepoUrl) {
+              console.error(`plugins/pstack/package.json repository.url "${actualRepoUrl}" must match "${expectedRepoUrl}" for npm provenance.`)
+              process.exit(1)
+            }
+          '
+
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run format:check
       - run: bun run test
       - run: bun run test:integration
-      - name: Verify tag matches plugin version
+      - run: bun run test:vendored
+
+      - name: Check vendored files for drift
+        run: |
+          bun scripts/vendor.ts
+          git diff --exit-code
+          test -z "$(git status --porcelain)"
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+
+      - name: Verify npm CLI supports Trusted Publishing (npm >= 11.5.1)
+        run: |
+          node -e '
+            const { execFileSync } = require("node:child_process")
+            const version = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim()
+            const [major, minor, patch] = version.split(".").map(Number)
+            const ok = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)))
+            if (!ok) {
+              console.error(`npm CLI ${version} is below the minimum 11.5.1 required for Trusted Publishing.`)
+              process.exit(1)
+            }
+            console.log(`Using npm CLI ${version}`)
+          '
+
+      - name: Resolve release metadata
+        id: meta
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          version="$(bun -p 'require("./plugins/pstack/package.json").version')"
-          if [ "$TAG" != "v$version" ]; then
-            echo "Tag $TAG does not match plugins/pstack/package.json version v$version" >&2
-            exit 1
-          fi
-      - name: Pack the plugin
+          node -e '
+            const fs = require("node:fs")
+            const tag = process.env.TAG ?? ""
+            const version = tag.slice(1)
+            const dash = version.indexOf("-")
+            const isPrerelease = dash !== -1
+            let distTag = "latest"
+            if (isPrerelease) {
+              const prerelease = version.slice(dash + 1).split("+")[0] ?? ""
+              const firstId = prerelease.split(".")[0] ?? ""
+              distTag = /^[a-zA-Z][0-9a-zA-Z-]*$/.test(firstId) ? firstId : "next"
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`)
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `is_prerelease=${isPrerelease}\n`)
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `dist_tag=${distTag}\n`)
+          '
+
+      - name: Pack plugin tarball and checksums
+        id: pack
         working-directory: plugins/pstack
-        run: bun pm pack --destination "$RUNNER_TEMP/pack" --quiet
-      - name: Extract release notes
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
-          version="${TAG#v}"
-          awk -v heading="## $version" '
+          mkdir -p "$RUNNER_TEMP/pack"
+          tarball_name="$(npm pack --pack-destination "$RUNNER_TEMP/pack" | tail -n 1)"
+          tarball_path="$RUNNER_TEMP/pack/$tarball_name"
+          (cd "$RUNNER_TEMP/pack" && sha256sum "$tarball_name" > SHA256SUMS.txt)
+          echo "tarball_path=$tarball_path" >> "$GITHUB_OUTPUT"
+          echo "checksums_path=$RUNNER_TEMP/pack/SHA256SUMS.txt" >> "$GITHUB_OUTPUT"
+
+      - name: Extract changelog release notes
+        id: notes
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          awk -v heading="## $VERSION" '
             $0 == heading || index($0, heading " ") == 1 { found = 1; next }
             found && /^## / { exit }
             found { print }
           ' plugins/pstack/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
-            echo "No changelog section found for $version" >&2
+          if grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "has_changelog=true" >> "$GITHUB_OUTPUT"
+          elif [ "$IS_PRERELEASE" = "true" ]; then
+            echo "has_changelog=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "No changelog section found for $VERSION in plugins/pstack/CHANGELOG.md" >&2
             exit 1
           fi
-      - name: Create GitHub release
+
+      - name: Create draft GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          HAS_CHANGELOG: ${{ steps.notes.outputs.has_changelog }}
+          TARBALL: ${{ steps.pack.outputs.tarball_path }}
+          CHECKSUMS: ${{ steps.pack.outputs.checksums_path }}
         run: |
-          gh release create "$TAG" "$RUNNER_TEMP"/pack/*.tgz \
-            --title "$TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
-            --verify-tag
+          args=(release create "$TAG" "$TARBALL" "$CHECKSUMS" --draft --verify-tag --title "$TAG")
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          if [ "$HAS_CHANGELOG" = "true" ]; then
+            args+=(--notes-file "$RUNNER_TEMP/notes.md")
+          else
+            args+=(--generate-notes)
+          fi
+          gh "${args[@]}"
+
+      - name: Publish to npm via Trusted Publishing
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball_path }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+        run: |
+          args=(publish "$TARBALL" --provenance --access public)
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            args+=(--tag "$DIST_TAG")
+          fi
+          npm "${args[@]}"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          args=(release edit "$TAG" --draft=false)
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            args+=(--latest=false)
+          else
+            args+=(--latest)
+          fi
+          gh "${args[@]}"
