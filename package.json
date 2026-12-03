@@ -32,7 +32,7 @@
     "@opencode/schema": "2.4.3",
     "@types/bun": "latest",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "effect": "4.1.0",
+    "effect": "4.1.7",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "globals": "^17.15.0",
