@@ -273,13 +273,13 @@ export async function build(revisions: Revisions, substitutions: Substitutions):
       files.push({ ...base, disposition: "verbatim", destination })
       continue
     }
-    const vendored = applyRules(entry.source, text, rules, problems)
-    const adapted = entry.source === SHIPPING ? applyRules(entry.source, vendored, SHIPPING_GRANTS, problems) : vendored
+    const allRules = entry.source === SHIPPING ? [...rules, ...SHIPPING_GRANTS] : rules
+    const adapted = applyRules(entry.source, text, allRules, problems)
     problems.push(...scan(destination, adapted, substitutions.tokens, allows))
-    outputs.set(destination, { bytes: rules.length > 0 ? encoder.encode(adapted) : bytes, mode: entry.mode })
+    outputs.set(destination, { bytes: allRules.length > 0 ? encoder.encode(adapted) : bytes, mode: entry.mode })
     files.push(
-      rules.length > 0
-        ? { ...base, disposition: "adapted", destination, rules: rules.map((rule) => rule.id) }
+      allRules.length > 0
+        ? { ...base, disposition: "adapted", destination, rules: allRules.map((rule) => rule.id) }
         : { ...base, disposition: "verbatim", destination },
     )
   }
