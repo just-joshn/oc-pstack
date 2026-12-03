@@ -169,11 +169,23 @@ test("the shipped authoring adapter checks metadata, supporting files, and cross
     "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/notes.md`, then load the **existing** skill and the **poteto-mode** skill.\n",
   )
   expect(await run("bun", [script, file], work, env())).toContain("Validated")
+  const extra = path.join(work, "extra-skills")
+  await mkdir(path.join(extra, "shared"), { recursive: true })
+  await writeFile(path.join(extra, "shared", "SKILL.md"), "# Shared\n")
+  await writeFile(
+    file,
+    "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/notes.md`, then load the **existing** skill, the **poteto-mode** skill, and the **shared** skill.\n",
+  )
+  await expect(run("bun", [script, file], work, env())).rejects.toThrow(
+    /Named skill is not registered beside this one: shared/,
+  )
+  expect(await run("bun", [script, file, extra], work, env())).toContain("Validated")
+  expect(await run("bun", [script, file, "extra-skills"], work, env())).toContain("Validated")
   await writeFile(
     file,
     "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/gone.md`, then load the `absent` skill.\n",
   )
-  await expect(run("bun", [script, file], work, env())).rejects.toThrow(
+  await expect(run("bun", [script, file, extra], work, env())).rejects.toThrow(
     /Supporting path does not exist: references\/gone\.md[\s\S]*Named skill is not registered beside this one: absent/,
   )
 }, 60_000)

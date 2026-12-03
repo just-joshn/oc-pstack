@@ -57,7 +57,11 @@ function namedSkills(markdown: string) {
   return ids
 }
 
-export async function validateSkill(file: string, skillRoots?: readonly string[]): Promise<string[]> {
+/**
+ * Validates a SKILL.md: its ID and metadata, its relative links and supporting paths, and the skills it names.
+ * Named skills resolve against the skill's own root directory, this plugin's bundled skills, and any `extraRoots`.
+ */
+export async function validateSkill(file: string, extraRoots: readonly string[] = []): Promise<string[]> {
   const problems: string[] = []
   const directory = path.dirname(path.resolve(file))
   const id = path.basename(directory)
@@ -100,7 +104,13 @@ export async function validateSkill(file: string, skillRoots?: readonly string[]
   for (const supporting of supportingPaths(body))
     if (!(await stat(path.resolve(directory, supporting)).catch(() => undefined)))
       problems.push(`Supporting path does not exist: ${supporting}`)
-  const roots = skillRoots ?? [...new Set([path.dirname(directory), path.resolve(import.meta.dir, "..")])]
+  const roots = [
+    ...new Set([
+      path.dirname(directory),
+      path.resolve(import.meta.dir, ".."),
+      ...extraRoots.map((root) => path.resolve(root)),
+    ]),
+  ]
   for (const skill of namedSkills(body)) {
     if (skill === id) continue
     const found = await Promise.all(
@@ -119,12 +129,10 @@ export async function validateSkill(file: string, skillRoots?: readonly string[]
 if (import.meta.main) {
   const [file, ...roots] = process.argv.slice(2)
   if (!file) {
-    console.error("Usage: bun validate.ts <path to SKILL.md> [skill root directory]...")
+    console.error("Usage: bun validate.ts <path to SKILL.md> [extra skill root directory]...")
     process.exit(2)
   }
-  const problems = await validateSkill(file, roots.length > 0 ? roots : undefined).catch((error: Error) => [
-    error.message,
-  ])
+  const problems = await validateSkill(file, roots).catch((error: Error) => [error.message])
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
     process.exit(1)
