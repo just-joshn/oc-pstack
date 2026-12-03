@@ -133,9 +133,9 @@ is the specification. Where the shipped text and the design differed, the shippe
 - **Configuration and models:** the README and setup guide carry the native local configuration example verbatim,
   and `src/models.ts` carries the default model table's nine rows.
 
-Vendored text still comes from the pinned upstream snapshot through `upstream/substitutions.yaml`. Every design-driven
-change is an exact-match rule there, so `bun scripts/vendor.ts` rebuilds the shipped tree byte for byte.
-`scripts/derive-rules.ts` turns a direct edit of a vendored file into those rules and checks the rebuild. Verbatim
+`bun scripts/vendor.ts` rebuilds the shipped tree byte for byte from the pinned snapshot, the exact-match rules in
+`upstream/substitutions.yaml`, and the port-owned Shipping approval rules in `scripts/vendor.ts`.
+`scripts/derive-rules.ts` turns edits of vendored files into substitution rules and checks the rebuild. Verbatim
 design text that names Cursor (for example "Do not use Cursor slugs as OpenCode IDs") has an allow entry citing the
 chart it comes from.
 

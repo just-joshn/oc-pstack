@@ -51,6 +51,9 @@ test("the pinned snapshot generates the shipped resource tree", async () => {
   expect(await readFile(path.join(copy, "plugins/pstack/skills/poteto-mode/SKILL.md"), "utf8")).toContain(
     "pstack_spawn",
   )
+  const shipping = await readFile(path.join(copy, "plugins/pstack/skills/poteto-mode/playbooks/shipping.md"), "utf8")
+  expect(shipping).toMatch(/^2\..*`pstack_grant`.*retarget and force-push/m)
+  expect(shipping).toMatch(/^4\..*Before any merge, retarget, or force-push.*`pstack_grant`/m)
 }, 60_000)
 
 test("vendoring preserves files it never owned and refuses to overwrite a local edit", async () => {

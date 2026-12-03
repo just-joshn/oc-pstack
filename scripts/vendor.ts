@@ -6,9 +6,9 @@
  *   bun scripts/vendor.ts --from <checkout>  refresh upstream/snapshot from a checkout of the pinned commit
  *   bun scripts/vendor.ts                    rebuild the shipped tree from the snapshot and the substitution manifest
  *
- * upstream/snapshot holds the exact upstream bytes. Every shipped file is either one of those files unchanged or the
- * result of the ordered exact-match substitutions in upstream/substitutions.yaml. Any Cursor runtime token left in a
- * shipped file must be covered by an explicit allow entry, so no difference from upstream is silent.
+ * upstream/snapshot holds the exact upstream bytes. The ordered exact-match substitutions in
+ * upstream/substitutions.yaml are followed by port-owned corrections. Any Cursor runtime token left in a shipped
+ * file must be covered by an explicit allow entry, so no difference from upstream is silent.
  */
 import { createHash } from "node:crypto"
 import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
@@ -86,6 +86,30 @@ export interface Substitutions {
   rules: Rule[]
   allow: Allow[]
 }
+
+const SHIPPING = "pstack/skills/poteto-mode/playbooks/shipping.md"
+const SHIPPING_GRANTS = [
+  {
+    id: "port.shipping.grant-reroot",
+    file: SHIPPING,
+    count: 1,
+    spec: "Shipping, step 2",
+    why: "Re-rooting mutates a shared branch even when no PR in the current stack can merge.",
+    find: "move it onto trunk and get a fresh verdict first.",
+    replace:
+      "confirm the operator's scope with `pstack_grant` for the retarget and force-push before moving it onto trunk, then get a fresh verdict first.",
+  },
+  {
+    id: "port.shipping.grant-landing",
+    file: SHIPPING,
+    count: 1,
+    spec: "Shipping, step 4",
+    why: "A passing verdict does not authorize mutations.",
+    find: "**Land bottom-up, one PR at a time.** Always merge",
+    replace:
+      "**Land bottom-up, one PR at a time.** Before any merge, retarget, or force-push, confirm the operator's scope with `pstack_grant`, naming the PRs it covers, including the retarget and force-push of each next PR. Always merge",
+  },
+] satisfies readonly Rule[]
 
 export interface Output {
   readonly bytes: Uint8Array
@@ -249,7 +273,8 @@ export async function build(revisions: Revisions, substitutions: Substitutions):
       files.push({ ...base, disposition: "verbatim", destination })
       continue
     }
-    const adapted = applyRules(entry.source, text, rules, problems)
+    const vendored = applyRules(entry.source, text, rules, problems)
+    const adapted = entry.source === SHIPPING ? applyRules(entry.source, vendored, SHIPPING_GRANTS, problems) : vendored
     problems.push(...scan(destination, adapted, substitutions.tokens, allows))
     outputs.set(destination, { bytes: rules.length > 0 ? encoder.encode(adapted) : bytes, mode: entry.mode })
     files.push(
