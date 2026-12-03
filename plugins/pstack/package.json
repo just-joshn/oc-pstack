@@ -36,7 +36,7 @@
     "@opencode/client": "2.4.3",
     "@opencode/plugin": "2.4.3",
     "@opencode/schema": "2.4.3",
-    "effect": "4.1.0",
+    "effect": "4.1.7",
     "yaml": "2.9.1"
   }
 }
