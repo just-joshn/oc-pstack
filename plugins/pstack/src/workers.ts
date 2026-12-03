@@ -20,7 +20,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { promisify } from "node:util"
-import { OpenCode } from "@opencode/client"
+import { isSessionNotFoundError, OpenCode } from "@opencode/client"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
 import { Effect, Schema } from "effect"
 import { BLINDING_READ_ACTIONS, UNCHECKED_WRITE_ACTIONS } from "./authorization.js"
@@ -45,6 +45,8 @@ import { PstackRpc, release } from "./rpc.js"
 import {
   boot,
   type Ctx,
+  getSessionIfFound,
+  isRecord,
   OPEN_STATUSES,
   reportedProgress,
   type RunRecord,
@@ -269,8 +271,6 @@ async function pushRepository(directory: string, ref: string, signal: AbortSigna
 async function callTool(context: ToolContext, name: string, input: Record<string, unknown>) {
   return Effect.runPromise(context.tool.call(name, input), { signal: context.signal })
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
 const textParts = (parts: readonly unknown[]) =>
   parts
@@ -2050,16 +2050,26 @@ export class Workers {
           continue
         }
         if (worker.state !== "running" && worker.state !== "pending" && worker.state !== "placed") continue
-        const exists = await this.ctx.session.get({ sessionID: worker.id }).then(
-          () => true,
-          () => false,
-        )
-        const messages = exists
-          ? ((await this.ctx.session.context({ sessionID: worker.id }).catch(() => undefined)) as
-              ReadonlyArray<TranscriptMessage> | undefined)
-          : undefined
-        if (!messages) {
+        let session
+        try {
+          session = await getSessionIfFound(this.ctx, worker.id)
+        } catch (error) {
+          console.warn(`pstack: could not inspect worker ${worker.id} during reconciliation`, error)
+          continue
+        }
+        if (!session) {
           await this.setState(worker, "lost", "its session is gone")
+          continue
+        }
+        let messages: ReadonlyArray<TranscriptMessage>
+        try {
+          messages = (await this.ctx.session.context({ sessionID: worker.id })) as ReadonlyArray<TranscriptMessage>
+        } catch (error) {
+          if (isSessionNotFoundError(error)) {
+            await this.setState(worker, "lost", "its session is gone")
+            continue
+          }
+          console.warn(`pstack: could not read worker ${worker.id} transcript during reconciliation`, error)
           continue
         }
         if (worker.state !== "running") {

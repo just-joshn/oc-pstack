@@ -19,6 +19,8 @@ import { Effect } from "effect"
 import {
   type AutomationRecord,
   type Ctx,
+  getSessionIfFound,
+  isRecord,
   OPEN_STATUSES,
   type RunInput,
   type RunRecord,
@@ -29,8 +31,6 @@ export interface IdleWork {
   readonly kind: string
   readonly sessionID: string
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
 type TimerTick = { readonly automationID: string; readonly overlap: boolean; delivered: boolean }
 
@@ -126,8 +126,9 @@ export class Continuation {
     try {
       const goal = await this.ctx.rpc(Goal.Definition).get({ sessionID })
       return isRecord(goal) && goal.status === "active"
-    } catch {
-      return false
+    } catch (error) {
+      if (isRecord(error) && (error.type === "rpc.unavailable" || error.type === "rpc.method_not_found")) return false
+      throw error
     }
   }
 
@@ -409,7 +410,13 @@ export class Continuation {
         await this.cleanStop(run).catch((error: unknown) => console.warn("pstack: stop cleanup failed", error))
         continue
       }
-      const session = await this.ctx.session.get({ sessionID: run.sessionID }).catch(() => undefined)
+      let session
+      try {
+        session = await getSessionIfFound(this.ctx, run.sessionID)
+      } catch (error) {
+        console.warn(`pstack: could not inspect session ${run.sessionID} during reconciliation`, error)
+        continue
+      }
       if (!session) {
         deleted.add(run.sessionID)
         await this.sessionDeleted(run.sessionID).catch((error: unknown) =>
@@ -426,7 +433,9 @@ export class Continuation {
       const recorded = automations.filter((automation) => automation.state === "armed")
       if (recorded.length === 0) continue
       if (run.status !== "active") {
-        await this.disarm(run, `run ${run.status}`).catch(() => undefined)
+        await this.disarm(run, `run ${run.status}`).catch((error: unknown) =>
+          console.warn("pstack: wake disarm failed", error),
+        )
         continue
       }
       // A failed listing proves nothing, so the records stay as they are until a listing succeeds.

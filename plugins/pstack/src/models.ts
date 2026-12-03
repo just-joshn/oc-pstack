@@ -12,7 +12,7 @@ import os from "node:os"
 import path from "node:path"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
 import { Schema } from "effect"
-import type { Ctx } from "./run-state.js"
+import { type Ctx, isRecord } from "./run-state.js"
 
 export const ROLES = [
   "feature, refactoring",
@@ -109,8 +109,6 @@ export function roleFilePath(env: NodeJS.ProcessEnv = process.env) {
 const isRole = (value: string): value is Role => (ROLES as readonly string[]).includes(value)
 
 const revisionOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12)
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 
 export function parseRoleFile(text: string, file: string, exists = true): RoleFile {
   if (path.extname(file) === ".json" && exists) return parseRoleJSON(text, file)
@@ -177,13 +175,10 @@ function parseRoleJSON(text: string, file: string): RoleFile {
   let config: unknown
   try {
     config = JSON.parse(text)
-  } catch {
-    invalid.push("models.json is not valid JSON")
+  } catch (error) {
+    throw new Error(`${file} is not valid JSON`, { cause: error })
   }
-  if (!isObject(config) || !isObject(config.roles)) {
-    if (invalid.length === 0) invalid.push("models.json must contain a roles object")
-    return { path: file, exists: true, roles, retired, invalid, revision: revisionOf(text) }
-  }
+  if (!isRecord(config) || !isRecord(config.roles)) throw new Error(`${file} must contain a roles object`)
   for (const [role, value] of Object.entries(config.roles)) {
     if (!isRole(role)) {
       retired.push(role)
@@ -241,7 +236,10 @@ export function renderRoleFile(budget: Budget, roles: Readonly<Record<string, re
 export async function writeRoleFile(file: string, text: string) {
   const directory = path.dirname(file)
   await mkdir(directory, { recursive: true })
-  const existing = await lstat(file).catch(() => undefined)
+  const existing = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
   if (existing?.isSymbolicLink())
     throw new Error(`${file} is a symbolic link. pstack only replaces a regular file there.`)
   if (existing && !existing.isFile()) throw new Error(`${file} is not a regular file.`)
@@ -257,8 +255,12 @@ export async function writeRoleFile(file: string, text: string) {
 
 /** A path's canonical form. A path that does not exist yet resolves through its nearest existing ancestor. */
 export async function canonicalPath(target: string): Promise<string> {
-  const resolved = await realpath(target).catch(() => undefined)
-  if (resolved) return resolved
+  try {
+    return await realpath(target)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error
+  }
   const parent = path.dirname(target)
   return parent === target ? target : path.join(await canonicalPath(parent), path.basename(target))
 }

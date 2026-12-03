@@ -69,7 +69,9 @@ export class ModeController {
       if (record.mode !== "persistent") continue
       await this.deps.store.withModeChange(sessionID, async () => {
         if ((await this.deps.store.getMode(sessionID))?.mode === "persistent") {
-          await this.putModeEntry(sessionID).catch(() => undefined)
+          await this.putModeEntry(sessionID).catch((error: unknown) => {
+            if (!isSessionNotFoundError(error)) throw error
+          })
         }
       })
     }
@@ -244,7 +246,9 @@ export class ModeController {
       this.modelsSessions.delete(run.sessionID)
       await this.ctx.session.instructions.entry
         .remove({ sessionID: run.sessionID, key: MODELS_ENTRY })
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          if (!isSessionNotFoundError(error)) throw error
+        })
     })
   }
 
@@ -301,7 +305,11 @@ export class ModeController {
     }
     await this.deps.store.removeMode(sessionID)
     this.modelsSessions.delete(sessionID)
-    await this.ctx.session.instructions.entry.remove({ sessionID, key: MODE_ENTRY }).catch(() => undefined)
-    await this.ctx.session.instructions.entry.remove({ sessionID, key: MODELS_ENTRY }).catch(() => undefined)
+    await this.ctx.session.instructions.entry.remove({ sessionID, key: MODE_ENTRY }).catch((error: unknown) => {
+      if (!isSessionNotFoundError(error)) throw error
+    })
+    await this.ctx.session.instructions.entry.remove({ sessionID, key: MODELS_ENTRY }).catch((error: unknown) => {
+      if (!isSessionNotFoundError(error)) throw error
+    })
   }
 }

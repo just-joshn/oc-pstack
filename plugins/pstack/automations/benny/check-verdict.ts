@@ -55,9 +55,13 @@ if (import.meta.main) {
     console.error("Usage: bun check-verdict.ts <slack-thread.json> <channel-id> <root-ts> <triage-user-id>")
     process.exit(2)
   }
-  const thread = await Bun.file(file)
-    .json()
-    .catch(() => null)
+  let thread: unknown
+  try {
+    thread = await Bun.file(file).json()
+  } catch (error) {
+    console.error(`Failed to read ${file} as JSON: ${error instanceof Error ? error.message : String(error)}`)
+    process.exit(1)
+  }
   const result = checkVerdict(thread, channel, root, author)
   console.log(JSON.stringify(result))
   if (result.status === "invalid" || result.status === "conflict") process.exitCode = 1

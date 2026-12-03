@@ -13,6 +13,7 @@
  * OpenCode's history; this store holds pointers and lifecycle, not the run's story.
  */
 import { randomUUID } from "node:crypto"
+import { isSessionNotFoundError } from "@opencode/client"
 import type { Plugin } from "@opencode/plugin"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
 import { Schema } from "effect"
@@ -172,8 +173,17 @@ export const keys = {
 
 export const newRunID = () => `run_${Date.now().toString(36)}${randomUUID().replaceAll("-", "").slice(0, 10)}`
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
+
+export async function getSessionIfFound(ctx: Ctx, sessionID: string) {
+  try {
+    return await ctx.session.get({ sessionID })
+  } catch (error) {
+    if (isSessionNotFoundError(error)) return undefined
+    throw error
+  }
+}
 
 export function workerScope(metadata: Record<string, unknown> | undefined) {
   const marker = metadata?.["pstack"]
@@ -216,7 +226,7 @@ export async function workerBoundary(ctx: Ctx, store: RunStore, session: Session
     }
     const parentID: string | undefined = current.parentID ?? (local?.remote ? undefined : local?.parentID)
     if (!parentID || parentID === current.id) break
-    current = await ctx.session.get({ sessionID: parentID }).catch(() => undefined)
+    current = await getSessionIfFound(ctx, parentID)
   }
   return scope
 }
@@ -373,7 +383,7 @@ export class RunStore {
       }
       const worker = await this.workerForSession(current)
       if (worker) return this.getRun(worker.runID)
-      const session: Session | undefined = await ctx.session.get({ sessionID: current }).catch(() => undefined)
+      const session: Session | undefined = await getSessionIfFound(ctx, current)
       const marker = session?.metadata?.["pstack"]
       if (isRecord(marker) && typeof marker.runID === "string") {
         const run = await this.getRun(marker.runID)

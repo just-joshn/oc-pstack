@@ -15,7 +15,15 @@ import path from "node:path"
 import { Schema } from "effect"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
 import { canonicalPath } from "./models.js"
-import { boot, type Ctx, RELEASE_ACTION, type RunRecord, type RunStore, workerBoundary } from "./run-state.js"
+import {
+  boot,
+  type Ctx,
+  getSessionIfFound,
+  RELEASE_ACTION,
+  type RunRecord,
+  type RunStore,
+  workerBoundary,
+} from "./run-state.js"
 
 export const GRANT_ACTION = "pstack_grant"
 
@@ -95,7 +103,7 @@ export class Authorization {
 
   /** A session of a pstack run that is not the run's owner: a child the owner or another worker started. */
   async isWorker(sessionID: string) {
-    const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
+    const session = await getSessionIfFound(this.ctx, sessionID)
     if (await workerBoundary(this.ctx, this.store, session)) return true
     const run = await this.runOf(sessionID)
     if (!run || run.sessionID === sessionID) return false
@@ -105,7 +113,7 @@ export class Authorization {
 
   async evaluate(event: PermissionEvaluation) {
     if (event.effect === "deny") return
-    const session = await this.ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined)
+    const session = await getSessionIfFound(this.ctx, event.sessionID)
     const scope = await workerBoundary(this.ctx, this.store, session)
     if (scope?.readOnly && !READ_ONLY.has(event.action)) {
       event.effect = "deny"

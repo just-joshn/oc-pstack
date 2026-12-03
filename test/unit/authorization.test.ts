@@ -195,3 +195,20 @@ test("checkout fence blocks symlink edit escapes, remote machine paths, and cd o
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test("evaluate and isWorker fail closed when session lookup fails with a transient error", async () => {
+  const { ctx } = fakeCtx({})
+  const failure = new Error("session service unavailable")
+  ctx.session.get = async () => {
+    throw failure
+  }
+  const auth = new Authorization(ctx, new RunStore(ctx.storage))
+  const event: PermissionEvaluation = {
+    sessionID: "ses_worker",
+    action: "edit",
+    resources: ["README.md"],
+    effect: "allow",
+  }
+  await expect(auth.evaluate(event)).rejects.toBe(failure)
+  await expect(auth.isWorker("ses_worker")).rejects.toBe(failure)
+})

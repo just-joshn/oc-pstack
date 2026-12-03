@@ -56,12 +56,7 @@ export async function computeVariants(ctx: Ctx, preloaded?: RoleModelInputs): Pr
   const catalog = catalogFrom(models.data)
   const variants: RoleVariant[] = []
   const add = (role: Role, options: { seat?: number; effort?: Effort }) => {
-    let model: ModelRef | undefined
-    try {
-      model = resolveRole({ role, roleFile, catalog, ...options }).ref
-    } catch {
-      return
-    }
+    const model = resolveRole({ role, roleFile, catalog, ...options }).ref
     for (const base of VARIANT_BASES)
       variants.push({ id: variantID(base, role, options), base, role, ...options, ...(model ? { model } : {}) })
   }

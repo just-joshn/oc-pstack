@@ -35,7 +35,7 @@ import {
 } from "./src/resources.js"
 import { RoleAgents } from "./src/role-agents.js"
 import { PstackRpc, release } from "./src/rpc.js"
-import { OPEN_STATUSES, registerRunTool, type RunRecord, RunStore } from "./src/run-state.js"
+import { getSessionIfFound, OPEN_STATUSES, registerRunTool, type RunRecord, RunStore } from "./src/run-state.js"
 import {
   parseWorkerOptions,
   readWorkerLocation,
@@ -71,8 +71,7 @@ async function setup(ctx: Plugin.Context) {
   let potetoModel: ModelRef | undefined
   const roleAgents = new RoleAgents(ctx)
   const refreshAgentModel = async () => {
-    const [roleFile, models] = await Promise.all([readRoleFile(), ctx.model.list().catch(() => undefined)])
-    if (!models) return
+    const [roleFile, models] = await Promise.all([readRoleFile(), ctx.model.list()])
     const { ref } = resolveRole({ role: "feature, refactoring", roleFile, catalog: catalogFrom(models.data) })
     const potetoChanged = (ref ? formatRef(ref) : undefined) !== (potetoModel ? formatRef(potetoModel) : undefined)
     potetoModel = ref
@@ -116,7 +115,7 @@ async function setup(ctx: Plugin.Context) {
   })
   const ensureRun = async (sessionID: string) => {
     const run = await store.ensureRun(sessionID)
-    await mode.ensureModelsEntry(sessionID).catch(() => undefined)
+    await mode.ensureModelsEntry(sessionID)
     return run
   }
   const workers = new Workers(ctx, {
@@ -161,9 +160,7 @@ async function setup(ctx: Plugin.Context) {
   await registerCommands(ctx, commands, existingCommands)
   // Collisions are read from the final registries at the caller's location, after every source's transform ran.
   const collisionsAt = async (sessionID?: string) => {
-    const directory = sessionID
-      ? (await ctx.session.get({ sessionID }).catch(() => undefined))?.location.directory
-      : undefined
+    const directory = sessionID ? (await getSessionIfFound(ctx, sessionID))?.location.directory : undefined
     return findCollisions(ctx, { skills, agents, commands }, directory)
   }
 
@@ -291,7 +288,7 @@ async function setup(ctx: Plugin.Context) {
     if (!controller.signal.aborted) console.warn("pstack: event subscription ended", error)
   })
 
-  await refreshAgentModel().catch(() => undefined)
+  await refreshAgentModel().catch((error: unknown) => console.warn("pstack: initial agent model refresh failed", error))
 
   // Reconcile what an earlier process left: gone sessions, missing automations, remote watches
   void (async () => {

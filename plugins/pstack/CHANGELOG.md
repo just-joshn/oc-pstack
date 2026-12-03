@@ -11,7 +11,8 @@
 - Track admitted timer ticks until delivery and settlement or cancellation. Timer deduplication does not survive a server restart. Cancel stale wakes without disabling tools for an operator request in the same turn. Continuations ask the agent to reread the playbook.
 - Find prior-run workers across locations, including workers with archived owners. History recognizes canonical worktree paths and reports lookup failures rather than returning a partial worktree inventory.
 - Require the todo tool for direct `@poteto-mode` mentions. Load role-agent variants at startup, and keep sessions enrolled in model-instruction refresh after a transient failure.
-- Ignore Slack utility bot replies when checking Benny verdicts. `create-skill` checks `playbooks/` paths and matching skill ID delimiters. Extra roots supplement sibling and bundled skill roots instead of replacing them.
+- Ignore Slack utility bot replies when checking Benny verdicts, and fail fast with a diagnostic on unreadable files or malformed JSON. `create-skill` checks `playbooks/` paths and matching skill ID delimiters. Extra roots supplement sibling and bundled skill roots instead of replacing them.
+- Fail closed in permission evaluation and worker boundary checks on transient session lookup failures. Keep active runs and workers intact during startup reconciliation unless a session is confirmed missing (`SessionNotFoundError`), and fail fast on malformed `models.json`, non-`ENOENT` path errors, and unexpected goal RPC or instruction-entry failures.
 - Restore explicit operator approval in Shipping before merging, retargeting, or force-pushing. Align playbooks, skills, and guides with the V2 flowcharts and OpenCode 2.4.3.
 
 ## 0.2.0 - 2026-12-02

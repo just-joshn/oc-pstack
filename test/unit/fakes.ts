@@ -67,7 +67,11 @@ export function fakeCtx(options: {
     session: {
       get: async ({ sessionID }: { sessionID: string }) => {
         const session = sessions.get(sessionID)
-        if (!session) throw new Error(`Session not found: ${sessionID}`)
+        if (!session)
+          throw Object.assign(new Error(`Session not found: ${sessionID}`), {
+            _tag: "SessionNotFoundError",
+            sessionID,
+          })
         return session
       },
       context: async ({ sessionID }: { sessionID: string }) => messages[sessionID] ?? [],

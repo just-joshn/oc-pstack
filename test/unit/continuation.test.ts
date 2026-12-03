@@ -355,3 +355,32 @@ test("a cancelled wake does not disable an operator request in the same model tu
   expect(Object.keys(turn.tools)).toEqual(["shell"])
   expect(turn.messages).toEqual([Message.user("Run the check requested by the operator.")])
 })
+
+test("reconcile leaves active runs intact on transient session lookup errors and goalActive propagates unexpected RPC errors", async () => {
+  const { ctx, continuation, store, run } = await setup({ armed: true })
+  ctx.session.get = async () => {
+    throw new Error("temporary storage outage")
+  }
+  await continuation.reconcile()
+  expect((await store.getRun(run.id))?.status).toBe("active")
+
+  Object.assign(ctx, {
+    rpc: () => ({
+      get: async () => {
+        throw { type: "rpc.unavailable", message: "RPC is unavailable" }
+      },
+    }),
+  })
+  await continuation.idle("ses_owner", [])
+  expect((await store.getRun(run.id))?.wake.round).toBe(1)
+
+  const rpcFailure = new Error("unexpected RPC transport failure")
+  Object.assign(ctx, {
+    rpc: () => ({
+      get: async () => {
+        throw rpcFailure
+      },
+    }),
+  })
+  await expect(continuation.idle("ses_owner", [])).rejects.toBe(rpcFailure)
+})

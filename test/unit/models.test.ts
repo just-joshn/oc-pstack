@@ -529,4 +529,9 @@ describe("writing", () => {
     await expect(writeRoleFile(linked, "evil\n")).rejects.toThrow("is a symbolic link")
     expect(await readFile(elsewhere, "utf8")).toBe("keep\n")
   })
+
+  test("parseRoleFile fails fast on malformed models.json", () => {
+    expect(() => parseRoleFile("{not json", "/tmp/models.json")).toThrow("is not valid JSON")
+    expect(() => parseRoleFile('{"budget":"small"}', "/tmp/models.json")).toThrow("must contain a roles object")
+  })
 })

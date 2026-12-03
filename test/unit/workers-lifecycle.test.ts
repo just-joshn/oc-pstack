@@ -84,7 +84,11 @@ function world(move: Move) {
     session: {
       get: async ({ sessionID }: { sessionID: string }) => {
         const session = sessions.get(sessionID)
-        if (!session) throw new Error(`Session not found: ${sessionID}`)
+        if (!session)
+          throw Object.assign(new Error(`Session not found: ${sessionID}`), {
+            _tag: "SessionNotFoundError",
+            sessionID,
+          })
         return session
       },
       create: async (input: Record<string, unknown>, options?: { signal?: AbortSignal }) => {
@@ -120,7 +124,11 @@ function world(move: Move) {
         transcripts[input.sessionID]?.push({ id: `msg_user_${log.prompted.length}`, type: "user" })
       },
       context: async ({ sessionID }: { sessionID: string }) => {
-        if (!sessions.has(sessionID)) throw new Error(`Session not found: ${sessionID}`)
+        if (!sessions.has(sessionID))
+          throw Object.assign(new Error(`Session not found: ${sessionID}`), {
+            _tag: "SessionNotFoundError",
+            sessionID,
+          })
         return transcripts[sessionID] ?? []
       },
       synthetic: async (input: { sessionID: string; id?: string; text: string }) => {

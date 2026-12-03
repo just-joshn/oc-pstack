@@ -14,7 +14,7 @@ import { ConfigAgent } from "@opencode/schema/config/agent"
 import { Schema } from "effect"
 import { parse } from "yaml"
 import { formatRef, type ModelRef } from "./models.js"
-import type { Ctx } from "./run-state.js"
+import { type Ctx, isRecord } from "./run-state.js"
 
 /** This package's root: the parent of `src/`. */
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -23,9 +23,6 @@ export interface VendoredAgent {
   readonly id: string
   readonly config: ConfigAgent.Info
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 
 export function parseFrontmatter(text: string): { data: Record<string, unknown>; body: string } {
   const block = /^\uFEFF?---[ \t]*\r?\n((?:[\s\S]*?\r?\n)?)---[ \t]*(?:\r?\n|$)/.exec(text)

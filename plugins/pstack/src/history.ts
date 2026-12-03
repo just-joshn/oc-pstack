@@ -1,17 +1,7 @@
-import { isSessionNotFoundError } from "@opencode/client"
 import { Schema } from "effect"
 import { canonicalPath } from "./models.js"
-import type { Ctx, RunStore } from "./run-state.js"
+import { type Ctx, getSessionIfFound, type RunStore } from "./run-state.js"
 import { isBusy, type Workers } from "./workers.js"
-
-async function getSessionIfFound(ctx: Ctx, sessionID: string) {
-  try {
-    return await ctx.session.get({ sessionID })
-  } catch (error) {
-    if (isSessionNotFoundError(error)) return undefined
-    throw error
-  }
-}
 
 const HistoryInput = Schema.Struct({
   action: Schema.Literals(["list", "context", "worktrees"]),
