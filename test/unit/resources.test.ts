@@ -36,7 +36,7 @@ test("folded and literal block scalars keep YAML's chomping", () => {
   const source =
     "---\nfolded: >-\n  one\n  two\n\n  three\nliteral: |\n  keep\n  lines\nquoted: 'it''s'\nlist: [\"a\", \"b\"]\nflag: true\n---\nbody\n"
   const { data, body } = parseFrontmatter(source)
-  expect(data).toEqual(Bun.YAML.parse(source.split("---\n")[1]!) as never)
+  expect<unknown>(data).toEqual(Bun.YAML.parse(source.split("---\n")[1]!))
   expect(body).toBe("body\n")
 })
 

@@ -315,11 +315,6 @@ export async function promptAndWait(
   await server.client.experimental.session.wait({ sessionID })
 }
 
-/** The texts of every tool result and assistant reply in a session, in order. */
-export async function transcript(server: Server, sessionID: string) {
-  return server.client.session.context({ sessionID })
-}
-
 /** A `CALL` line for the scripted model. */
 export const call = (tool: string, input: unknown) => `CALL ${tool} ${JSON.stringify(input)}`
 

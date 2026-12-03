@@ -147,17 +147,15 @@ export class Continuation {
         message.metadata.runID === run.id &&
         typeof message.metadata.round === "number",
     )
-    return (
-      start === -1 ||
-      messages
-        .slice(start + 1)
-        .some(
-          (message) =>
-            message.type === "user" ||
-            message.type === "synthetic" ||
-            (message.type === "assistant" && message.content.some((part) => part.type === "tool")),
-        )
-    )
+    if (start === -1) return true
+    return messages
+      .slice(start + 1)
+      .some(
+        (message) =>
+          message.type === "user" ||
+          message.type === "synthetic" ||
+          (message.type === "assistant" && message.content.some((part) => part.type === "tool")),
+      )
   }
 
   /** Checks that the automation exists in this project before the run takes responsibility for disarming it. */

@@ -180,9 +180,7 @@ test("the package layout, ID and manifest are the design's", async () => {
     expect(entries.has(entry), entry).toBe(true)
   expect(await readFile(path.join(PLUGIN, "index.ts"), "utf8")).toContain('Plugin.define({ id: "pstack", setup })')
   for (const file of ["SKILL.md", "worker.md"])
-    expect(
-      entries.has("skills") && (await readFile(path.join(PLUGIN, "skills/poteto-mode", file), "utf8")),
-    ).toBeTruthy()
+    expect(await readFile(path.join(PLUGIN, "skills/poteto-mode", file), "utf8")).toBeTruthy()
   for (const directory of ["playbooks", "references", "scripts"])
     expect(await readdir(path.join(PLUGIN, "skills/poteto-mode", directory))).not.toHaveLength(0)
 })

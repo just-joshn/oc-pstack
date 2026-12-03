@@ -18,12 +18,13 @@ export function checkVerdict(thread: unknown, channel: string, root: string, aut
     return { status: "invalid" }
   const messages: unknown[] = thread.messages
   if (!messages.every(record)) return { status: "invalid" }
-  const parents = messages.filter((message) => message.ts === root)
+  const [parent, duplicate] = messages.filter((message) => message.ts === root)
   if (
-    parents.length !== 1 ||
-    parents[0]?.deleted === true ||
-    parents[0]?.subtype === "message_deleted" ||
-    (parents[0]?.thread_ts && parents[0].thread_ts !== root)
+    !parent ||
+    duplicate ||
+    parent.deleted === true ||
+    parent.subtype === "message_deleted" ||
+    (parent.thread_ts && parent.thread_ts !== root)
   )
     return { status: "invalid" }
 

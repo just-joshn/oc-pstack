@@ -81,12 +81,10 @@ for (const status of ["held", "stopped"] as const)
       "shell",
       "subagent",
       "pstack_spawn",
-      "pstack_grant",
       "execute",
       "generate_image",
       "github_create_pull_request",
     ]) {
-      if (action === GRANT_ACTION) continue
       const result = await decide(authorization, "ses_worker", action)
       expect(result.effect, action).toBe("deny")
       expect(result.message).toBe(
