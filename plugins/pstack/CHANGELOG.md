@@ -14,6 +14,10 @@
 - Ignore Slack utility bot replies when checking Benny verdicts, and fail fast with a diagnostic on unreadable files or malformed JSON. `create-skill` checks `playbooks/` paths and matching skill ID delimiters. Extra roots supplement sibling and bundled skill roots instead of replacing them.
 - Fail closed in permission evaluation and worker boundary checks on transient session lookup failures. Keep active runs and workers intact during startup reconciliation unless a session is confirmed missing (`SessionNotFoundError`), and fail fast on malformed `models.json`, non-`ENOENT` path errors, and unexpected goal RPC or instruction-entry failures.
 - Restore explicit operator approval in Shipping before merging, retargeting, or force-pushing. Align playbooks, skills, and guides with the V2 flowcharts and OpenCode 2.4.3.
+- Startup reconciliation no longer depends on the role file: a malformed `models.json` or a failed model listing no longer leaves runs, wakes and workers unreconciled. A remote spawn a restart cut short before its brief is removed, and a local one is kept for the next start when its cleanup fails, so its worktree is not orphaned.
+- Remote placement fetches a short name the caller's checkout knows only as a tag as `refs/tags/<name>`. Failed session or worktree removal after a remote placement fails is part of its error, as is a wake whose automation could not be deleted. A spawn whose model or transcript could not be read back says so instead of guessing.
+- A quiet run continues after new user input or a worker report, not only after a tool call. Sessions given the role-model entry by a skill are refreshed after a restart too.
+- The Shipping grant rules live in `upstream/substitutions.yaml`, so `scripts/derive-rules.ts` can record edits next to them.
 
 ## 0.2.0 - 2026-12-02
 
