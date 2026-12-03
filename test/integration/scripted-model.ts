@@ -32,7 +32,7 @@ export interface ChatRequest {
 export type Reply =
   | { readonly text: string }
   | { readonly call: { readonly name: string; readonly input: unknown } }
-  | { readonly status: number; readonly message: string }
+  | { readonly status: number; readonly message: string; readonly code?: string }
 
 export interface ScriptedModel {
   /** The base URL to put in the provider's `settings.baseURL`. */
@@ -127,7 +127,9 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
   const respond = (response: ServerResponse, chat: ChatRequest, reply: Reply) => {
     if ("status" in reply) {
       response.writeHead(reply.status, { "content-type": "application/json" })
-      response.end(JSON.stringify({ error: { message: reply.message, type: "invalid_request_error" } }))
+      response.end(
+        JSON.stringify({ error: { message: reply.message, type: "invalid_request_error", code: reply.code } }),
+      )
       return
     }
     const id = `chatcmpl-${++counter}`

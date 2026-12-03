@@ -32,17 +32,51 @@ export interface IdleWork {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
+type TimerTick = { readonly automationID: string; readonly overlap: boolean; delivered: boolean }
+
 export class Continuation {
   private readonly scheduling = new Set<string>()
-  private readonly activeTimerTicks = new Set<string>()
+  private readonly timerTicks = new Map<string, Map<string, TimerTick>>()
   constructor(
     private readonly ctx: Ctx,
     private readonly store: RunStore,
     private readonly cleanupStopped?: (run: RunRecord) => Promise<void>,
   ) {}
 
+  wakeEnqueued(sessionID: string, messageID: string, metadata?: Record<string, unknown>) {
+    const wake = metadata?.["pstack-wake"]
+    if (!isRecord(wake) || wake.timerMessageID !== messageID || typeof wake.automationID !== "string") return
+    const ticks = this.timerTicks.get(sessionID) ?? new Map<string, TimerTick>()
+    if (!ticks.has(messageID)) {
+      ticks.set(messageID, {
+        automationID: wake.automationID,
+        overlap: this.hasTimerTick(sessionID, wake.automationID),
+        delivered: false,
+      })
+      this.timerTicks.set(sessionID, ticks)
+    }
+  }
+
+  wakeDelivered(sessionID: string, messageID: string) {
+    const tick = this.timerTicks.get(sessionID)?.get(messageID)
+    if (tick) tick.delivered = true
+  }
+
+  wakeCancelled(sessionID: string, messageID: string) {
+    const ticks = this.timerTicks.get(sessionID)
+    ticks?.delete(messageID)
+    if (ticks?.size === 0) this.timerTicks.delete(sessionID)
+  }
+
   sessionSettled(sessionID: string) {
-    for (const key of this.activeTimerTicks) if (key.startsWith(`${sessionID}:`)) this.activeTimerTicks.delete(key)
+    for (const [messageID, tick] of this.timerTicks.get(sessionID) ?? [])
+      if (tick.delivered) this.wakeCancelled(sessionID, messageID)
+  }
+
+  private hasTimerTick(sessionID: string, automationID: string, except?: string) {
+    for (const [id, tick] of this.timerTicks.get(sessionID) ?? [])
+      if (id !== except && !tick.overlap && tick.automationID === automationID) return true
+    return false
   }
 
   /** The `experimental.idle` hook: model work ended and nothing is pending. */
@@ -221,19 +255,23 @@ export class Continuation {
     if (!wake && !run) return
     const record = run ? await this.armedAutomation(run, event.sessionID, automation.id) : undefined
     if (!run || !record) throw new Error("That pstack wake is no longer armed.")
-    if (record.trigger === "timer") {
-      const tickKey = `${event.sessionID}:${automation.id}`
-      if (this.activeTimerTicks.has(tickKey))
-        throw new Error("A tick for this pstack timer is already active; skipping overlapping tick.")
-      this.activeTimerTicks.add(tickKey)
-    }
+    const timer = record.trigger === "timer"
+    if (timer && this.hasTimerTick(event.sessionID, automation.id))
+      throw new Error("A tick for this pstack timer is already active; skipping overlapping tick.")
     if (wake) {
-      event.prompt.text = `${continuationText(run)}\nRe-read the playbook and verify its gates before acting.\n${event.prompt.text.slice(wake[0].length)}`
+      event.prompt.text = `${continuationText(run)}\n${event.prompt.text.slice(wake[0].length)}`
       for (const attachments of [event.prompt.files, event.prompt.agents, event.prompt.skills]) {
         for (const attachment of attachments ?? []) delete attachment.mention
       }
     }
-    event.metadata = { ...event.metadata, "pstack-wake": { runID: run.id, automationID: automation.id } }
+    event.metadata = {
+      ...event.metadata,
+      "pstack-wake": {
+        runID: run.id,
+        automationID: automation.id,
+        ...(timer ? { timerMessageID: event.messageID } : {}),
+      },
+    }
     event.delivery = "queue"
   }
 
@@ -257,9 +295,8 @@ export class Continuation {
    */
   async checkQueuedWake(event: SessionContext) {
     const lastAssistant = event.messages.findLastIndex((message) => message.role === "assistant")
-    const tailStart = lastAssistant + 1
     let cancelled = false
-    for (let index = tailStart; index < event.messages.length; index++) {
+    for (let index = event.messages.length - 1; index > lastAssistant; index--) {
       const message = event.messages[index]!
       if (message.role !== "user") continue
       const metadata = message.metadata
@@ -269,18 +306,26 @@ export class Continuation {
       const runID = marker ? marker.runID : idle ? metadata.runID : undefined
       if (typeof runID !== "string") continue
       const automationID = typeof marker?.automationID === "string" ? marker.automationID : undefined
+      const messageID = typeof marker?.timerMessageID === "string" ? marker.timerMessageID : undefined
+      const tick = messageID === undefined ? undefined : this.timerTicks.get(event.sessionID)?.get(messageID)
+      const overlap =
+        tick?.overlap ||
+        (messageID !== undefined &&
+          automationID !== undefined &&
+          this.hasTimerTick(event.sessionID, automationID, messageID))
       const run = await this.store.getRun(runID)
       const active =
+        !overlap &&
         run !== undefined &&
         (automationID !== undefined
           ? (await this.armedAutomation(run, event.sessionID, automationID)) !== undefined
           : run.status === "active" && run.wake.idle && run.sessionID === event.sessionID)
       if (active) continue
-      if (automationID !== undefined) this.activeTimerTicks.delete(`${event.sessionID}:${automationID}`)
-      event.messages[index] = Message.user("This queued pstack wake was cancelled. End this turn without doing work.")
+      event.messages.splice(index, 1)
       cancelled = true
     }
-    if (!cancelled) return
+    if (!cancelled || event.messages.slice(lastAssistant + 1).some((message) => message.role === "user")) return
+    event.messages.push(Message.user("This queued pstack wake was cancelled. End this turn without doing work."))
     for (const tool of Object.keys(event.tools)) delete event.tools[tool]
   }
 
@@ -310,7 +355,6 @@ export class Continuation {
     const armed = (await this.store.listAutomations(run.id)).filter(
       (automation) => automation.state === "armed" || automation.deletePending,
     )
-    for (const automation of armed) this.activeTimerTicks.delete(`${run.sessionID}:${automation.id}`)
     const results = await Promise.allSettled(armed.map((automation) => this.disarmOne(run, automation.id, reason)))
     await this.store.updateRun(run.id, (current) =>
       current.wake.idle ? { ...current, wake: { ...current.wake, idle: false } } : current,
@@ -321,6 +365,7 @@ export class Continuation {
 
   /** A deleted session stops its runs and their scheduled wakes, so nothing wakes a session that is gone. */
   async sessionDeleted(sessionID: string) {
+    this.timerTicks.delete(sessionID)
     const owned = (await this.store.allRuns()).filter((run) => !run.mirrored && run.sessionID === sessionID)
     const results = await Promise.allSettled(
       owned.map(async (run) => {

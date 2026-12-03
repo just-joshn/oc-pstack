@@ -120,3 +120,73 @@ test("scans page through every record, and deleting a run removes all of its key
   expect(await store.getRun(other.id)).toBeDefined()
   expect(await store.workerForSession("ses_w0001")).toBeUndefined()
 })
+
+test("worker lookup finds workers written by another RunStore instance without scanning on indexed hits", async () => {
+  const storage = new MemoryStorage()
+  let scans = 0
+  const originalScan = storage.scan.bind(storage)
+  storage.scan = async (options) => {
+    scans++
+    return originalScan(options)
+  }
+  const storeA = new RunStore(storage)
+  const storeB = new RunStore(storage)
+  const run = await storeA.createRun("ses_owner")
+
+  // An earlier miss on storeB must not suppress finding a worker written afterwards through storeA.
+  expect(await storeB.workerForSession("ses_missing")).toBeUndefined()
+  await storeA.putWorker(worker(run.id, "ses_cross", "ses_owner"))
+  expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id)
+
+  // Subsequent lookups on either store hit the index without scanning storage again.
+  const scansBeforeHit = scans
+  expect((await storeA.workerForSession("ses_cross"))?.runID).toBe(run.id)
+  expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id)
+  expect(scans).toBe(scansBeforeHit)
+
+  // Deleting the run on storeA also stops storeB from returning a stale record.
+  await storeA.deleteRun(run.id)
+  expect(await storeB.workerForSession("ses_cross")).toBeUndefined()
+})
+
+test("concurrent worker lookups do not return false negatives when scans overlap with writes", async () => {
+  const storage = new MemoryStorage()
+  const storeA = new RunStore(storage)
+  const run = await storeA.createRun("ses_owner")
+  await storeA.putWorker(worker(run.id, "ses_existing", "ses_owner"))
+
+  let scans = 0
+  let releaseFirstScan!: () => void
+  const firstScanBlocked = new Promise<void>((resolve) => {
+    releaseFirstScan = resolve
+  })
+  let firstScanStarted!: () => void
+  const waitFirstScanStarted = new Promise<void>((resolve) => {
+    firstScanStarted = resolve
+  })
+  const originalScan = storage.scan.bind(storage)
+  storage.scan = async (options) => {
+    scans++
+    const result = await originalScan(options)
+    if (scans === 1) {
+      firstScanStarted()
+      await firstScanBlocked
+    }
+    return result
+  }
+
+  const storeB = new RunStore(storage)
+  const lookupExisting = storeB.workerForSession("ses_existing")
+  await waitFirstScanStarted
+
+  // Concurrent lookup for an already-stored worker shares the in-flight scan, while a worker written
+  // after the first scan already read storage is still found once the in-flight scan finishes.
+  const lookupExistingConcurrent = storeB.workerForSession("ses_existing")
+  await storeA.putWorker(worker(run.id, "ses_written_mid_scan", "ses_owner"))
+  const lookupMidScanWrite = storeB.workerForSession("ses_written_mid_scan")
+
+  releaseFirstScan()
+  expect((await lookupExisting)?.id).toBe("ses_existing")
+  expect((await lookupExistingConcurrent)?.id).toBe("ses_existing")
+  expect((await lookupMidScanWrite)?.id).toBe("ses_written_mid_scan")
+})

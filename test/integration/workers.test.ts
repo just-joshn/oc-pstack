@@ -22,7 +22,7 @@ import {
   texts,
   toolCalls,
 } from "./harness.js"
-import { scriptedProvider } from "./scripted-model.js"
+import { currentTurn, scriptedProvider } from "./scripted-model.js"
 
 const ROLES: Record<string, string[]> = {
   "feature, refactoring": ["scripted/tiered#xhigh"],
@@ -437,6 +437,68 @@ test("a failed worker round is recorded as failed", async () => {
   expect(status.workers.find((entry) => entry.id === worker)?.state).toBe("failed")
 }, 90_000)
 
+test("the worker records a provider's model error code and refuses to inherit that model on retry", async () => {
+  const owner = await newSession("model rejection")
+  await server.client.session.switchModel({ sessionID: owner.id, model: { providerID: "scripted", id: "test" } })
+  server.model.script = (request) =>
+    request.tools?.length &&
+    currentTurn(request.messages).text.startsWith("Read ") &&
+    currentTurn(request.messages).text.includes("pstack-model-error-fixture")
+      ? { status: 400, code: "model_not_found", message: "opaque rejection" }
+      : undefined
+  try {
+    await promptAndWait(
+      server,
+      owner.id,
+      call("pstack_spawn", {
+        agent: "general",
+        readOnly: true,
+        model: "scripted/test",
+        description: "first attempt",
+        prompt: "pstack-model-error-fixture",
+      }),
+    )
+    await eventually(async () => {
+      const { run } = await pstackStatus(server, owner.id)
+      return Array.isArray(run?.rejectedModels) && run.rejectedModels.includes("scripted/test#default")
+        ? true
+        : undefined
+    })
+    await promptAndWait(
+      server,
+      owner.id,
+      call("pstack_spawn", {
+        agent: "general",
+        readOnly: true,
+        description: "inherited retry",
+        prompt: "REPLY retried",
+      }),
+    )
+    const retry = (await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!
+    expect(retry.state.status).toBe("error")
+    expect(resultText(retry)).toContain("already rejected")
+
+    const workerID = (await pstackStatus(server, owner.id)).workers[0]!.id
+    const followUp = call("pstack_spawn", {
+      agent: "general",
+      sessionID: workerID,
+      description: "follow-up",
+      prompt: "REPLY follow-up completed",
+    })
+    await promptAndWait(server, owner.id, followUp)
+    expect((await toolCalls(server, owner.id, "pstack_spawn")).at(-1)?.state.status).toBe("error")
+    await server.client.session.switchModel({
+      sessionID: workerID,
+      model: { providerID: "scripted", id: "tiered", variant: "medium" },
+    })
+    await promptAndWait(server, owner.id, followUp)
+    expect((await toolCalls(server, owner.id, "pstack_spawn")).at(-1)?.state.status).toBe("completed")
+    expect((await pstackStatus(server, owner.id)).workers[0]?.model).toBe("scripted/tiered#medium")
+  } finally {
+    server.model.script = undefined
+  }
+}, 60_000)
+
 test("Arena can give a candidate a separate temporary output directory outside Git", async () => {
   const location = path.join(server.root, "brief")
   const output = path.join(server.root, "proposal")
@@ -680,6 +742,59 @@ test("a remote owner's nested worker stays in the root run and cannot write afte
     expect(resultText((await toolCalls(host, id, "write")).at(-1)!)).toContain("zero writes")
   }
   expect(await exists(path.join(checkout, "must-not-write.txt"))).toBe(false)
+}, 120_000)
+
+test("completing a run holds idle remote workers and nested descendants without prompting them", async () => {
+  const owner = await newSession("remote complete")
+  const sha = await git(server.project, "rev-parse", "publish/main")
+  await promptAndWait(server, owner.id, call("pstack_run", { action: "start", goal: "test remote complete" }))
+  const runID = (await pstackStatus(server, owner.id)).run!.id
+  const nested = call("pstack_spawn", {
+    agent: "general",
+    description: "nested complete worker",
+    run: runID,
+    prompt: "REPLY leaf-complete-ready",
+  })
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_spawn", {
+      agent: "poteto-agent",
+      description: "remote complete owner",
+      role: "bug-fix",
+      host: "box",
+      ref: "main",
+      sha,
+      prompt: `${nested}\nREPLY remote-complete-done`,
+    }),
+  )
+  const [spawn] = await toolCalls(server, owner.id, "pstack_spawn")
+  expect(spawn?.state.status, resultText(spawn!)).toBe("completed")
+  const worker = String(spawn?.state.metadata?.sessionID)
+  await eventually(async () =>
+    (await reports(server, owner.id, "remote-complete-done", "<pstack-worker-result")).length > 0 ? true : undefined,
+  )
+  const [leaf] = await toolCalls(host, worker, "pstack_spawn")
+  expect(leaf?.state.status, resultText(leaf!)).toBe("completed")
+  const child = String(leaf?.state.metadata?.sessionID)
+  const checkout = String(leaf?.state.metadata?.directory)
+  await settle(host, [worker, child])
+
+  const beforeWorkerCount = (await host.client.session.context({ sessionID: worker })).length
+  const beforeChildCount = (await host.client.session.context({ sessionID: child })).length
+
+  await promptAndWait(server, owner.id, call("pstack_run", { action: "complete", reason: "predicate met" }))
+  expect(resultText((await toolCalls(server, owner.id, "pstack_run")).at(-1)!)).not.toContain("Could not confirm")
+  await settle(host, [worker, child])
+
+  expect((await host.client.session.context({ sessionID: worker })).length).toBe(beforeWorkerCount)
+  expect((await host.client.session.context({ sessionID: child })).length).toBe(beforeChildCount)
+
+  for (const id of [worker, child]) {
+    await promptAndWait(host, id, call("write", { path: "must-not-write-complete.txt", content: "held" }))
+    expect(resultText((await toolCalls(host, id, "write")).at(-1)!)).toContain("zero writes")
+  }
+  expect(await exists(path.join(checkout, "must-not-write-complete.txt"))).toBe(false)
 }, 120_000)
 
 test("read-only workers can read but cannot write, run shell, or delegate", async () => {

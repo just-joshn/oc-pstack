@@ -11,6 +11,7 @@
  * lines ride in a second entry (`pstack-models`), the always-applied model rule of spec section 2.
  */
 import { Message } from "@opencode/ai"
+import { isSessionNotFoundError } from "@opencode/client"
 import { Skill } from "@opencode/plugin"
 import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
 import { requireTodo } from "./models.js"
@@ -202,34 +203,36 @@ export class ModeController {
 
   /** Puts the role lines in the session's instructions. Unchanged text produces no announcement. */
   async ensureModelsEntry(sessionID: string) {
-    this.modelsSessions.add(sessionID)
     await this.ctx.session.instructions.entry.put({ sessionID, key: MODELS_ENTRY, value: await this.deps.modelsText() })
+    this.modelsSessions.add(sessionID)
   }
 
   /** After the role file changes, every session with pstack state reads the new lines from its next step. */
   async refreshModelsEntries() {
     const text = await this.deps.modelsText()
-    const seen = new Set<string>()
-    for (const { sessionID } of await this.deps.store.allModes()) {
-      seen.add(sessionID)
+    const modes = await this.deps.store.allModes()
+    const sessions = new Set([...modes.map(({ sessionID }) => sessionID), ...this.modelsSessions])
+    const failures: unknown[] = []
+    for (const sessionID of sessions) {
       await this.deps.store.withModeChange(sessionID, async () => {
-        const mode = await this.deps.store.getMode(sessionID)
-        if (!mode) return
-        if (mode.mode === null) {
-          const run = mode.runID ? await this.deps.store.getRun(mode.runID) : undefined
-          if (!run || !OPEN_STATUSES.has(run.status)) return
+        if (!this.modelsSessions.has(sessionID)) {
+          const mode = await this.deps.store.getMode(sessionID)
+          if (!mode) return
+          if (mode.mode === null) {
+            const run = mode.runID ? await this.deps.store.getRun(mode.runID) : undefined
+            if (!run || !OPEN_STATUSES.has(run.status)) return
+          }
         }
-        await this.ctx.session.instructions.entry
-          .put({ sessionID, key: MODELS_ENTRY, value: text })
-          .catch(() => undefined)
+        try {
+          await this.ctx.session.instructions.entry.put({ sessionID, key: MODELS_ENTRY, value: text })
+        } catch (error) {
+          if (isSessionNotFoundError(error)) this.modelsSessions.delete(sessionID)
+          else failures.push(error)
+        }
       })
     }
-    for (const sessionID of this.modelsSessions) {
-      if (seen.has(sessionID)) continue
-      await this.ctx.session.instructions.entry
-        .put({ sessionID, key: MODELS_ENTRY, value: text })
-        .catch(() => this.modelsSessions.delete(sessionID))
-    }
+    if (failures.length === 1) throw failures[0]
+    if (failures.length > 1) throw new AggregateError(failures, "Could not refresh role instructions for all sessions.")
   }
 
   /** The one-shot run boundary: stop applying the mode once its run completes or stops. */

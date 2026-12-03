@@ -49,6 +49,9 @@ const WATCHED = [
   "session.execution.succeeded",
   "session.execution.failed",
   "session.execution.interrupted",
+  "session.inbox.enqueued",
+  "session.inbox.delivered",
+  "session.inbox.cancelled",
   "session.deleted",
   "model.updated",
 ] as const
@@ -255,15 +258,25 @@ async function setup(ctx: Plugin.Context) {
           await refreshAgentModel()
           continue
         }
-        await workers.onEvent(event)
+        if (event.type === "session.inbox.enqueued") {
+          const { sessionID, inboxID, item } = event.data
+          if (item.type === "user") continuation.wakeEnqueued(sessionID, inboxID, item.payload.metadata)
+          continue
+        }
+        if (event.type === "session.inbox.delivered" || event.type === "session.inbox.cancelled") {
+          const { sessionID, inboxID } = event.data
+          if (event.type === "session.inbox.delivered") continuation.wakeDelivered(sessionID, inboxID)
+          else continuation.wakeCancelled(sessionID, inboxID)
+          continue
+        }
         if (
           event.type === "session.execution.succeeded" ||
           event.type === "session.execution.failed" ||
           event.type === "session.execution.interrupted"
         )
           continuation.sessionSettled(event.data.sessionID)
+        await workers.onEvent(event)
         if (event.type === "session.deleted") {
-          continuation.sessionSettled(event.data.sessionID)
           try {
             await continuation.sessionDeleted(event.data.sessionID)
           } finally {

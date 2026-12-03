@@ -14,6 +14,7 @@ import {
   DEFAULTS_VERSION,
   familyOf,
   formatRef,
+  isRejectedRef,
   type ModelInfoLike,
   PANEL_ROLES,
   parseRoleFile,
@@ -389,6 +390,48 @@ describe("resolution", () => {
         rejected: new Set(["anthropic/claude-opus-5-5#xhigh"]),
       }),
     ).toThrow("already rejected")
+  })
+
+  test("excluded parent models are rejected on aliases and skipped in role fallbacks", () => {
+    const parent = { providerID: "openai", id: "gpt-6.1-sol", variant: "high" }
+    const rejected = new Set(["openai/gpt-6.1-sol#high"])
+    expect(() =>
+      resolveRole({
+        model: "inherit-parent",
+        roleFile: emptyFile,
+        catalog: FULL,
+        parent,
+        rejected,
+      }),
+    ).toThrow("already rejected")
+    expect(() =>
+      resolveRole({
+        model: "auto",
+        roleFile: emptyFile,
+        catalog: FULL,
+        parent,
+        rejected,
+      }),
+    ).toThrow("already rejected")
+
+    const roleAlias = resolveRole({
+      role: "bug-fix",
+      roleFile: roleFile("bug-fix: inherit-parent\n"),
+      catalog: FULL,
+      parent,
+      rejected,
+    })
+    expect(roleAlias.ref && formatRef(roleAlias.ref)).toBe("anthropic/claude-opus-5-5-fast#xhigh")
+    expect(roleAlias.notes.join("\n")).toContain("already rejected in this run")
+  })
+
+  test("bare provider/model exclusions block every variant of that model while #variant excludes only that variant", () => {
+    const xhigh = { providerID: "anthropic", id: "claude-opus-5-5", variant: "xhigh" }
+    const high = { providerID: "anthropic", id: "claude-opus-5-5", variant: "high" }
+    expect(isRejectedRef(xhigh, new Set(["anthropic/claude-opus-5-5#xhigh"]))).toBe(true)
+    expect(isRejectedRef(high, new Set(["anthropic/claude-opus-5-5#xhigh"]))).toBe(false)
+    expect(isRejectedRef(xhigh, new Set(["anthropic/claude-opus-5-5"]))).toBe(true)
+    expect(isRejectedRef(high, new Set(["anthropic/claude-opus-5-5"]))).toBe(true)
   })
 
   test("a toggle-only thinking model does not require a variant in the role file", () => {

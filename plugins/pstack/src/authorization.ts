@@ -157,17 +157,20 @@ export class Authorization {
   }
 
   async checkTool(sessionID: string, tool: string, input: unknown) {
-    const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
+    const write = UNCHECKED_WRITE_SET.has(tool)
+    const sessionRead = BLINDING_READ_SET.has(tool)
+    if (!write && !sessionRead && tool !== "shell") return
+    const session = await this.ctx.session.get({ sessionID })
     const boundary = await workerBoundary(this.ctx, this.store, session)
-    if (boundary?.readOnly && (UNCHECKED_WRITE_SET.has(tool) || BLINDING_READ_SET.has(tool)))
+    if (boundary?.readOnly && (write || sessionRead))
       throw new Error("This pstack judge is read-only: no writes, shell, subagents, session search, or MCP tools.")
-    if (boundary?.held && UNCHECKED_WRITE_SET.has(tool))
+    if (boundary?.held && write)
       throw new Error("This remote pstack worker is held: zero writes until the operator releases it.")
-    if (UNCHECKED_WRITE_SET.has(tool)) {
+    if (write) {
       const run = await this.frozenWorkerRun(sessionID)
       if (run) throw new Error(frozenMessage(run))
     }
-    if (session && boundary?.directory)
+    if (boundary?.directory)
       await this.checkStartingDirectory(boundary.directory, session.location.directory, tool, input)
   }
 

@@ -137,7 +137,7 @@ test("a native wake already queued before a hold cannot cause a tool call", asyn
   expect(admitted.delivery).toBe("queue")
   expect(admitted.prompt.text).toBe("Check CI.")
   const metadata = admitted.metadata
-  expect(metadata?.["pstack-wake"]).toEqual({ runID: run.id, automationID: "aut_a" })
+  expect(metadata?.["pstack-wake"]).toMatchObject({ runID: run.id, automationID: "aut_a" })
   const turn = () =>
     ({
       sessionID: "ses_owner",
@@ -286,23 +286,60 @@ test("the continuation names the run, its goal, predicate and phase, and pstack'
   expect(text.endsWith("</pstack-continuation>")).toBe(true)
 })
 
-test("a timer allows only a single active tick until the session settles", async () => {
+test("only an admitted timer tick blocks overlap, until that tick's execution settles", async () => {
   const { continuation, run } = await setup()
   await continuation.record(run, "aut_a", "heartbeat")
-  const wake = (): SessionPrompt => ({
+  const wake = (id: string): SessionPrompt => ({
     sessionID: "ses_owner" as SessionPrompt["sessionID"],
-    messageID: "msg_tick" as SessionPrompt["messageID"],
+    messageID: id as SessionPrompt["messageID"],
     delivery: "steer",
     metadata: { automation: { id: "aut_a" } },
     prompt: { text: `pstack wake ${run.id}\nCheck status.` },
   })
-  await continuation.prepareWake(wake())
-  await expect(continuation.prepareWake(wake())).rejects.toThrow("already active")
-  continuation.sessionSettled("ses_owner")
-  await expect(continuation.prepareWake(wake())).resolves.toBeUndefined()
+  await continuation.prepareWake(wake("msg_rejected_later"))
+  const admitted = wake("msg_admitted")
+  await expect(continuation.prepareWake(admitted)).resolves.toBeUndefined()
+  continuation.wakeEnqueued(admitted.sessionID, admitted.messageID, admitted.metadata)
+  continuation.sessionSettled(admitted.sessionID)
+  await expect(continuation.prepareWake(wake("msg_duplicate"))).rejects.toThrow("already active")
+  continuation.wakeDelivered(admitted.sessionID, admitted.messageID)
+  await expect(continuation.prepareWake(wake("msg_duplicate"))).rejects.toThrow("already active")
+  continuation.sessionSettled(admitted.sessionID)
+  const next = wake("msg_next")
+  await expect(continuation.prepareWake(next)).resolves.toBeUndefined()
+  continuation.wakeEnqueued(next.sessionID, next.messageID, next.metadata)
+  continuation.wakeCancelled(next.sessionID, next.messageID)
+  await expect(continuation.prepareWake(wake("msg_after_cancel"))).resolves.toBeUndefined()
 })
 
-test("checkQueuedWake neutralizes a cancelled wake even when another user message follows it", async () => {
+test("a racing duplicate that reached the native inbox cannot act after the original tick settles", async () => {
+  const { continuation, run } = await setup()
+  await continuation.record(run, "aut_a", "heartbeat")
+  const tick = (id: string): SessionPrompt => ({
+    sessionID: "ses_owner" as SessionPrompt["sessionID"],
+    messageID: id as SessionPrompt["messageID"],
+    delivery: "queue",
+    metadata: { automation: { id: "aut_a" } },
+    prompt: { text: "Check CI." },
+  })
+  const first = tick("msg_first")
+  const overlap = tick("msg_overlap")
+  await Promise.all([continuation.prepareWake(first), continuation.prepareWake(overlap)])
+  continuation.wakeEnqueued(first.sessionID, first.messageID, first.metadata)
+  continuation.wakeEnqueued(overlap.sessionID, overlap.messageID, overlap.metadata)
+  continuation.wakeDelivered(first.sessionID, first.messageID)
+  continuation.sessionSettled(first.sessionID)
+  const turn = {
+    sessionID: overlap.sessionID,
+    messages: [{ ...Message.user("Check CI."), metadata: overlap.metadata }],
+    tools: { shell: { description: "Run shell", input: { type: "object" } } },
+  } as unknown as SessionContext
+  await continuation.checkQueuedWake(turn)
+  expect(turn.tools).toEqual({})
+  expect(JSON.stringify(turn.messages)).not.toContain("Check CI.")
+})
+
+test("a cancelled wake does not disable an operator request in the same model turn", async () => {
   const { continuation, store, run } = await setup()
   await continuation.record(run, "aut_a", "heartbeat")
   await store.updateRun(run.id, (current) => ({ ...current, status: "held" }))
@@ -310,11 +347,11 @@ test("checkQueuedWake neutralizes a cancelled wake even when another user messag
     sessionID: "ses_owner",
     messages: [
       { ...Message.user("Queued timer tick"), metadata: { "pstack-wake": { runID: run.id, automationID: "aut_a" } } },
-      Message.user("<pstack-worker-result>worker report</pstack-worker-result>"),
+      Message.user("Run the check requested by the operator."),
     ],
     tools: { shell: { description: "Run shell", input: { type: "object" } } },
   } as unknown as SessionContext
   await continuation.checkQueuedWake(turn)
-  expect(Object.keys(turn.tools)).toEqual([])
-  expect(JSON.stringify(turn.messages[0])).toContain("This queued pstack wake was cancelled")
+  expect(Object.keys(turn.tools)).toEqual(["shell"])
+  expect(turn.messages).toEqual([Message.user("Run the check requested by the operator.")])
 })

@@ -1,7 +1,17 @@
+import { isSessionNotFoundError } from "@opencode/client"
 import { Schema } from "effect"
 import { canonicalPath } from "./models.js"
 import type { Ctx, RunStore } from "./run-state.js"
 import { isBusy, type Workers } from "./workers.js"
+
+async function getSessionIfFound(ctx: Ctx, sessionID: string) {
+  try {
+    return await ctx.session.get({ sessionID })
+  } catch (error) {
+    if (isSessionNotFoundError(error)) return undefined
+    throw error
+  }
+}
 
 const HistoryInput = Schema.Struct({
   action: Schema.Literals(["list", "context", "worktrees"]),
@@ -69,7 +79,7 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
               runs.push(run)
               continue
             }
-            const owner = await ctx.session.get({ sessionID: run.sessionID }).catch(() => undefined)
+            const owner = await getSessionIfFound(ctx, run.sessionID)
             if (owner?.projectID === projectID) runs.push(run)
           }
           const recorded = (await Promise.all(runs.map((run) => store.listWorkers(run.id)))).flat()
@@ -94,10 +104,11 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
         if (input.action === "context" && input.sessionID) {
           const worker = await store.workerForSession(input.sessionID)
           if (worker?.host) {
-            const run = await store.getRun(worker.runID)
-            const owner = run ? await ctx.session.get({ sessionID: run.sessionID }).catch(() => undefined) : undefined
-            if (worker.parentID !== caller.id && owner?.projectID !== projectID)
-              throw new Error("The host session was not recorded by this project.")
+            if (worker.parentID !== caller.id) {
+              const run = await store.getRun(worker.runID)
+              const owner = run ? await getSessionIfFound(ctx, run.sessionID) : undefined
+              if (owner?.projectID !== projectID) throw new Error("The host session was not recorded by this project.")
+            }
             if (input.directory && input.directory !== worker.directory)
               throw new Error("The host worker is at a different directory.")
             return { content: JSON.stringify(await workers.remoteContext(worker)) }
@@ -146,9 +157,7 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
           (worker.parentID === caller.id || (run?.sessionID === caller.id && worker.runID === run.id))
         if (!recorded && worker) {
           const workerRun = await store.getRun(worker.runID)
-          const workerOwner = workerRun
-            ? await ctx.session.get({ sessionID: workerRun.sessionID }).catch(() => undefined)
-            : undefined
+          const workerOwner = workerRun ? await getSessionIfFound(ctx, workerRun.sessionID) : undefined
           if (workerOwner?.projectID === projectID) recorded = true
         }
         const session = await ctx.session.get({ sessionID: input.sessionID })

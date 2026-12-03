@@ -67,6 +67,16 @@ export interface ModelRef {
 export const formatRef = (ref: Pick<ModelRef, "providerID" | "id"> & { readonly variant?: string | undefined }) =>
   `${ref.providerID}/${ref.id}${ref.variant ? `#${ref.variant}` : ""}`
 
+/**
+ * Matches a rejected `provider/model#variant` exactly, or a bare `provider/model` rejection against any variant of
+ * that model. OpenCode reads an unset variant back as `default` in some placements.
+ */
+export function isRejectedRef(ref: ModelRef, rejected: ReadonlySet<string> | undefined): boolean {
+  if (!rejected || rejected.size === 0) return false
+  const base = `${ref.providerID}/${ref.id}`
+  return rejected.has(base) || rejected.has(`${base}#${ref.variant ?? "default"}`)
+}
+
 const rankOf = (variant: string | undefined) => (variant === undefined ? undefined : RANK[variant])
 
 export interface RoleFile {
@@ -615,12 +625,16 @@ function omitModel(reason: string, value: string | undefined, notes: string[]): 
  */
 export function resolveRole(input: ResolveInput): Resolved {
   const notes: string[] = []
-  const isRejected = (ref: ModelRef) => input.rejected?.has(formatRef(ref)) === true
+  const isRejected = (ref: ModelRef) => isRejectedRef(ref, input.rejected)
   if (input.model !== undefined) {
     const parsed = parseValue(input.model)
     if (!parsed)
       throw new ResolveError(`"${input.model}" is not a model reference. Use provider/model or provider/model#variant.`)
-    if (parsed.kind === "alias") return parentChoice(input.parent, input.model, notes)
+    if (parsed.kind === "alias") {
+      if (input.parent && isRejected(input.parent))
+        throw new ResolveError(`${formatRef(input.parent)} was already rejected in this run and will not be retried`)
+      return parentChoice(input.parent, input.model, notes)
+    }
     const result = concrete(
       input.model,
       parsed,
@@ -665,7 +679,15 @@ export function resolveRole(input: ResolveInput): Resolved {
       notes.push(`${candidate.value} is not a readable role value`)
       continue
     }
-    if (parsed.kind === "alias") return parentChoice(input.parent, candidate.value, notes)
+    if (parsed.kind === "alias") {
+      if (input.parent && isRejected(input.parent)) {
+        notes.push(
+          `${formatRef(input.parent)} (via ${candidate.value}) was already rejected in this run and is skipped`,
+        )
+        continue
+      }
+      return parentChoice(input.parent, candidate.value, notes)
+    }
     const result = concrete(candidate.value, parsed, input.catalog, want)
     notes.push(...result.notes)
     if (result.ref) {

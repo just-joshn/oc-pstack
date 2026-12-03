@@ -248,6 +248,42 @@ test("a recorded native timer delivers its original prompt through the run's que
   })
 }, 90_000)
 
+test("an inbox timer blocks another tick until the admitted tick is cancelled or delivered and settled", async () => {
+  const owner = await newSession("timer inbox")
+  await promptAndWait(server, owner.id, call("pstack_run", { action: "start", goal: "check timer inbox" }))
+  const timer = await server.client.experimental.automation.create({
+    sessionID: owner.id,
+    name: "timer inbox",
+    trigger: { type: "at", at: "in 1 hour" },
+    action: { type: "prompt", prompt: "REPLY scheduled timer" },
+  })
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_run", { action: "automation", automation: timer.id, purpose: "inbox test" }),
+  )
+  const tick = (text: string, resume: boolean) =>
+    server.client.session.prompt({ sessionID: owner.id, text, resume, metadata: { automation: { id: timer.id } } })
+  const first = await tick("REPLY cancelled-tick", false)
+  await expect(tick("REPLY duplicate-tick", false)).rejects.toBeDefined()
+  expect((await server.client.session.inbox.list({ sessionID: owner.id })).map((message) => message.id)).toEqual([
+    first.id,
+  ])
+  await server.client.session.inbox.cancel({ sessionID: owner.id, inboxID: first.id })
+  const second = await tick("REPLY delivered-tick", true)
+  expect(second.id).not.toBe(first.id)
+  await settle(server, [owner.id])
+  await tick("REPLY next-tick", true)
+  await settle(server, [owner.id])
+  const history = await server.client.session.context({ sessionID: owner.id })
+  expect(history.filter((message) => message.type === "user").map((message) => message.text)).toEqual([
+    expect.stringContaining("CALL pstack_run"),
+    expect.stringContaining("CALL pstack_run"),
+    "REPLY delivered-tick",
+    "REPLY next-tick",
+  ])
+}, 90_000)
+
 test("deleting a session deletes its run's automations, so nothing wakes a session that is gone", async () => {
   const session = await newSession("deleted")
   await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "babysit" }))

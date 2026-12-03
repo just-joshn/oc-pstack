@@ -136,6 +136,18 @@ test("held workers cannot use unchecked write tools and read-only judges cannot 
     await expect(auth.checkTool("ses_judge", tool, {})).rejects.toThrow("read-only")
 })
 
+test("tools requiring a worker boundary fail closed when the session lookup fails", async () => {
+  const { ctx } = fakeCtx({})
+  const failure = new Error("session service unavailable")
+  ctx.session.get = async () => {
+    throw failure
+  }
+  const authorization = new Authorization(ctx, new RunStore(ctx.storage))
+  for (const tool of ["shell", "cd", "automation_create", "opencode_session_read"])
+    await expect(authorization.checkTool("ses_worker", tool, { workdir: "/tmp" })).rejects.toBe(failure)
+  await expect(authorization.checkTool("ses_worker", "read", {})).resolves.toBeUndefined()
+})
+
 test("checkout fence blocks symlink edit escapes, remote machine paths, and cd outside the worker worktree", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "pstack-auth-")))
   const worktree = path.join(root, "wt")

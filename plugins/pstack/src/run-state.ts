@@ -114,6 +114,8 @@ export interface WorkerRecord {
   readonly receipts?: readonly string[]
   /** Rounds already relayed to the parent, by their idle message ID, so a report is delivered once. */
   readonly relayed?: readonly string[]
+  /** Last event-only result, so reconnect does not relay that execution again when its transcript returns. */
+  readonly relayedThrough?: number
   readonly created: number
   readonly updated: number
 }
@@ -237,7 +239,7 @@ function serialize<T>(key: string, operation: () => Promise<T>): Promise<T> {
 export class RunStore {
   /** Worker session ID to its run, so session-scoped hooks find a worker without scanning. */
   private readonly workerIndex = new Map<string, { runID: string; workerID: string }>()
-  private workerIndexScannedAt = 0
+  private workerScan: Promise<void> | undefined
 
   constructor(private readonly storage: Storage) {}
 
@@ -383,8 +385,8 @@ export class RunStore {
   }
 
   async putWorker(worker: WorkerRecord) {
-    this.workerIndex.set(worker.id, { runID: worker.runID, workerID: worker.id })
     await this.write(keys.worker(worker.runID, worker.id), worker)
+    this.workerIndex.set(worker.id, { runID: worker.runID, workerID: worker.id })
   }
 
   getWorker(runID: string, workerID: string) {
@@ -407,25 +409,47 @@ export class RunStore {
     return (await this.scan<WorkerRecord>(keys.workers(runID))).map((entry) => entry.value)
   }
 
+  private scanWorkers(): Promise<void> {
+    if (this.workerScan) return this.workerScan
+    const scan = (async () => {
+      for (const entry of await this.scan<WorkerRecord>("run:")) {
+        if (!entry.key.includes(":worker:")) continue
+        this.workerIndex.set(entry.value.id, { runID: entry.value.runID, workerID: entry.value.id })
+      }
+    })().finally(() => {
+      if (this.workerScan === scan) this.workerScan = undefined
+    })
+    this.workerScan = scan
+    return scan
+  }
+
   /** The worker record of a session, from the index or, after a restart or in another location, a scan. */
   async workerForSession(sessionID: string): Promise<WorkerRecord | undefined> {
     const indexed = this.workerIndex.get(sessionID)
-    if (indexed) return this.getWorker(indexed.runID, indexed.workerID)
-    if (Date.now() - this.workerIndexScannedAt < 5_000) return undefined
-    this.workerIndexScannedAt = Date.now()
-    for (const entry of await this.scan<WorkerRecord>("run:")) {
-      if (!entry.key.includes(":worker:")) continue
-      this.workerIndex.set(entry.value.id, { runID: entry.value.runID, workerID: entry.value.id })
+    if (indexed) {
+      const worker = await this.getWorker(indexed.runID, indexed.workerID)
+      if (worker) return worker
+      this.workerIndex.delete(sessionID)
     }
+    const inFlight = this.workerScan
+    if (inFlight) {
+      await inFlight
+      const found = this.workerIndex.get(sessionID)
+      if (found) {
+        const worker = await this.getWorker(found.runID, found.workerID)
+        if (worker) return worker
+      }
+    }
+    await this.scanWorkers()
     const found = this.workerIndex.get(sessionID)
     return found ? this.getWorker(found.runID, found.workerID) : undefined
   }
 
   async recordRejectedModel(runID: string, model: string) {
-    return this.updateRun(runID, (current) => ({
-      ...current,
-      rejectedModels: [...new Set([...(current.rejectedModels ?? []), model])],
-    }))
+    return this.updateRun(runID, (current) => {
+      const rejected = current.rejectedModels ?? []
+      return rejected.includes(model) ? current : { ...current, rejectedModels: [...rejected, model] }
+    })
   }
 
   async putVerdict(runID: string, verdict: VerdictRecord) {
