@@ -88,6 +88,30 @@ test("a rejected derivation leaves the substitutions file unchanged", async () =
   }
 }, 60_000)
 
+test("an edit inside the shipping grant text derives a rule, because every substitution lives in the manifest", async () => {
+  const manifest = path.join(copy, "upstream/substitutions.yaml")
+  const before = await readFile(manifest, "utf8")
+  const edited = "plugins/pstack/skills/poteto-mode/playbooks/shipping.md"
+  const target = path.join(copy, edited)
+  const original = await readFile(target, "utf8")
+  try {
+    await writeFile(
+      target,
+      original.replace("for the retarget and force-push before", "for the retarget and the force-push before"),
+    )
+    const proc = Bun.spawn(
+      ["bun", "scripts/derive-rules.ts", "--id", "test", "--spec", "test", "--why", "test", edited],
+      { cwd: copy, stdout: "pipe", stderr: "pipe" },
+    )
+    const output = `${await new Response(proc.stdout).text()}${await new Response(proc.stderr).text()}`
+    expect(await proc.exited, output).toBe(0)
+    expect(await readFile(manifest, "utf8")).toContain("for the retarget and the force-push before")
+  } finally {
+    await writeFile(manifest, before)
+    await writeFile(target, original)
+  }
+}, 60_000)
+
 test("drift in the pinned snapshot is caught by its blob hash", async () => {
   const result = await mutated("upstream/snapshot/pstack/skills/why/SKILL.md", (text) => text.replace("why", "Why"))
   expect(result.code).toBe(1)

@@ -5179,6 +5179,24 @@ rules:
       - **Treating `auto` as a model slug.** `auto` and `inherit-parent` mean "omit the model field so the subagent inherits the parent chat model." [Setup](./01-setup.md) covers the roles.
     replace: |-
       - **Treating `auto` as a model reference.** `auto` and `inherit-parent` mean the derived agent leaves `model` unset so the subagent inherits the parent chat model. [Setup](./01-setup.md) covers the roles.
+  - id: port.shipping.grant-reroot
+    file: pstack/skills/poteto-mode/playbooks/shipping.md
+    count: 1
+    spec: "Shipping, step 2"
+    why: "Re-rooting mutates a shared branch even when no PR in the current stack can merge."
+    find: |-
+      move it onto trunk and get a fresh verdict first.
+    replace: |-
+      confirm the operator's scope with `pstack_grant` for the retarget and force-push before moving it onto trunk, then get a fresh verdict first.
+  - id: port.shipping.grant-landing
+    file: pstack/skills/poteto-mode/playbooks/shipping.md
+    count: 1
+    spec: "Shipping, step 4"
+    why: "A passing verdict does not authorize mutations."
+    find: |-
+      **Land bottom-up, one PR at a time.** Always merge
+    replace: |-
+      **Land bottom-up, one PR at a time.** Before any merge, retarget, or force-push, confirm the operator's scope with `pstack_grant`, naming the PRs it covers, including the retarget and force-push of each next PR. Always merge
 allow:
   - file: pstack/skills/poteto-mode/SKILL.md
     count: 1

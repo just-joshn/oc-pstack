@@ -1542,7 +1542,9 @@
         "shipping.blocked",
         "shipping.watcher",
         "flowchart.skills.poteto-mode.playbooks.shipping.1",
-        "parity.v2.skills.poteto-mode.playbooks.shipping.1"
+        "parity.v2.skills.poteto-mode.playbooks.shipping.1",
+        "port.shipping.grant-reroot",
+        "port.shipping.grant-landing"
       ]
     },
     {
