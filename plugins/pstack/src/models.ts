@@ -1,18 +1,10 @@
-/**
- * pstack roles and their V2 `Model.Ref` resolution (spec section 7).
- *
- * The role file keeps upstream's role names, defaults revision and budget in pstack/models.json.
- * A value is an alias (`auto`, `inherit-parent`), an OpenCode reference (`provider/model#variant`), or, when no line
- * overrides it, an upstream default slug such as `claude-opus-5-5-xhigh-fast`. Slugs are never written; they are only
- * matched against the live catalog, and an unmatched slug falls back with disclosure instead of becoming a made-up ID.
- */
 import { createHash, randomUUID } from "node:crypto"
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
 import { Schema } from "effect"
-import type { Ctx } from "./run-state.js"
+import { type Ctx, isRecord } from "./run-state.js"
 
 export const ROLES = [
   "feature, refactoring",
@@ -27,14 +19,12 @@ export const ROLES = [
 ] as const
 export type Role = (typeof ROLES)[number]
 
-/** Panel roles hold a list. One subagent runs per entry, alias entries included, so the list length sets the count. */
 export const PANEL_ROLES: ReadonlySet<Role> = new Set<Role>([
   "arena runners",
   "arena cross-judge pool",
   "interrogate reviewers",
 ])
 
-/** Upstream setup-pstack step 5 defaults (`# defaults: 3`). These are Cursor slugs, matched against the catalog. */
 export const DEFAULTS: Readonly<Record<Role, readonly string[]>> = {
   "feature, refactoring": ["claude-opus-5-5-xhigh-fast"],
   "bug-fix": ["claude-opus-5-5-xhigh-fast"],
@@ -51,7 +41,6 @@ export const DEFAULTS_VERSION = 3
 export const EFFORTS = ["low", "medium", "high", "xhigh"] as const
 export type Effort = (typeof EFFORTS)[number]
 
-/** The effort ladder. `max` sits above the `xhigh` ceiling; a variant missing here cannot be checked against it. */
 const RANK: Readonly<Record<string, number>> = { none: -1, minimal: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5 }
 const CEILING = 4
 
@@ -67,6 +56,13 @@ export interface ModelRef {
 export const formatRef = (ref: Pick<ModelRef, "providerID" | "id"> & { readonly variant?: string | undefined }) =>
   `${ref.providerID}/${ref.id}${ref.variant ? `#${ref.variant}` : ""}`
 
+/** OpenCode reads an unset variant back as `default` in some placements. */
+export function isRejectedRef(ref: ModelRef, rejected: ReadonlySet<string> | undefined): boolean {
+  if (!rejected || rejected.size === 0) return false
+  const base = `${ref.providerID}/${ref.id}`
+  return rejected.has(base) || rejected.has(`${base}#${ref.variant ?? "default"}`)
+}
+
 const rankOf = (variant: string | undefined) => (variant === undefined ? undefined : RANK[variant])
 
 export interface RoleFile {
@@ -75,10 +71,8 @@ export interface RoleFile {
   readonly defaults?: number
   readonly budget?: string
   readonly roles: Partial<Record<Role, readonly string[]>>
-  /** Lines naming a role pstack no longer has, such as `hardest tasks`. Setup drops them. */
   readonly retired: readonly string[]
   readonly invalid: readonly string[]
-  /** Content hash. Changes whenever the file does, so a reader can tell a stale copy. */
   readonly revision: string
 }
 
@@ -91,7 +85,6 @@ export function configDirectory(env: NodeJS.ProcessEnv = process.env) {
   return path.resolve(env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "opencode")
 }
 
-/** The plugin-owned role file, `pstack/models.json` in OpenCode's config directory. */
 export function roleFilePath(env: NodeJS.ProcessEnv = process.env) {
   return path.join(configDirectory(env), "pstack", "models.json")
 }
@@ -99,12 +92,9 @@ export function roleFilePath(env: NodeJS.ProcessEnv = process.env) {
 const isRole = (value: string): value is Role => (ROLES as readonly string[]).includes(value)
 
 const revisionOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12)
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 
 export function parseRoleFile(text: string, file: string, exists = true): RoleFile {
   if (path.extname(file) === ".json" && exists) return parseRoleJSON(text, file)
-  // Before models.json, pstack stored the same settings as upstream-style Markdown.
   const roles: Partial<Record<Role, readonly string[]>> = {}
   const retired: string[] = []
   const invalid: string[] = []
@@ -112,7 +102,6 @@ export function parseRoleFile(text: string, file: string, exists = true): RoleFi
   let budget: string | undefined
   const lines = text.split(/\r?\n/)
   let start = 0
-  // An older Cursor rule may still carry frontmatter; it has no meaning here.
   if (lines[0]?.trim() === "---") {
     const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---")
     if (end !== -1) start = end + 1
@@ -167,13 +156,10 @@ function parseRoleJSON(text: string, file: string): RoleFile {
   let config: unknown
   try {
     config = JSON.parse(text)
-  } catch {
-    invalid.push("models.json is not valid JSON")
+  } catch (error) {
+    throw new Error(`${file} is not valid JSON`, { cause: error })
   }
-  if (!isObject(config) || !isObject(config.roles)) {
-    if (invalid.length === 0) invalid.push("models.json must contain a roles object")
-    return { path: file, exists: true, roles, retired, invalid, revision: revisionOf(text) }
-  }
+  if (!isRecord(config) || !isRecord(config.roles)) throw new Error(`${file} must contain a roles object`)
   for (const [role, value] of Object.entries(config.roles)) {
     if (!isRole(role)) {
       retired.push(role)
@@ -219,7 +205,6 @@ export async function readRoleFile(file = roleFilePath()): Promise<RoleFile> {
   return parseRoleFile("", file, false)
 }
 
-/** Callers validate first, so every role has a value. */
 export function renderRoleFile(budget: Budget, roles: Readonly<Record<string, readonly string[]>>) {
   const ordered = Object.fromEntries(
     ROLES.map((role) => [role, PANEL_ROLES.has(role) ? roles[role] : roles[role]?.[0]]),
@@ -227,11 +212,13 @@ export function renderRoleFile(budget: Budget, roles: Readonly<Record<string, re
   return `${JSON.stringify({ defaults: DEFAULTS_VERSION, budget, roles: ordered }, null, 2)}\n`
 }
 
-/** Replaces the role file in one rename, so a reader never sees half a file. Refuses to write through a symlink. */
 export async function writeRoleFile(file: string, text: string) {
   const directory = path.dirname(file)
   await mkdir(directory, { recursive: true })
-  const existing = await lstat(file).catch(() => undefined)
+  const existing = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
   if (existing?.isSymbolicLink())
     throw new Error(`${file} is a symbolic link. pstack only replaces a regular file there.`)
   if (existing && !existing.isFile()) throw new Error(`${file} is not a regular file.`)
@@ -245,10 +232,13 @@ export async function writeRoleFile(file: string, text: string) {
   }
 }
 
-/** A path's canonical form. A path that does not exist yet resolves through its nearest existing ancestor. */
-async function canonicalPath(target: string): Promise<string> {
-  const resolved = await realpath(target).catch(() => undefined)
-  if (resolved) return resolved
+export async function canonicalPath(target: string): Promise<string> {
+  try {
+    return await realpath(target)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error
+  }
   const parent = path.dirname(target)
   return parent === target ? target : path.join(await canonicalPath(parent), path.basename(target))
 }
@@ -288,7 +278,6 @@ async function assertRoleFileEdit(ctx: Ctx, context: ToolContext, file: string) 
   await ctx.permission.assert({ ...invocation, action: "edit", resources: [resource], save: [resource] })
 }
 
-/** The fields of the server's `Model.Info` that resolution reads. */
 export interface ModelInfoLike {
   readonly id: string
   readonly modelID?: string
@@ -329,12 +318,11 @@ const VENDORS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^glm\b/, "zhipu"],
 ]
 
-/** Upstream arena rule: by prefix, longest match wins, after dropping a leading `cursor-`. */
+const STRIP_MODEL_PREFIX =
+  /^(?:cursor-|(?:(?:us|eu|ap|global)\.)?(?:anthropic|meta|mistral|amazon|google|deepseek|cohere)\.)/
+
 export function familyOf(id: string) {
-  const name = id
-    .toLowerCase()
-    .replace(/^.*\//, "")
-    .replace(/^cursor-/, "")
+  const name = id.toLowerCase().replace(/^.*\//, "").replace(STRIP_MODEL_PREFIX, "")
   if (name.startsWith("claude-fable-")) return "claude-fable"
   if (name.startsWith("claude-")) return "claude"
   if (name.startsWith("gemini-")) return "gemini"
@@ -361,7 +349,6 @@ const FIRST_PARTY: ReadonlyMap<string, string> = new Map([
   ["zhipuai", "zhipu"],
 ])
 
-/** The model's maker, not the provider route. An unknown vendor cannot establish judge independence. */
 export function vendorOf(model: {
   readonly id: string
   readonly family?: string
@@ -370,16 +357,12 @@ export function vendorOf(model: {
 }) {
   for (const field of [model.id, model.family]) {
     if (!field) continue
-    const name = field
-      .toLowerCase()
-      .replace(/^.*\//, "")
-      .replace(/^(?:cursor-|anthropic\.)/, "")
+    const name = field.toLowerCase().replace(/^.*\//, "").replace(STRIP_MODEL_PREFIX, "")
     for (const [pattern, vendor] of VENDORS) if (pattern.test(name)) return vendor
   }
   return (model.canonical === undefined ? undefined : FIRST_PARTY.get(model.canonical)) ?? "unknown"
 }
 
-/** Chat models that can run tools, which is what a subagent needs. */
 export function catalogFrom(infos: readonly ModelInfoLike[]): CatalogModel[] {
   return infos
     .filter((info) => info.enabled && (info.type === undefined || info.type === "chat") && info.capabilities.tools)
@@ -387,7 +370,7 @@ export function catalogFrom(infos: readonly ModelInfoLike[]): CatalogModel[] {
       // 2.4.3 exposes Claude's catalog modes as separate IDs for the same Messages API model.
       const speed =
         info.experimental?.speed ??
-        (info.providerID === "anthropic" &&
+        ((info.providerID === "anthropic" || info.canonical === "anthropic") &&
         info.modelID?.startsWith("claude-") &&
         info.modelID !== info.id &&
         info.body?.speed === "fast"
@@ -417,7 +400,6 @@ export type Parsed =
       readonly fast: boolean
     }
 
-/** Parses a role value. References follow `Model.Ref.parse`; anything without a slash is an upstream slug. */
 export function parseValue(raw: string): Parsed | undefined {
   const value = raw.trim()
   if (value === "auto" || value === "inherit-parent") return { kind: "alias", alias: value }
@@ -451,7 +433,6 @@ interface Choice {
   readonly note?: string
 }
 
-/** Same model, the wanted level or the highest at or below it, never above `xhigh`. */
 function chooseVariant(variants: readonly string[], want: string | undefined): Choice {
   if (variants.length === 0)
     return want === undefined
@@ -474,7 +455,6 @@ function chooseVariant(variants: readonly string[], want: string | undefined): C
   }
 }
 
-/** The catalog model a slug names: the exact model ID, preferring a provider of the model's own vendor. */
 function modelForSlug(base: string, catalog: readonly CatalogModel[]) {
   const matches = catalog.filter((model) => model.id === base)
   const vendor = vendorOf({ id: base, providerID: "" })
@@ -486,7 +466,6 @@ interface Concrete {
   readonly notes: readonly string[]
 }
 
-/** Resolves a reference or slug against the catalog at a wanted level. Never invents a model or variant. */
 function concrete(
   value: string,
   parsed: Exclude<Parsed, { kind: "alias" }>,
@@ -536,11 +515,11 @@ function concrete(
   }
 }
 
-/** Try the same model first, then a catalog model from the same family, at or below the requested level. */
 function nearest(
   parsed: Exclude<Parsed, { kind: "alias" }>,
   catalog: readonly CatalogModel[],
   want: string | undefined,
+  allow: (ref: ModelRef) => boolean,
 ): Concrete {
   const base =
     parsed.kind === "ref"
@@ -548,14 +527,15 @@ function nearest(
       : modelForSlug(parsed.base, catalog)
   const family = base?.family ?? familyOf(parsed.kind === "ref" ? parsed.id : parsed.base)
   const target = want ?? (parsed.kind === "ref" ? parsed.variant : parsed.effort) ?? "xhigh"
-  const options = catalog.flatMap((model) => {
+  const candidates = catalog.flatMap((model) => {
     if (model.family !== family && familyOf(model.id) !== family) return []
     const choice = chooseVariant(model.variants, target)
     if (!choice.ok) return []
     const ref = { providerID: model.providerID, id: model.id, ...(choice.variant ? { variant: choice.variant } : {}) }
+    if (!allow(ref)) return []
     return [{ ref, exact: model === base, effort: rankOf(choice.variant) ?? -1 }]
   })
-  const ref = options.toSorted((a, b) => Number(b.exact) - Number(a.exact) || b.effort - a.effort)[0]?.ref
+  const ref = candidates.toSorted((a, b) => Number(b.exact) - Number(a.exact) || b.effort - a.effort)[0]?.ref
   if (!ref) return { notes: [] }
   return { ref, notes: [`fell back to ${formatRef(ref)}, the nearest available model of the same family`] }
 }
@@ -564,29 +544,22 @@ export interface ResolveInput {
   readonly role?: Role
   readonly seat?: number
   readonly effort?: Effort
-  /** A model the user named, or a race arm. Overrides the role. */
   readonly model?: string
   readonly roleFile: RoleFile
   readonly catalog: readonly CatalogModel[]
-  /** The calling session's model: what `auto` and `inherit-parent` inherit, checked against the xhigh ceiling. */
   readonly parent?: ModelRef
+  readonly rejected?: ReadonlySet<string>
 }
 
 export interface Resolved {
-  /** Undefined means the native default: the agent's configured model, else the parent's. */
   readonly ref?: ModelRef
   readonly source: "explicit" | "role file" | "default" | "fallback" | "parent" | "none"
   readonly value?: string
-  /** Every step past the first; placement appends what it decides about the agent. */
   readonly notes: string[]
 }
 
 export class ResolveError extends Error {}
 
-/**
- * `auto` and `inherit-parent` mean the parent's model with no fixed agent model: the child's agent leaves `model` unset
- * and inherits it. The parent's level still has to be within the xhigh ceiling.
- */
 function parentChoice(parent: ModelRef | undefined, value: string | undefined, notes: string[]): Resolved {
   const rank = rankOf(parent?.variant)
   if (rank !== undefined && rank > CEILING)
@@ -600,7 +573,6 @@ function parentChoice(parent: ModelRef | undefined, value: string | undefined, n
   }
 }
 
-/** The last fallback step: omit `model`, so the agent's configured model or the parent's applies. */
 function omitModel(reason: string, value: string | undefined, notes: string[]): Resolved {
   return {
     source: "none",
@@ -609,18 +581,18 @@ function omitModel(reason: string, value: string | undefined, notes: string[]): 
   }
 }
 
-/**
- * Role, seat and job level to a confirmed reference (design: Delegation, model fallback): the role line or default,
- * the job's level (panel seats keep theirs), the xhigh ceiling, then role → skill fallback → same family → omit model.
- * Every step it takes past the first is reported.
- */
 export function resolveRole(input: ResolveInput): Resolved {
   const notes: string[] = []
+  const isRejected = (ref: ModelRef) => isRejectedRef(ref, input.rejected)
   if (input.model !== undefined) {
     const parsed = parseValue(input.model)
     if (!parsed)
       throw new ResolveError(`"${input.model}" is not a model reference. Use provider/model or provider/model#variant.`)
-    if (parsed.kind === "alias") return parentChoice(input.parent, input.model, notes)
+    if (parsed.kind === "alias") {
+      if (input.parent && isRejected(input.parent))
+        throw new ResolveError(`${formatRef(input.parent)} was already rejected in this run and will not be retried`)
+      return parentChoice(input.parent, input.model, notes)
+    }
     const result = concrete(
       input.model,
       parsed,
@@ -628,6 +600,8 @@ export function resolveRole(input: ResolveInput): Resolved {
       parsed.kind === "ref" && parsed.variant ? undefined : input.effort,
     )
     if (!result.ref) throw new ResolveError(result.notes.join("; "))
+    if (isRejected(result.ref))
+      throw new ResolveError(`${formatRef(result.ref)} was already rejected in this run and will not be retried`)
     return { ref: result.ref, source: "explicit", value: input.model, notes: [...result.notes] }
   }
   if (input.role === undefined)
@@ -663,10 +637,22 @@ export function resolveRole(input: ResolveInput): Resolved {
       notes.push(`${candidate.value} is not a readable role value`)
       continue
     }
-    if (parsed.kind === "alias") return parentChoice(input.parent, candidate.value, notes)
+    if (parsed.kind === "alias") {
+      if (input.parent && isRejected(input.parent)) {
+        notes.push(
+          `${formatRef(input.parent)} (via ${candidate.value}) was already rejected in this run and is skipped`,
+        )
+        continue
+      }
+      return parentChoice(input.parent, candidate.value, notes)
+    }
     const result = concrete(candidate.value, parsed, input.catalog, want)
     notes.push(...result.notes)
     if (result.ref) {
+      if (isRejected(result.ref)) {
+        notes.push(`${formatRef(result.ref)} was already rejected in this run and is skipped`)
+        continue
+      }
       if (fableRestricted(result.ref)) {
         notes.push(
           `${candidate.value}: outside a panel, Fable requires an explicit request or two failed Opus 5.5 xhigh attempts of the same brief`,
@@ -678,10 +664,12 @@ export function resolveRole(input: ResolveInput): Resolved {
       return { ref: result.ref, source: candidate.source, value: candidate.value, notes }
     }
   }
-  if (parsedFirst && parsedFirst.kind !== "alias") {
-    const close = nearest(parsedFirst, input.catalog, want)
-    if (close.ref && !fableRestricted(close.ref))
-      return { ref: close.ref, source: "fallback", value, notes: [...notes, ...close.notes] }
+  const allow = (ref: ModelRef) => !fableRestricted(ref) && !isRejected(ref)
+  const familyTargets = [parsedFirst, ...(configured && fallback !== value ? [parseValue(fallback)] : [])]
+  for (const target of familyTargets) {
+    if (!target || target.kind === "alias") continue
+    const close = nearest(target, input.catalog, want, allow)
+    if (close.ref) return { ref: close.ref, source: "fallback", value, notes: [...notes, ...close.notes] }
   }
   return omitModel(`no confirmed model for ${role}`, value, notes)
 }
@@ -692,7 +680,6 @@ export interface WriteProblem {
   readonly problem: string
 }
 
-/** Setup-pstack step 4: every real value written must be detected and at `xhigh` or below. Aliases always pass. */
 export function validateRoles(
   roles: Readonly<Record<string, readonly string[]>>,
   catalog: readonly CatalogModel[],
@@ -724,7 +711,11 @@ export function validateRoles(
         continue
       }
       if (parsed.variant === undefined) {
-        if (model.variants.length > 0)
+        const hasEffortVariant = model.variants.some((variant) => {
+          const rank = rankOf(variant)
+          return rank !== undefined && rank <= CEILING
+        })
+        if (hasEffortVariant)
           problems.push({ role, value, problem: `needs a variant, one of ${model.variants.join(", ")}` })
         continue
       }
@@ -766,7 +757,6 @@ export const ModelsInput = Schema.Struct({
 })
 export type ModelsInput = typeof ModelsInput.Type
 
-/** Native tools pstack's playbooks call, and the setting that turns each on when it is missing. */
 const FEATURES: ReadonlyArray<readonly [string, string]> = [
   ["todowrite", "set experimental.todo to true in opencode.json(c); the playbooks copy their steps into it"],
   ["subagent", "the native subagent tool is not registered at this location"],
@@ -783,7 +773,6 @@ export async function requireTodo(ctx: Ctx) {
 
 export interface ModelsHooks {
   readonly written: () => Promise<void>
-  /** Anything setup should tell the user, such as IDs another source already defines where the caller runs. */
   readonly notes?: (sessionID: string) => Promise<readonly string[]>
 }
 

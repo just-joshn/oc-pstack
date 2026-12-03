@@ -14,18 +14,14 @@ import { ConfigAgent } from "@opencode/schema/config/agent"
 import { Schema } from "effect"
 import { parse } from "yaml"
 import { formatRef, type ModelRef } from "./models.js"
-import type { Ctx } from "./run-state.js"
+import { type Ctx, isRecord } from "./run-state.js"
 
-/** This package's root: the parent of `src/`. */
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
 export interface VendoredAgent {
   readonly id: string
   readonly config: ConfigAgent.Info
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 
 export function parseFrontmatter(text: string): { data: Record<string, unknown>; body: string } {
   const block = /^\uFEFF?---[ \t]*\r?\n((?:[\s\S]*?\r?\n)?)---[ \t]*(?:\r?\n|$)/.exec(text)
@@ -172,17 +168,12 @@ export async function registerCommands(ctx: Ctx, specs: readonly CommandSpec[], 
   return owned
 }
 
-/** Vendored IDs whose final definition at a location is another source's, whichever registered first. */
 export interface Collisions {
   readonly skills: readonly string[]
   readonly agents: readonly string[]
   readonly commands: readonly string[]
 }
 
-/**
- * Reads the final registries, after every source's transform, and names each vendored ID another source defines: a
- * skill at another path, an agent with another system prompt, a command with another description or none of ours.
- */
 export async function findCollisions(
   ctx: Ctx,
   vendored: {
@@ -225,10 +216,8 @@ export const describeCollisions = (collisions: Collisions) => [
     : []),
 ]
 
-/** The location's final skill registry, after policies, has no skill with this ID. */
 export class SkillUnavailableError extends Error {}
 
-/** Check the final location registry (including skill.use policy) and apply the session's skill permission. */
 export async function assertSkill(ctx: Ctx, sessionID: string, id: string) {
   const session = await ctx.session.get({ sessionID })
   const { data } = await ctx.skill.list({ location: session.location })
@@ -248,7 +237,6 @@ const tagOf = (value: unknown) =>
     ? value._tag
     : undefined
 
-/** Whether `assertSkill` refused the skill: unavailable, denied or rejected, as opposed to failing for another reason. */
 export function skillRefused(error: unknown) {
   if (error instanceof SkillUnavailableError) return true
   const cause = typeof error === "object" && error !== null && "error" in error ? error.error : undefined
@@ -275,13 +263,11 @@ export function withPromptText(
   }
 }
 
-/** A file in `commands/`: an explicit same-session command that attaches one bundled skill. */
 export interface CommandFile {
   readonly name: string
   readonly skill: string
 }
 
-/** Reads `commands/*.md`. Each names the skill its command attaches in the parent session. */
 export async function loadCommandFiles(root = PACKAGE_ROOT): Promise<CommandFile[]> {
   const directory = path.join(root, "commands")
   const files: CommandFile[] = []
@@ -296,7 +282,6 @@ export async function loadCommandFiles(root = PACKAGE_ROOT): Promise<CommandFile
   return files
 }
 
-/** One slash command per bundled skill, resolved just like a native skill attachment. */
 export function skillCommand(ctx: Ctx, skill: Skill.Info): CommandSpec {
   return {
     name: skill.id,

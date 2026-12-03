@@ -1,8 +1,3 @@
-/**
- * Spec section 33 marks the linked pre-prompt move as untested. This checks the native behavior pstack_spawn relies
- * on, through OpenCode's public API: a linked child created without a prompt moves into a native worktree, its
- * location reads back, and the parent receives no report from the move's control-only execution.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { realpath } from "node:fs/promises"
 import { eventually, type Server, startServer } from "./harness.js"
@@ -35,7 +30,6 @@ test("a linked child moves into a native worktree before its first prompt, with 
   })
   expect(moved.parentID).toBe(parent.id)
 
-  // Give a stray report time to arrive, then check none did.
   await new Promise((resolve) => setTimeout(resolve, 2_000))
   const inbox = await server.client.session.inbox.list({ sessionID: parent.id })
   const messages = await server.client.session.context({ sessionID: parent.id })

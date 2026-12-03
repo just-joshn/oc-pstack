@@ -1,4 +1,3 @@
-/** The run store (spec section 9): records, stale-decision fencing, session-to-run lookup, grants and cleanup. */
 import { expect, test } from "bun:test"
 import { boot, keys, RunStore, type WorkerRecord } from "../../plugins/pstack/src/run-state.js"
 import { fakeCtx, MemoryStorage } from "./fakes.js"
@@ -22,7 +21,6 @@ test("a decision made on stale run state is dropped instead of overwriting the n
   const run = await store.createRun("ses_owner", { goal: "g" })
   const paused = await store.updateRun(run.id, (current) => ({ ...current, status: "paused" }))
   expect(paused?.status).toBe("paused")
-  // A loop that read the run before the pause tries to bump its round.
   expect(
     await store.updateRun(run.id, (current) => ({ ...current, wake: { ...current.wake, round: 9 } }), run),
   ).toBeUndefined()
@@ -50,7 +48,6 @@ test("a session's run is found through its mode, its worker record, its metadata
     expect((await store.runForSession(ctx, sessionID))?.id, sessionID).toBe(run.id)
   expect(await store.runForSession(ctx, "ses_stranger")).toBeUndefined()
   expect(await store.runForSession(ctx, "ses_gone")).toBeUndefined()
-  // A new process starts with an empty index and still finds the worker by scanning.
   expect((await new RunStore(storage as never).workerForSession("ses_worker"))?.runID).toBe(run.id)
 })
 
@@ -119,4 +116,69 @@ test("scans page through every record, and deleting a run removes all of its key
   expect([...storage.data.keys()].filter((key) => key.startsWith(`run:${run.id}`))).toEqual([])
   expect(await store.getRun(other.id)).toBeDefined()
   expect(await store.workerForSession("ses_w0001")).toBeUndefined()
+})
+
+test("worker lookup finds workers written by another RunStore instance without scanning on indexed hits", async () => {
+  const storage = new MemoryStorage()
+  let scans = 0
+  const originalScan = storage.scan.bind(storage)
+  storage.scan = async (options) => {
+    scans++
+    return originalScan(options)
+  }
+  const storeA = new RunStore(storage)
+  const storeB = new RunStore(storage)
+  const run = await storeA.createRun("ses_owner")
+
+  expect(await storeB.workerForSession("ses_missing")).toBeUndefined()
+  await storeA.putWorker(worker(run.id, "ses_cross", "ses_owner"))
+  expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id)
+
+  const scansBeforeHit = scans
+  expect((await storeA.workerForSession("ses_cross"))?.runID).toBe(run.id)
+  expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id)
+  expect(scans).toBe(scansBeforeHit)
+
+  await storeA.deleteRun(run.id)
+  expect(await storeB.workerForSession("ses_cross")).toBeUndefined()
+})
+
+test("concurrent worker lookups do not return false negatives when scans overlap with writes", async () => {
+  const storage = new MemoryStorage()
+  const storeA = new RunStore(storage)
+  const run = await storeA.createRun("ses_owner")
+  await storeA.putWorker(worker(run.id, "ses_existing", "ses_owner"))
+
+  let scans = 0
+  let releaseFirstScan!: () => void
+  const firstScanBlocked = new Promise<void>((resolve) => {
+    releaseFirstScan = resolve
+  })
+  let firstScanStarted!: () => void
+  const waitFirstScanStarted = new Promise<void>((resolve) => {
+    firstScanStarted = resolve
+  })
+  const originalScan = storage.scan.bind(storage)
+  storage.scan = async (options) => {
+    scans++
+    const result = await originalScan(options)
+    if (scans === 1) {
+      firstScanStarted()
+      await firstScanBlocked
+    }
+    return result
+  }
+
+  const storeB = new RunStore(storage)
+  const lookupExisting = storeB.workerForSession("ses_existing")
+  await waitFirstScanStarted
+
+  const lookupExistingConcurrent = storeB.workerForSession("ses_existing")
+  await storeA.putWorker(worker(run.id, "ses_written_mid_scan", "ses_owner"))
+  const lookupMidScanWrite = storeB.workerForSession("ses_written_mid_scan")
+
+  releaseFirstScan()
+  expect((await lookupExisting)?.id).toBe("ses_existing")
+  expect((await lookupExistingConcurrent)?.id).toBe("ses_existing")
+  expect((await lookupMidScanWrite)?.id).toBe("ses_written_mid_scan")
 })

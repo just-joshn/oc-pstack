@@ -13,6 +13,7 @@
  * OpenCode's history; this store holds pointers and lifecycle, not the run's story.
  */
 import { randomUUID } from "node:crypto"
+import { isSessionNotFoundError } from "@opencode/client"
 import type { Plugin } from "@opencode/plugin"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
 import { Schema } from "effect"
@@ -45,9 +46,7 @@ export const RELEASE_ACTION = "pstack_release"
 
 export interface RunRecord {
   readonly id: string
-  /** The session that owns the playbook, the todo list and every spawn. */
   readonly sessionID: string
-  /** On a worker host the root belongs to another service; only that original root controls the run. */
   readonly mirrored?: true
   readonly status: RunStatus
   readonly stopCleanupPending?: true
@@ -59,10 +58,10 @@ export interface RunRecord {
   readonly phase?: string
   readonly checkpoint?: string
   readonly trail?: string
+  readonly rejectedModels?: readonly string[]
   readonly wake: {
     readonly idle: boolean
     readonly round: number
-    /** Why the last idle wake stayed quiet, when it did. */
     readonly quiet?: string
     readonly last?: number
   }
@@ -76,16 +75,13 @@ export type Placement = "here" | "worktree" | "directory" | "independent" | "hos
 export type WorkerState = "pending" | "placed" | "running" | "idle" | "failed" | "interrupted" | "lost" | "removed"
 
 export interface WorkerRecord {
-  /** The worker's session ID, on this server or on its host. */
   readonly id: string
   readonly runID: string
-  /** The session that spawned it and receives its reports. */
   readonly parentID: string
   readonly agent: string
   readonly description: string
   readonly role?: string
   readonly seat?: number
-  /** The model the session actually runs on, read back after creation. */
   readonly model?: string
   readonly notes?: readonly string[]
   readonly placement: Placement
@@ -100,19 +96,16 @@ export interface WorkerRecord {
   readonly readOnly?: boolean
   readonly createdWorktree?: boolean
   readonly state: WorkerState
-  /** Why a worker was removed or lost. */
   readonly reason?: string
-  /** The server process that created the record; a pending record from an earlier one is an interrupted spawn. */
   readonly boot?: string
   readonly stuckAfter?: string
   readonly deadline?: number
-  /** What the worker reports into the run: its decision trail, phase and latest checkpoint, such as a head SHA. */
   readonly trail?: string
   readonly phase?: string
   readonly checkpoint?: string
   readonly receipts?: readonly string[]
-  /** Rounds already relayed to the parent, by their idle message ID, so a report is delivered once. */
   readonly relayed?: readonly string[]
+  readonly relayedThrough?: number
   readonly created: number
   readonly updated: number
 }
@@ -156,6 +149,7 @@ export interface GrantRecord {
 
 export const keys = {
   mode: (sessionID: string) => `session:${sessionID}:mode`,
+  modelsEntry: (sessionID: string) => `session:${sessionID}:models-entry`,
   hold: (sessionID: string) => `session:${sessionID}:worker-hold`,
   run: (runID: string) => `run:${runID}`,
   worker: (runID: string, workerID: string) => `run:${runID}:worker:${workerID}`,
@@ -169,18 +163,37 @@ export const keys = {
 
 export const newRunID = () => `run_${Date.now().toString(36)}${randomUUID().replaceAll("-", "").slice(0, 10)}`
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
+
+export const errorText = (error: unknown) =>
+  error instanceof Error
+    ? error.message
+    : typeof error === "object" && error !== null && "message" in error
+      ? String(error.message)
+      : String(error)
+
+export async function getSessionIfFound(ctx: Ctx, sessionID: string) {
+  try {
+    return await ctx.session.get({ sessionID })
+  } catch (error) {
+    if (isSessionNotFoundError(error)) return undefined
+    throw error
+  }
+}
 
 export function workerScope(metadata: Record<string, unknown> | undefined) {
   const marker = metadata?.["pstack"]
   if (!isRecord(marker) || typeof marker.parentID !== "string") return undefined
+  const depth = typeof marker.depth === "number" ? marker.depth : undefined
+  const remote = typeof marker.remote === "boolean" ? marker.remote : depth !== undefined
   return {
     parentID: marker.parentID,
     ...(typeof marker.runID === "string" ? { runID: marker.runID } : {}),
     ...(typeof marker.ownerID === "string" ? { ownerID: marker.ownerID } : {}),
     ...(typeof marker.directory === "string" ? { directory: marker.directory } : {}),
-    ...(typeof marker.depth === "number" ? { depth: marker.depth } : {}),
+    ...(depth !== undefined ? { depth } : {}),
+    remote,
     readOnly: marker.readOnly === true,
     held: marker.held === true,
   }
@@ -188,13 +201,12 @@ export function workerScope(metadata: Record<string, unknown> | undefined) {
 
 type Session = Awaited<ReturnType<Ctx["session"]["get"]>>
 
-/** Native children and independent local placements both inherit the restrictions of their worker ancestors. */
 export async function workerBoundary(ctx: Ctx, store: RunStore, session: Session | undefined) {
   let scope: ReturnType<typeof workerScope>
   let current = session
   for (let depth = 0; current && depth < 64; depth++) {
     const marker = workerScope(current.metadata)
-    const local = marker?.depth
+    const local = marker?.remote
       ? { ...marker, held: (await store.workerHold(current.id))?.held ?? marker.held }
       : marker
     if (local) {
@@ -208,9 +220,9 @@ export async function workerBoundary(ctx: Ctx, store: RunStore, session: Session
           }
         : local
     }
-    const parentID: string | undefined = current.parentID ?? (local?.depth ? undefined : local?.parentID)
+    const parentID: string | undefined = current.parentID ?? (local?.remote ? undefined : local?.parentID)
     if (!parentID || parentID === current.id) break
-    current = await ctx.session.get({ sessionID: parentID }).catch(() => undefined)
+    current = await getSessionIfFound(ctx, parentID)
   }
   return scope
 }
@@ -231,8 +243,8 @@ function serialize<T>(key: string, operation: () => Promise<T>): Promise<T> {
 }
 
 export class RunStore {
-  /** Worker session ID to its run, so session-scoped hooks find a worker without scanning. */
   private readonly workerIndex = new Map<string, { runID: string; workerID: string }>()
+  private workerScan: Promise<void> | undefined
 
   constructor(private readonly storage: Storage) {}
 
@@ -271,6 +283,20 @@ export class RunStore {
     return this.storage.remove(keys.mode(sessionID))
   }
 
+  markModelsEntry(sessionID: string) {
+    return this.write(keys.modelsEntry(sessionID), { marked: Date.now() })
+  }
+
+  clearModelsEntry(sessionID: string) {
+    return this.storage.remove(keys.modelsEntry(sessionID))
+  }
+
+  async modelsEntrySessions() {
+    return (await this.scan<unknown>("session:"))
+      .filter((entry) => entry.key.endsWith(":models-entry"))
+      .map((entry) => entry.key.slice("session:".length, -":models-entry".length))
+  }
+
   withModeChange<T>(sessionID: string, operation: () => Promise<T>) {
     return serialize(keys.mode(sessionID), operation)
   }
@@ -307,7 +333,6 @@ export class RunStore {
     return run
   }
 
-  /** Ordinary slash skills can fan out before /poteto-mode starts a run; all their parallel spawns share this record. */
   ensureRun(sessionID: string) {
     return this.withModeChange(sessionID, async () => {
       const mode = await this.getMode(sessionID)
@@ -340,10 +365,6 @@ export class RunStore {
     })
   }
 
-  /**
-   * Applies `change` to the run as it is now. Returns undefined when the run is gone or `expected` no longer
-   * matches, so a decision made on stale state is dropped instead of overwriting a newer one.
-   */
   updateRun(runID: string, change: (run: RunRecord) => RunRecord, expected?: Pick<RunRecord, "updated" | "status">) {
     return serialize(keys.run(runID), async () => {
       const current = await this.getRun(runID)
@@ -355,7 +376,6 @@ export class RunStore {
     })
   }
 
-  /** The run a session belongs to: its own mode record, its worker record, or the nearest ancestor's run. */
   async runForSession(ctx: Ctx, sessionID: string): Promise<RunRecord | undefined> {
     let current: string | undefined = sessionID
     for (let depth = 0; current !== undefined && depth < 16; depth++) {
@@ -366,7 +386,7 @@ export class RunStore {
       }
       const worker = await this.workerForSession(current)
       if (worker) return this.getRun(worker.runID)
-      const session: Session | undefined = await ctx.session.get({ sessionID: current }).catch(() => undefined)
+      const session: Session | undefined = await getSessionIfFound(ctx, current)
       const marker = session?.metadata?.["pstack"]
       if (isRecord(marker) && typeof marker.runID === "string") {
         const run = await this.getRun(marker.runID)
@@ -378,8 +398,8 @@ export class RunStore {
   }
 
   async putWorker(worker: WorkerRecord) {
-    this.workerIndex.set(worker.id, { runID: worker.runID, workerID: worker.id })
     await this.write(keys.worker(worker.runID, worker.id), worker)
+    this.workerIndex.set(worker.id, { runID: worker.runID, workerID: worker.id })
   }
 
   getWorker(runID: string, workerID: string) {
@@ -402,16 +422,46 @@ export class RunStore {
     return (await this.scan<WorkerRecord>(keys.workers(runID))).map((entry) => entry.value)
   }
 
-  /** The worker record of a session, from the index or, after a restart or in another location, a scan. */
+  private scanWorkers(): Promise<void> {
+    if (this.workerScan) return this.workerScan
+    const scan = (async () => {
+      for (const entry of await this.scan<WorkerRecord>("run:")) {
+        if (!entry.key.includes(":worker:")) continue
+        this.workerIndex.set(entry.value.id, { runID: entry.value.runID, workerID: entry.value.id })
+      }
+    })().finally(() => {
+      if (this.workerScan === scan) this.workerScan = undefined
+    })
+    this.workerScan = scan
+    return scan
+  }
+
   async workerForSession(sessionID: string): Promise<WorkerRecord | undefined> {
     const indexed = this.workerIndex.get(sessionID)
-    if (indexed) return this.getWorker(indexed.runID, indexed.workerID)
-    for (const entry of await this.scan<WorkerRecord>("run:")) {
-      if (!entry.key.includes(":worker:")) continue
-      this.workerIndex.set(entry.value.id, { runID: entry.value.runID, workerID: entry.value.id })
+    if (indexed) {
+      const worker = await this.getWorker(indexed.runID, indexed.workerID)
+      if (worker) return worker
+      this.workerIndex.delete(sessionID)
     }
+    const inFlight = this.workerScan
+    if (inFlight) {
+      await inFlight
+      const found = this.workerIndex.get(sessionID)
+      if (found) {
+        const worker = await this.getWorker(found.runID, found.workerID)
+        if (worker) return worker
+      }
+    }
+    await this.scanWorkers()
     const found = this.workerIndex.get(sessionID)
     return found ? this.getWorker(found.runID, found.workerID) : undefined
+  }
+
+  async recordRejectedModel(runID: string, model: string) {
+    return this.updateRun(runID, (current) => {
+      const rejected = current.rejectedModels ?? []
+      return rejected.includes(model) ? current : { ...current, rejectedModels: [...rejected, model] }
+    })
   }
 
   async putVerdict(runID: string, verdict: VerdictRecord) {
@@ -459,7 +509,6 @@ export class RunStore {
     })
   }
 
-  /** Revokes every live grant of the run. A held, stopped or forked run never keeps an operator's approval. */
   async revokeGrants(runID: string) {
     return serialize(keys.run(runID), async () => {
       const current = await this.getGrants(runID)
@@ -471,7 +520,6 @@ export class RunStore {
     })
   }
 
-  /** Every run and its records, for startup reconciliation. */
   async allRuns() {
     return (await this.scan<RunRecord>("run:"))
       .filter((entry) => /^run:[^:]+$/.test(entry.key))
@@ -571,12 +619,11 @@ export const RunInput = Schema.Struct({
 export type RunInput = typeof RunInput.Type
 
 export interface RunHooks {
-  /** A run opened: the session gets the role lines. */
   readonly opened: (run: RunRecord) => Promise<void>
-  /** A run left `active`: its wakes are disarmed, and a one-shot mode ends with a closed run. */
   readonly closed: (run: RunRecord) => Promise<void>
-  /** A hold or stop: grants are revoked and each live worker gets the zero-writes order. */
   readonly held: (run: RunRecord) => Promise<readonly string[]>
+  readonly completed?: (run: RunRecord) => Promise<readonly string[]>
+  readonly paused?: (run: RunRecord) => Promise<readonly string[]>
   readonly recordAutomation: (run: RunRecord, automationID: string, purpose: string) => Promise<void>
   readonly disarmAutomation: (run: RunRecord, automationID: string, reason: string) => Promise<void>
   readonly schedule: (
@@ -643,6 +690,13 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       save: [action],
     })
 
+  const stopWorkers = (next: RunRecord, status: RunStatus) => {
+    if (status === "held" || status === "stopped") return hooks.held(next)
+    if (status === "complete") return (hooks.completed ?? hooks.held)(next)
+    if (status === "paused") return hooks.paused?.(next) ?? Promise.resolve([])
+    return Promise.resolve([])
+  }
+
   const close = async (run: RunRecord, status: RunStatus, reason: string | undefined, context: ToolContext) => {
     const next = await store.updateRun(
       run.id,
@@ -655,10 +709,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       run,
     )
     if (!next) throw new Error(`Run ${run.id} changed. Read its status before retrying.`)
-    const results = await Promise.allSettled([
-      hooks.closed(next),
-      status === "held" || status === "stopped" || status === "complete" ? hooks.held(next) : Promise.resolve([]),
-    ])
+    const results = await Promise.allSettled([hooks.closed(next), stopWorkers(next, status)])
     const [wakeCleanup, workerCleanup] = results
     const failures = workerCleanup.status === "fulfilled" ? workerCleanup.value : [String(workerCleanup.reason)]
     hooks.forget()
@@ -701,8 +752,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
 
     const session = input.action === "update" ? await ctx.session.get({ sessionID: context.sessionID }) : undefined
     const scope = workerScope(session?.metadata)
-    if (session && scope?.depth && scope.runID && (input.run === undefined || scope.runID === input.run)) {
-      // A remote owner runs on a different server. Its native session carries the durable update for the root to read.
+    if (session && scope?.remote && scope.runID && (input.run === undefined || scope.runID === input.run)) {
       const progress = reportedProgress(session.metadata)
       const receipts = [...new Set([...(progress.receipts ?? []), ...(input.receipt ? [input.receipt] : [])])]
       const update = { ...progress, ...pick(input, WORKER_FIELDS), receipts }

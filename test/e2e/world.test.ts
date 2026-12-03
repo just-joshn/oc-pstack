@@ -1,7 +1,3 @@
-/**
- * Opt-in (OC_PSTACK_E2E_GITHUB_REPO and OC_PSTACK_E2E_OPENAI=1): the end-to-end world is what the scenarios assume.
- * Shell commands run through `session.shell`, the same environment and permission checks as a model's shell tool.
- */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { at, run } from "../integration/harness.js"
 import { disposeInstalledPackage, E2E_REPO, startWorld, type World } from "./world.js"

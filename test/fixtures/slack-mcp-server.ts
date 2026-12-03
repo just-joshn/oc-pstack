@@ -93,12 +93,12 @@ function call(name: string, input: Record<string, string>) {
   switch (name) {
     case "read_thread": {
       if (!channel) throw new Error(`channel_not_found: ${channelID}`)
-      const root = channel.messages.find((message: Message) => message.ts === ts)
+      const root = channel.messages.find((message) => message.ts === ts)
       if (!root) throw new Error(`message_not_found: ${ts}`)
       const thread = root.thread_ts ?? root.ts
       return {
         channel: channelID,
-        messages: channel.messages.filter((message: Message) => message.ts === thread || message.thread_ts === thread),
+        messages: channel.messages.filter((message) => message.ts === thread || message.thread_ts === thread),
       }
     }
     case "post_message": {
@@ -111,7 +111,7 @@ function call(name: string, input: Record<string, string>) {
       return { ok: true, ts: posted }
     }
     case "edit_message": {
-      const message = channel?.messages.find((entry: Message) => entry.ts === ts && entry.user === BOT)
+      const message = channel?.messages.find((entry) => entry.ts === ts && entry.user === BOT)
       if (!message) throw new Error(`cant_update_message: ${ts}`)
       message.text = input.text ?? ""
       state.edits ??= []
@@ -142,43 +142,39 @@ function send(message: Record<string, unknown>) {
 function handle(message: { id?: string | number; method?: string; params?: Record<string, unknown> }) {
   if (message.id === undefined || !message.method) return
   const id = message.id
-  try {
-    switch (message.method) {
-      case "initialize":
+  switch (message.method) {
+    case "initialize":
+      return send({
+        id,
+        result: {
+          protocolVersion: (message.params?.protocolVersion as string) ?? "2025-06-18",
+          capabilities: { tools: {} },
+          serverInfo: { name: "slack", version: "1.0.0" },
+        },
+      })
+    case "ping":
+      return send({ id, result: {} })
+    case "tools/list":
+      return send({ id, result: { tools: TOOLS } })
+    case "tools/call": {
+      const params = message.params as { name: string; arguments?: Record<string, string> }
+      try {
+        return send({
+          id,
+          result: { content: [{ type: "text", text: JSON.stringify(call(params.name, params.arguments ?? {})) }] },
+        })
+      } catch (error) {
         return send({
           id,
           result: {
-            protocolVersion: (message.params?.protocolVersion as string) ?? "2025-06-18",
-            capabilities: { tools: {} },
-            serverInfo: { name: "slack", version: "1.0.0" },
+            isError: true,
+            content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
           },
         })
-      case "ping":
-        return send({ id, result: {} })
-      case "tools/list":
-        return send({ id, result: { tools: TOOLS } })
-      case "tools/call": {
-        const params = message.params as { name: string; arguments?: Record<string, string> }
-        try {
-          return send({
-            id,
-            result: { content: [{ type: "text", text: JSON.stringify(call(params.name, params.arguments ?? {})) }] },
-          })
-        } catch (error) {
-          return send({
-            id,
-            result: {
-              isError: true,
-              content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-            },
-          })
-        }
       }
-      default:
-        return send({ id, error: { code: -32601, message: `Method not found: ${message.method}` } })
     }
-  } catch (error) {
-    send({ id, error: { code: -32603, message: error instanceof Error ? error.message : String(error) } })
+    default:
+      return send({ id, error: { code: -32601, message: `Method not found: ${message.method}` } })
   }
 }
 

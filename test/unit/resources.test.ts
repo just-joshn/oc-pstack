@@ -1,7 +1,3 @@
-/**
- * Vendored resource loading (spec sections 2 and 3): the runtime frontmatter reader agrees with a full YAML parser on
- * every shipped skill and agent, and the loaders see what upstream ships.
- */
 import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -36,7 +32,7 @@ test("folded and literal block scalars keep YAML's chomping", () => {
   const source =
     "---\nfolded: >-\n  one\n  two\n\n  three\nliteral: |\n  keep\n  lines\nquoted: 'it''s'\nlist: [\"a\", \"b\"]\nflag: true\n---\nbody\n"
   const { data, body } = parseFrontmatter(source)
-  expect(data).toEqual(Bun.YAML.parse(source.split("---\n")[1]!) as never)
+  expect<unknown>(data).toEqual(Bun.YAML.parse(source.split("---\n")[1]!))
   expect(body).toBe("body\n")
 })
 

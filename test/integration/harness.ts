@@ -1,9 +1,3 @@
-/**
- * Starts a private OpenCode server for one test file: its own HOME and XDG directories, a throwaway git project, and
- * a loopback port. The plugin is installed the way the README says, in the (isolated) global opencode.jsonc, so every
- * location, worktrees included, loads it. By default the only provider is a local scripted endpoint. The opt-in
- * end-to-end runner can select a live model explicitly. Nothing touches the user's real OpenCode setup.
- */
 import { spawn } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
@@ -13,9 +7,7 @@ import path from "node:path"
 import { OpenCode } from "@opencode/client"
 import { type ScriptedModel, scriptedProvider, startScriptedModel } from "./scripted-model.js"
 
-/** The repository: tests, fixtures, scripts and the design live here. */
 export const REPO_ROOT = path.resolve(import.meta.dir, "..", "..")
-/** The opencode-pstack plugin package. */
 export const PACKAGE_ROOT = path.join(REPO_ROOT, "plugins", "pstack")
 
 export type Client = ReturnType<typeof OpenCode.make>
@@ -31,7 +23,6 @@ export interface Server {
   readonly password: string
   readonly model: ScriptedModel
   readonly logs: () => string
-  /** Stops the server process but keeps its directories, so `restart` can bring the same state back. */
   readonly kill: () => Promise<void>
   readonly restart: () => Promise<Server>
   readonly stop: () => Promise<void>
@@ -60,29 +51,20 @@ export async function run(command: string, args: string[], cwd: string, env: Rec
 }
 
 export interface StartOptions {
-  /** The plugin entry in `plugins`: a path, or an object with options. Defaults to this checkout. */
   readonly plugin?: unknown
   readonly experimental?: Record<string, unknown>
-  /** Extra top-level config, merged over the defaults. */
   readonly config?: Record<string, unknown>
-  /** Files to write under the isolated home before the server starts, such as the role file. */
   readonly homeFiles?: Record<string, string>
-  /** Files committed into the project before the server starts, such as a project skill that collides. */
   readonly projectFiles?: Record<string, string>
-  /** Extra variables for the server process, given the fixture's root folder. */
   readonly env?: (root: string) => Record<string, string>
-  /** Opt-in live model for end-to-end tests. Otherwise the server uses only the local scripted provider. */
   readonly model?: string
   /**
    * Run the server as the environment's own background service (`opencode service start`) instead of `opencode serve`,
    * the way a desktop install runs it, so `opencode api` in a model's shell reaches the session's own server.
    */
   readonly service?: boolean
-  /** Extra global git configuration, given the fixture's root folder, such as a scoped credential helper. */
   readonly gitconfig?: (root: string) => string
-  /** Clone this repository URL as the project instead of starting an empty one. */
   readonly clone?: string
-  /** Runs once the fixture's root folder exists, before any git command, such as to write helper scripts. */
   readonly prepare?: (root: string) => Promise<void>
 }
 
@@ -194,7 +176,6 @@ async function launchService(prepared: Prepared): Promise<Server> {
   })
   const stopService = async () => {
     await run("opencode", ["service", "stop"], prepared.project, prepared.env).catch(() => undefined)
-    // A service that does not stop in time is ended by its process ID, so no daemon outlives the test.
     try {
       process.kill(state.pid, 0)
       process.kill(state.pid, "SIGTERM")
@@ -284,7 +265,6 @@ export async function startServer(options: StartOptions = {}): Promise<Server> {
   return launch(await prepare(options))
 }
 
-/** Waits for a condition without a fixed sleep: checks until it holds or the timeout passes. */
 export async function eventually<T>(check: () => Promise<T | undefined>, timeout = 30_000, interval = 200): Promise<T> {
   const deadline = Date.now() + timeout
   let last: unknown
@@ -304,7 +284,6 @@ export async function eventually<T>(check: () => Promise<T | undefined>, timeout
 
 export const at = (server: Server, directory = server.project) => ({ location: { directory } })
 
-/** Sends a prompt and waits until the session's agent has finished with it. */
 export async function promptAndWait(
   server: Server,
   sessionID: string,
@@ -315,12 +294,6 @@ export async function promptAndWait(
   await server.client.experimental.session.wait({ sessionID })
 }
 
-/** The texts of every tool result and assistant reply in a session, in order. */
-export async function transcript(server: Server, sessionID: string) {
-  return server.client.session.context({ sessionID })
-}
-
-/** A `CALL` line for the scripted model. */
 export const call = (tool: string, input: unknown) => `CALL ${tool} ${JSON.stringify(input)}`
 
 export interface ToolPart {
@@ -336,7 +309,6 @@ export interface ToolPart {
   }
 }
 
-/** Every tool call the session's assistant made, optionally only one tool's, in order. */
 export async function toolCalls(server: Server, sessionID: string, name?: string): Promise<ToolPart[]> {
   const messages = await server.client.session.context({ sessionID })
   return messages.flatMap((message) =>
@@ -348,7 +320,6 @@ export async function toolCalls(server: Server, sessionID: string, name?: string
   )
 }
 
-/** A tool call's result text, with its error when it failed. */
 export const resultText = (part: ToolPart) =>
   [
     ...(part.state.content ?? []).map((content) => content.text ?? ""),
@@ -357,7 +328,6 @@ export const resultText = (part: ToolPart) =>
     .filter(Boolean)
     .join("\n")
 
-/** Every message's text in a session, by type, for counting deliveries. */
 export async function texts(server: Server, sessionID: string) {
   const messages = await server.client.session.context({ sessionID })
   return messages.map((message) => ({
@@ -368,10 +338,6 @@ export async function texts(server: Server, sessionID: string) {
 
 export type Decision = "once" | "always" | "reject"
 
-/**
- * Sends a prompt and answers each permission request the session raises with `decide`, until the session is idle.
- * Returns every request it answered.
- */
 export async function promptAnswering(
   server: Server,
   sessionID: string,
@@ -383,7 +349,6 @@ export async function promptAnswering(
   return answerUntilIdle(server, sessionID, decide, watch)
 }
 
-/** Answers permission requests in `sessionID` and any `watch` sessions until `sessionID` is idle. */
 export async function answerUntilIdle(
   server: Server,
   sessionID: string,
@@ -417,7 +382,6 @@ export async function answerUntilIdle(
   return answered
 }
 
-/** pstack's read-only status for a session, through the plugin's RPC. */
 export async function pstackStatus(server: Server, sessionID: string, directory = server.project) {
   const { PstackRpc } = await import("../../plugins/pstack/src/rpc.js")
   // Plugin RPC is served per location. `opencode serve` defaults to the folder it started in, but a managed background
@@ -468,7 +432,6 @@ export async function settle(server: Server, sessionIDs: readonly string[], quie
   throw new Error(`sessions did not settle within ${timeout}ms`)
 }
 
-/** The model the session's latest assistant turn actually ran on, as `provider/model#variant`. */
 export async function ranOn(server: Server, sessionID: string) {
   const messages = await server.client.session.context({ sessionID })
   const last = messages.filter((message) => message.type === "assistant").at(-1)

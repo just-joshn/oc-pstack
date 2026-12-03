@@ -1,9 +1,4 @@
 /**
- * Runs the test suites upstream ships inside its skills, unchanged and the way upstream's own package.json runs them,
- * in a temporary copy, so the shipped tree stays exactly as vendored.
- *
- *   bun scripts/vendored-tests.ts
- *
  * Each suite gets its own TMPDIR, removed with its copy, because some upstream tests leave temporary folders behind.
  * It is a canonical path: on macOS `os.tmpdir()` sits behind the `/var` symlink, and the statechart launcher test
  * builds a relative symlink that only resolves from the canonical folder.
@@ -16,16 +11,13 @@ const ROOT = path.resolve(import.meta.dir, "..")
 
 interface Suite {
   readonly name: string
-  /** The folder to copy, relative to the package root. */
   readonly source: string
-  /** Where to run, relative to the copy. */
   readonly cwd: string
   readonly install: readonly string[]
   readonly test: readonly string[]
 }
 
 const SUITES: readonly Suite[] = [
-  // skills/poteto-mode/scripts/package.json: "test": "bun test watch-pr", installed from its bun.lock.
   {
     name: "watch-pr",
     source: "plugins/pstack/skills/poteto-mode/scripts",

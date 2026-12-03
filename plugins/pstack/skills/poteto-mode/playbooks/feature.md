@@ -13,11 +13,11 @@
    - **Smallest safe decomposition.** If one worker is best, name why.
 4. **Multiple valid implementation shapes?** Ask whether the implementation admits multiple valid shapes (error handling, abstraction layer, test structure).
    - If yes: **arena (mandatory when multiple shapes)**. Delegate via the **arena** skill so the runners surface the alternatives and the cross-judge guards the pick. No skip-with-reason escape, and Laziness Protocol does not override it (the gain is review separation, not lines saved).
-   - If no: **Delegate code-writing using feature role.** Delegate to a subagent using your configured feature model (default `claude-opus-5-5-xhigh-fast`) with a specific scope: file paths, the named data shape, and success criteria. Pick each subagent's reasoning level for the job, per the Subagents section. No "standing by" reply that waits on a nested agent.
+   - If no: **Delegate code-writing using feature role.** Delegate via `pstack_spawn` with `role: "feature, refactoring"` (default policy target `claude-opus-5-5-xhigh-fast`) with a specific scope: file paths, the named data shape, and success criteria. Pick each subagent's reasoning level for the job, per the Subagents section. No "standing by" reply that waits on a nested agent.
 
-   Either way, make surgical edits, re-ground against the source for upstream-derived files, and port shared-primitive improvements to all consumers and verify each.
+   Either way, make surgical edits, re-ground against the source for upstream-derived files, and port shared-primitive improvements to all consumers and verify each. Commit liberally.
 5. **Review implementation; verify on matching surface.**
-6. **Inconclusive or wrong-surface?** If yes: **Flag; not a pass**. If no: continue.
+6. **Inconclusive or wrong-surface?** If yes: **Flag; not a pass** and stop without committing or opening a PR. If no: continue.
 7. **Rebase into small, ordered commits; stack follow-ups.** Use the **sequence-verifiable-units** principle skill, building, verifying, and committing each small unit before the next. Stack follow-ups.
 8. **Design contested?** If yes: run **interrogate**, then after review continue to step 9. If no: go to step 9.
 9. Run **Opening a PR**.

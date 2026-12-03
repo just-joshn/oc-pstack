@@ -252,7 +252,8 @@
       "rules": [
         "flowchart.skills.control-ui.1",
         "flowchart.skills.control-ui.2",
-        "flowchart.skills.control-ui.3"
+        "flowchart.skills.control-ui.3",
+        "parity.v2.skills.control-ui.1"
       ]
     },
     {
@@ -459,9 +460,12 @@
         "flowchart.README.3",
         "flowchart.README.4",
         "flowchart.README.5",
-        "flowchart.r2.README.1",
         "flowchart.r2.README.2",
-        "flowchart.r2.README.3"
+        "flowchart.r2.README.3",
+        "parity.v2.README.1",
+        "parity.v2.README.2",
+        "parity.v2.README.3",
+        "parity.v2.README.4"
       ]
     },
     {
@@ -638,7 +642,10 @@
         "flowchart.automations.benny.skills.setup-benny.1",
         "flowchart.automations.benny.skills.setup-benny.2",
         "flowchart.automations.benny.skills.setup-benny.3",
-        "flowchart.automations.benny.skills.setup-benny.4"
+        "flowchart.automations.benny.skills.setup-benny.4",
+        "parity.v2.automations.benny.skills.setup-benny.1",
+        "parity.v2.automations.benny.skills.setup-benny.2",
+        "parity.v2.automations.benny.skills.setup-benny.3"
       ]
     },
     {
@@ -674,7 +681,8 @@
       "rules": [
         "configuration-example.slack-actions",
         "configuration-example.routing-path",
-        "configuration-example.feature-map-path"
+        "configuration-example.feature-map-path",
+        "parity.v2.automations.benny.templates.configuration.example.yaml.1"
       ]
     },
     {
@@ -712,6 +720,7 @@
         "guide-setup.install",
         "guide-setup.model-catalog",
         "guide-setup.role-file",
+        "guide-setup.role-file-overrides",
         "guide-setup.alias",
         "guide-setup.role-reload",
         "guide-setup.verify-root",
@@ -777,7 +786,9 @@
       "rules": [
         "guide-verify.root",
         "flowchart.r2.docs.guide.06-verify-and-ship.1",
-        "flowchart.r2.docs.guide.06-verify-and-ship.2"
+        "flowchart.r2.docs.guide.06-verify-and-ship.2",
+        "parity.v2.docs.guide.06-verify-and-ship.1",
+        "parity.v2.docs.guide.06-verify-and-ship.2"
       ]
     },
     {
@@ -815,7 +826,9 @@
       "destination": "plugins/pstack/docs/guide/09-make-it-yours.md",
       "rules": [
         "guide-yours.automate-me",
-        "guide-yours.authoring"
+        "guide-yours.authoring",
+        "parity.v2.docs.guide.09-make-it-yours.1",
+        "parity.v2.docs.guide.09-make-it-yours.2"
       ]
     },
     {
@@ -829,7 +842,9 @@
         "guide-recipes.vague",
         "guide-recipes.parallel",
         "flowchart.r2.docs.guide.10-recipes-and-pitfalls.1",
-        "flowchart.r2.docs.guide.10-recipes-and-pitfalls.2"
+        "flowchart.r2.docs.guide.10-recipes-and-pitfalls.2",
+        "parity.v2.docs.guide.10-recipes-and-pitfalls.1",
+        "parity.v2.docs.guide.10-recipes-and-pitfalls.2"
       ]
     },
     {
@@ -946,7 +961,9 @@
         "flowchart.skills.arena.9",
         "flowchart.skills.arena.10",
         "flowchart.skills.arena.11",
-        "flowchart.skills.arena.12"
+        "flowchart.skills.arena.12",
+        "parity.v2.skills.arena.1",
+        "parity.v2.skills.arena.2"
       ]
     },
     {
@@ -1169,7 +1186,8 @@
         "flowchart.skills.no-comments.1",
         "flowchart.skills.no-comments.2",
         "flowchart.r2.skills.no-comments.1",
-        "flowchart.r2.skills.no-comments.2"
+        "flowchart.r2.skills.no-comments.2",
+        "parity.v2.skills.no-comments.1"
       ]
     },
     {
@@ -1202,7 +1220,13 @@
         "flowchart.skills.poteto-help.2",
         "flowchart.skills.poteto-help.3",
         "flowchart.skills.poteto-help.4",
-        "flowchart.r2.skills.poteto-help.1"
+        "flowchart.r2.skills.poteto-help.1",
+        "parity.v2.skills.poteto-help.1",
+        "parity.v2.skills.poteto-help.2",
+        "parity.v2.skills.poteto-help.3",
+        "parity.v2.skills.poteto-help.4",
+        "parity.v2.skills.poteto-help.5",
+        "parity.v2.skills.poteto-help.6"
       ]
     },
     {
@@ -1225,7 +1249,8 @@
       "destination": "plugins/pstack/skills/poteto-help/references/recipes.md",
       "rules": [
         "poteto-help.recipes-loop",
-        "flowchart.r2.skills.poteto-help.references.recipes.1"
+        "flowchart.r2.skills.poteto-help.references.recipes.1",
+        "parity.v2.skills.poteto-help.references.recipes.1"
       ]
     },
     {
@@ -1305,7 +1330,9 @@
         "flowchart.skills.poteto-mode.playbooks.autopilot-full.3",
         "flowchart.skills.poteto-mode.playbooks.autopilot-full.4",
         "flowchart.skills.poteto-mode.playbooks.autopilot-full.5",
-        "flowchart.skills.poteto-mode.playbooks.autopilot-full.6"
+        "flowchart.skills.poteto-mode.playbooks.autopilot-full.6",
+        "parity.v2.skills.poteto-mode.playbooks.autopilot-full.1",
+        "parity.v2.skills.poteto-mode.playbooks.autopilot-full.2"
       ]
     },
     {
@@ -1328,7 +1355,9 @@
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/babysit.md",
       "rules": [
-        "flowchart.skills.poteto-mode.playbooks.babysit.1"
+        "flowchart.skills.poteto-mode.playbooks.babysit.1",
+        "parity.v2.skills.poteto-mode.playbooks.babysit.1",
+        "parity.v2.skills.poteto-mode.playbooks.babysit.2"
       ]
     },
     {
@@ -1341,7 +1370,9 @@
       "rules": [
         "bug-fix.loop",
         "flowchart.skills.poteto-mode.playbooks.bug-fix.1",
-        "flowchart.skills.poteto-mode.playbooks.bug-fix.2"
+        "flowchart.skills.poteto-mode.playbooks.bug-fix.2",
+        "parity.v2.skills.poteto-mode.playbooks.bug-fix.1",
+        "parity.v2.skills.poteto-mode.playbooks.bug-fix.2"
       ]
     },
     {
@@ -1354,7 +1385,8 @@
       "rules": [
         "eval.transcripts",
         "flowchart.skills.poteto-mode.playbooks.eval.1",
-        "flowchart.skills.poteto-mode.playbooks.eval.2"
+        "flowchart.skills.poteto-mode.playbooks.eval.2",
+        "parity.v2.skills.poteto-mode.playbooks.eval.1"
       ]
     },
     {
@@ -1367,7 +1399,10 @@
       "rules": [
         "flowchart.skills.poteto-mode.playbooks.feature.1",
         "flowchart.skills.poteto-mode.playbooks.feature.2",
-        "flowchart.skills.poteto-mode.playbooks.feature.3"
+        "flowchart.skills.poteto-mode.playbooks.feature.3",
+        "parity.v2.skills.poteto-mode.playbooks.feature.1",
+        "parity.v2.skills.poteto-mode.playbooks.feature.2",
+        "parity.v2.skills.poteto-mode.playbooks.feature.3"
       ]
     },
     {
@@ -1507,7 +1542,10 @@
         "shipping.control",
         "shipping.blocked",
         "shipping.watcher",
-        "flowchart.skills.poteto-mode.playbooks.shipping.1"
+        "flowchart.skills.poteto-mode.playbooks.shipping.1",
+        "parity.v2.skills.poteto-mode.playbooks.shipping.1",
+        "port.shipping.grant-reroot",
+        "port.shipping.grant-landing"
       ]
     },
     {
@@ -1551,7 +1589,9 @@
         "worktree-cleanup.cursor-cache",
         "flowchart.skills.poteto-mode.playbooks.worktree-cleanup.1",
         "flowchart.skills.poteto-mode.playbooks.worktree-cleanup.2",
-        "flowchart.r2.skills.poteto-mode.playbooks.worktree-cleanup.1"
+        "flowchart.r2.skills.poteto-mode.playbooks.worktree-cleanup.1",
+        "parity.v2.skills.poteto-mode.playbooks.worktree-cleanup.1",
+        "parity.v2.skills.poteto-mode.playbooks.worktree-cleanup.2"
       ]
     },
     {
@@ -1565,7 +1605,10 @@
         "flowchart.skills.poteto-mode.references.bugbot-triage.1",
         "flowchart.skills.poteto-mode.references.bugbot-triage.2",
         "flowchart.skills.poteto-mode.references.bugbot-triage.3",
-        "flowchart.skills.poteto-mode.references.bugbot-triage.4"
+        "flowchart.skills.poteto-mode.references.bugbot-triage.4",
+        "parity.v2.skills.poteto-mode.references.bugbot-triage.1",
+        "parity.v2.skills.poteto-mode.references.bugbot-triage.2",
+        "parity.v2.skills.poteto-mode.references.bugbot-triage.3"
       ]
     },
     {
@@ -1896,11 +1939,8 @@
       "blob": "3998185a29f287f6f30f0909c98ac4e2af5ddb97",
       "mode": "100644",
       "size": 883,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/principle-sequence-verifiable-units/SKILL.md",
-      "rules": [
-        "flowchart.r2.skills.principle-sequence-verifiable-units.1"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/principle-sequence-verifiable-units/SKILL.md"
     },
     {
       "source": "pstack/skills/principle-subtract-before-you-add/SKILL.md",
@@ -1992,7 +2032,8 @@
         "flowchart.skills.setup-pstack.9",
         "flowchart.skills.setup-pstack.10",
         "flowchart.skills.setup-pstack.11",
-        "flowchart.skills.setup-pstack.12"
+        "flowchart.skills.setup-pstack.12",
+        "parity.v2.skills.setup-pstack.1"
       ]
     },
     {
@@ -6032,7 +6073,8 @@
         "flowchart.skills.swarm.3",
         "flowchart.skills.swarm.4",
         "flowchart.skills.swarm.5",
-        "flowchart.skills.swarm.6"
+        "flowchart.skills.swarm.6",
+        "parity.v2.skills.swarm.1"
       ]
     },
     {

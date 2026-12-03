@@ -1,4 +1,3 @@
-/** Worker identifiers, options and report extraction (spec section 8). */
 import { expect, test } from "bun:test"
 import { lastReply, newSessionID, parseWorkerOptions, relayMessageID } from "../../plugins/pstack/src/workers.js"
 

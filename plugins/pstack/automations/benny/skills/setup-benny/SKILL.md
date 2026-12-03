@@ -27,7 +27,7 @@ Merge the entire source pack into the destination:
 3. Preserve destination-only files. Never delete unrelated files during install or refresh.
 4. Keep user-owned configuration, feature maps, and routing maps outside the destination. Never overwrite them.
 5. When an existing source-managed file differs, inspect the diff and merge without discarding local edits. If ownership is ambiguous, stop and ask before replacing it.
-6. Verify that the destination contains `FOR_AGENTS.md`, this setup file, both operational files, their references, and the templates.
+6. Verify that the destination contains `FOR_AGENTS.md`, `check-verdict.ts`, this setup file, both operational files, their references, and the templates.
 
 If this file is already being read from the target destination, treat the copy as complete and run the same verification before continuing.
 
@@ -104,9 +104,9 @@ Ask for or confirm:
 - Status emoji strings
 - Pull request URL format
 - Polling and effort budgets
-- Model slug for triage, repro, code work, and media review
+- OpenCode model reference (`provider/model#variant`) for triage, repro, code work, and media review
 
-Use only OpenCode model references (`provider/model#variant`) that `pstack_models` (`detect`) or `opencode models` lists. Do not guess a slug and do not carry over a private default.
+Use only OpenCode model references (`provider/model#variant`) that `pstack_models` (`detect`) or `opencode models` lists. Do not guess a reference and do not carry over a private default.
 
 The source channel, triage identity, repository, tracker adapter, control skill, and feature map must be explicit. Fail setup if any required value stays ambiguous.
 

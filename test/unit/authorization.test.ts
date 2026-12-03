@@ -1,6 +1,14 @@
-/** Permission decisions (spec section 27): grants always ask the operator, workers never ask, held workers never write. */
 import { expect, test } from "bun:test"
-import { Authorization, GRANT_ACTION, type PermissionEvaluation } from "../../plugins/pstack/src/authorization.js"
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import {
+  Authorization,
+  BLINDING_READ_ACTIONS,
+  GRANT_ACTION,
+  type PermissionEvaluation,
+  UNCHECKED_WRITE_ACTIONS,
+} from "../../plugins/pstack/src/authorization.js"
 import { RunStore, type RunStatus } from "../../plugins/pstack/src/run-state.js"
 import { fakeCtx, MemoryStorage } from "./fakes.js"
 
@@ -72,12 +80,10 @@ for (const status of ["held", "stopped"] as const)
       "shell",
       "subagent",
       "pstack_spawn",
-      "pstack_grant",
       "execute",
       "generate_image",
       "github_create_pull_request",
     ]) {
-      if (action === GRANT_ACTION) continue
       const result = await decide(authorization, "ses_worker", action)
       expect(result.effect, action).toBe("deny")
       expect(result.message).toBe(
@@ -105,4 +111,101 @@ test("a hold reaches a worker whose run was cached as active", async () => {
   expect((await decide(authorization, "ses_worker", "edit")).effect).toBe("allow")
   await store.updateRun(run.id, (current) => ({ ...current, status: "held" }))
   expect((await decide(authorization, "ses_worker", "edit")).effect).toBe("deny")
+})
+
+test("held workers cannot use unchecked write tools and read-only judges cannot read other sessions", async () => {
+  const held = await setup("held")
+  for (const tool of UNCHECKED_WRITE_ACTIONS)
+    await expect(held.authorization.checkTool("ses_worker", tool, {})).rejects.toThrow("zero writes")
+  await expect(held.authorization.checkTool("ses_owner", "opencode_worktree_create", {})).resolves.toBeUndefined()
+
+  const storage = new MemoryStorage()
+  const store = new RunStore(storage)
+  const { ctx } = fakeCtx({
+    storage,
+    sessions: [
+      { id: "ses_owner" },
+      { id: "ses_judge", parentID: "ses_owner", metadata: { pstack: { parentID: "ses_owner", readOnly: true } } },
+    ],
+  })
+  const auth = new Authorization(ctx, store)
+  for (const tool of [...UNCHECKED_WRITE_ACTIONS, ...BLINDING_READ_ACTIONS])
+    await expect(auth.checkTool("ses_judge", tool, {})).rejects.toThrow("read-only")
+})
+
+test("tools requiring a worker boundary fail closed when the session lookup fails", async () => {
+  const { ctx } = fakeCtx({})
+  const failure = new Error("session service unavailable")
+  ctx.session.get = async () => {
+    throw failure
+  }
+  const authorization = new Authorization(ctx, new RunStore(ctx.storage))
+  for (const tool of ["shell", "cd", "automation_create", "opencode_session_read"])
+    await expect(authorization.checkTool("ses_worker", tool, { workdir: "/tmp" })).rejects.toBe(failure)
+  await expect(authorization.checkTool("ses_worker", "read", {})).resolves.toBeUndefined()
+})
+
+test("checkout fence blocks symlink edit escapes, remote machine paths, and cd outside the worker worktree", async () => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "pstack-auth-")))
+  const worktree = path.join(root, "wt")
+  const outside = path.join(root, "outside")
+  try {
+    await mkdir(worktree, { recursive: true })
+    await mkdir(outside, { recursive: true })
+    await writeFile(path.join(outside, "secret.txt"), "nope\n")
+    await symlink(path.join(outside, "secret.txt"), path.join(worktree, "escape.txt"))
+    const storage = new MemoryStorage()
+    const store = new RunStore(storage)
+    const { ctx } = fakeCtx({
+      storage,
+      sessions: [
+        {
+          id: "ses_placed",
+          location: { directory: worktree },
+          metadata: { pstack: { parentID: "ses_owner", directory: worktree, readOnly: false } },
+        },
+      ],
+    })
+    const auth = new Authorization(ctx, store)
+    const symlinkEdit: PermissionEvaluation = {
+      sessionID: "ses_placed",
+      action: "edit",
+      resources: [path.join(worktree, "escape.txt")],
+      effect: "allow",
+    }
+    await auth.evaluate(symlinkEdit)
+    expect(symlinkEdit.effect).toBe("deny")
+
+    const machineEdit: PermissionEvaluation = {
+      sessionID: "ses_placed",
+      action: "edit",
+      resources: ["gpu:/etc/hosts"],
+      effect: "allow",
+    }
+    await auth.evaluate(machineEdit)
+    expect(machineEdit.effect).toBe("deny")
+
+    await expect(auth.checkTool("ses_placed", "cd", { path: outside })).rejects.toThrow("own checkout")
+    await expect(auth.checkTool("ses_placed", "cd", { path: worktree })).resolves.toBeUndefined()
+    await expect(auth.checkTool("ses_placed", "shell", { workdir: "gpu:/tmp" })).rejects.toThrow("own checkout")
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("evaluate and isWorker fail closed when session lookup fails with a transient error", async () => {
+  const { ctx } = fakeCtx({})
+  const failure = new Error("session service unavailable")
+  ctx.session.get = async () => {
+    throw failure
+  }
+  const auth = new Authorization(ctx, new RunStore(ctx.storage))
+  const event: PermissionEvaluation = {
+    sessionID: "ses_worker",
+    action: "edit",
+    resources: ["README.md"],
+    effect: "allow",
+  }
+  await expect(auth.evaluate(event)).rejects.toBe(failure)
+  await expect(auth.isWorker("ses_worker")).rejects.toBe(failure)
 })

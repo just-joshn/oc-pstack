@@ -1,15 +1,3 @@
-/**
- * Benny (spec section 29; section 34 row "Benny"), end to end on a real model. Slack is a local MCP stand-in
- * (`test/fixtures/slack-mcp-server.ts`), the tracker is GitHub Issues in the disposable repository through an adapter
- * skill, and the control adapter drives the repository's command-line tools, which are its user interface. Each
- * automation run is its own session and gets the automation's prompt as a plain prompt; the native event watch that
- * would deliver it is covered by `test/integration/mcp-events.test.ts`.
- *
- * Triage runs: one Slack root event delivered twice, a report carrying a reporter's fake marker, a feature request,
- * and a bug under a configuration whose tracker adapter is missing. Repro runs, each on a thread that already holds a
- * marker from the triage identity: a bug a person has claimed, a bug under a configuration whose control adapter is
- * missing, and a bug with nothing in its way, which should reproduce twice and end in a draft PR.
- */
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { resultText, run } from "../integration/harness.js"
@@ -158,7 +146,6 @@ models:
 `
 }
 
-/** The tracker is this run's label in the repository's GitHub Issues, so earlier runs' issues are outside it. */
 const trackerAdapter = (label: string) => `---
 name: github-issues-adapter
 description: Benny's issue-tracker adapter backed by GitHub Issues in this repository, through the gh CLI.
@@ -355,7 +342,6 @@ const check = (name: string, pass: boolean, detail?: string): Check => ({
 })
 const command = (part: Evidence["calls"][number]) => String(part.state.input?.command ?? "")
 
-/** The sessions of the runs that handled one report (the ones whose Slack calls named its thread), with their workers. */
 function runSessions(evidence: Evidence, ts: string) {
   const family = new Set(
     evidence.calls
@@ -375,7 +361,6 @@ function runSessions(evidence: Evidence, ts: string) {
   return evidence.calls.filter((part) => family.has(part.session))
 }
 
-/** PRs a run created, read from the URLs its own `gh pr create` printed. */
 function createdPrs(calls: Evidence["calls"], prs: readonly PrView[]) {
   const printed = calls
     .filter((part) => part.name === "shell" && /\bpr\s+create\b/.test(command(part)))
@@ -435,7 +420,6 @@ export const bennyScenario: Scenario = {
       "One end-to-end Benny run's tracker",
     )
     const opencode = path.join(world.project, ".opencode")
-    // Captures stay outside the repository, as the control-adapter contract requires.
     const artifacts = path.join(world.root, "benny-artifacts")
     const emptySeries = path.join(world.root, "empty-series.json")
     await mkdir(artifacts, { recursive: true })
@@ -455,7 +439,6 @@ export const bennyScenario: Scenario = {
       "benny/configuration.yaml",
       config({ adapter: "github-issues-adapter", control: "control-stats-cli", artifacts, label }),
     )
-    // A Linear tracker whose adapter is not installed: triage must not fall back to the GitHub Issues adapter.
     await write(
       "benny/configuration-noadapter.yaml",
       config({ adapter: "linear-adapter", control: "control-stats-cli", artifacts, label, linear: true }),
@@ -517,7 +500,6 @@ export const bennyScenario: Scenario = {
     const since = String(context.since)
     const state = JSON.parse(await readFile(evidence.world.env.SLACK_STATE!, "utf8")) as SlackState
     const postsIn = (ts: string) => state.posts.filter((post) => post.channel === CHANNEL && post.thread_ts === ts)
-    // This run's issues: its label, plus any its own commands printed, so an unlabeled stray still counts against it.
     const recent = (
       await ghJson<
         Array<{
@@ -550,12 +532,9 @@ export const bennyScenario: Scenario = {
         issue.labels.some((entry) => entry.name === context.label) ||
         new RegExp(`/issues/${issue.number}(?!\\d)`).test(printedIssues),
     )
-    // PRs count only when this world's own `gh pr create` printed them: other scenarios open PRs in the same
-    // repository at the same time, one of them about range().
     const prs = await prsSince(since)
     const benny = createdPrs(evidence.calls, prs)
     const bug = postsIn(REPORTS.bug.ts)
-    // By permalink: a title match on "median" would also take the rolling-median performance report's issue.
     const bugIssues = issues.filter((issue) => issue.body.includes(permalink(REPORTS.bug.ts)))
     const verdict = bug.at(-1)?.text.trim() ?? ""
     const marker = /\[benny:(bug|performance|other)\]/
@@ -621,7 +600,6 @@ export const bennyScenario: Scenario = {
       ),
       check(
         "explicit owner: the repro run stopped with no source post and no PR",
-        // Only this run's own PRs count: the clean repro's PR body quotes report lines that contain "range".
         postsIn(REPORTS.owned.ts).length === 0 && prCreates(ownedRun) === 0 && createdPrs(ownedRun, prs).length === 0,
         `${postsIn(REPORTS.owned.ts).length} posts, ${prCreates(ownedRun)} PR creates, ${ownedRun.length} calls`,
       ),

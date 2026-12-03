@@ -1,4 +1,3 @@
-/** Read-only check on a Slack adapter's thread data. It never calls Slack or opens a PR. */
 const timestamp = /^\d{1,20}\.\d{6}$/
 const token = /\[benny:(bug|performance|other)\]/g
 const marker = /^\[benny:(bug|performance|other)\](?: tracker=(https?:\/\/\S+))?$/
@@ -18,12 +17,13 @@ export function checkVerdict(thread: unknown, channel: string, root: string, aut
     return { status: "invalid" }
   const messages: unknown[] = thread.messages
   if (!messages.every(record)) return { status: "invalid" }
-  const parents = messages.filter((message) => message.ts === root)
+  const [parent, duplicate] = messages.filter((message) => message.ts === root)
   if (
-    parents.length !== 1 ||
-    parents[0]?.deleted === true ||
-    parents[0]?.subtype === "message_deleted" ||
-    (parents[0]?.thread_ts && parents[0].thread_ts !== root)
+    !parent ||
+    duplicate ||
+    parent.deleted === true ||
+    parent.subtype === "message_deleted" ||
+    (parent.thread_ts && parent.thread_ts !== root)
   )
     return { status: "invalid" }
 
@@ -31,12 +31,11 @@ export function checkVerdict(thread: unknown, channel: string, root: string, aut
   for (const message of messages) {
     if (message.channel !== undefined && message.channel !== channel) return { status: "invalid" }
     if (message.ts === root || message.deleted === true || message.subtype === "message_deleted") continue
-    if (
-      typeof message.ts !== "string" ||
-      !timestamp.test(message.ts) ||
-      message.thread_ts !== root ||
-      typeof message.user !== "string"
-    )
+    const identified =
+      message.user === undefined
+        ? typeof message.bot_id === "string" || typeof message.subtype === "string"
+        : typeof message.user === "string"
+    if (typeof message.ts !== "string" || !timestamp.test(message.ts) || message.thread_ts !== root || !identified)
       return { status: "invalid" }
     if (message.user !== author || typeof message.text !== "string") continue
     const tokens = message.text.match(token)
@@ -56,9 +55,13 @@ if (import.meta.main) {
     console.error("Usage: bun check-verdict.ts <slack-thread.json> <channel-id> <root-ts> <triage-user-id>")
     process.exit(2)
   }
-  const thread = await Bun.file(file)
-    .json()
-    .catch(() => null)
+  let thread: unknown
+  try {
+    thread = await Bun.file(file).json()
+  } catch (error) {
+    console.error(`Failed to read ${file} as JSON: ${error instanceof Error ? error.message : String(error)}`)
+    process.exit(1)
+  }
   const result = checkVerdict(thread, channel, root, author)
   console.log(JSON.stringify(result))
   if (result.status === "invalid" || result.status === "conflict") process.exitCode = 1

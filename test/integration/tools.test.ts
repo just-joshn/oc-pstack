@@ -1,7 +1,3 @@
-/**
- * The pstack tools as a model calls them, in a private OpenCode server with the scripted model (spec sections 7, 9 and
- * 27; section 34 rows "Model selection", "Loop" and "Authorization"). Each `CALL` line becomes one real tool call.
- */
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
 import { access, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -25,7 +21,6 @@ let roleFile: string
 let legacyRoleFile: string
 
 beforeAll(async () => {
-  // A broad allow rule for the grant action: pstack still asks the operator every time.
   server = await startServer({ config: { permissions: [{ action: "pstack_grant", resource: "*", effect: "allow" }] } })
   roleFile = path.join(server.env.XDG_CONFIG_HOME!, "opencode", "pstack", "models.json")
   legacyRoleFile = path.resolve(path.dirname(roleFile), "..", "pstack-models.md")
@@ -162,7 +157,6 @@ test("pstack_models read flags a role file an older setup wrote, and its retired
   expect(text).toContain(`Legacy Markdown role file; setup writes the confirmed choices to ${roleFile}.`)
   expect(text).toContain("Retired roles setup drops: hardest tasks: claude-opus-4-7-thinking-max")
   expect(text).toContain("bug-fix: scripted/tiered#medium → scripted/tiered#medium")
-  // A role with no line keeps its upstream default, which this server cannot run, so it falls back and says so.
   expect(text).toMatch(
     /perf-issue: claude-opus-5-5-xhigh-fast \(skill default\) → .*this server has no claude-opus-5-5 model/,
   )
@@ -235,7 +229,6 @@ test("pstack_models write replaces the role file, retargets poteto-agent and ref
     }),
     () => "once",
   )
-  // Writing the file is an edit the session's own rules decide; nothing else was asked.
   expect(asked.filter((request) => request.action !== "edit")).toEqual([])
   const [write] = await toolCalls(server, session.id, "pstack_models")
   expect(write?.state.status, resultText(write!)).toBe("completed")
@@ -309,7 +302,6 @@ test("pstack_grant always asks the operator, even under an allow rule, and recor
   )
   expect(first.map((request) => [request.action, request.resources])).toEqual([["pstack_grant", ["#12", "#13"]]])
 
-  // "Always" saved nothing: the next grant is asked again, and a rejection records nothing.
   const second = await promptAnswering(
     server,
     session.id,
@@ -327,7 +319,6 @@ test("pstack_grant always asks the operator, even under an allow rule, and recor
     { action: "merge", items: ["#12", "#13"], note: "after CI" },
   ])
 
-  // A hold revokes it, and a held run takes no new grant.
   await promptAndWait(
     server,
     session.id,
@@ -362,7 +353,6 @@ test("a held run's workers make zero writes while its owner is unrestricted, and
 
   await promptAndWait(server, owner.id, call("pstack_run", { action: "hold", reason: "operator says stop writing" }))
   await settle(server, [owner.id, worker])
-  // The worker was told to make zero writes.
   const notice = (await server.client.session.context({ sessionID: worker })).find(
     (message) => message.type === "synthetic" && message.text.includes("Make zero writes from now on"),
   )
@@ -382,15 +372,24 @@ test("a held run's workers make zero writes while its owner is unrestricted, and
   const heldSpawn = (await toolCalls(server, owner.id, "pstack_spawn")).at(-1)!
   expect(heldSpawn.state.status).toBe("error")
   expect(resultText(heldSpawn)).toContain("no workers can start or resume")
-  await promptAndWait(server, worker, call("write", { path: "held.txt", content: "x" }))
+  await promptAndWait(
+    server,
+    worker,
+    [
+      call("write", { path: "held.txt", content: "x" }),
+      call("execute", {
+        code: 'return await tools.automation.create({ name: "sneaky", trigger: { type: "at", at: "in 1 hour" }, action: { type: "prompt", prompt: "hi" } })',
+      }),
+    ].join("\n"),
+  )
   const heldWrite = (await toolCalls(server, worker, "write")).at(-1)!
   expect(heldWrite.state.status).toBe("error")
   expect(resultText(heldWrite)).toContain("zero writes until the operator releases it")
+  expect(await server.client.experimental.automation.list({ sessionID: worker })).toEqual([])
   expect(await exists(path.join(directory, "held.txt"))).toBe(false)
   expect((await toolCalls(server, owner.id, "write")).at(-1)?.state.status).toBe("completed")
   expect(await exists(path.join(server.project, "owner.txt"))).toBe(true)
 
-  // A model cannot release a hold without the operator, even when it controls the owner session.
   const denied = await promptAnswering(server, owner.id, call("pstack_run", { action: "release" }), () => "reject")
   expect(denied.map((request) => request.action)).toEqual(["pstack_release"])
   expect((await pstackStatus(server, owner.id)).run?.status).toBe("held")

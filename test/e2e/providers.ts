@@ -1,4 +1,3 @@
-/** Checks the policy model references and then sends a minimal request using each exact tier. No GitHub fixture. */
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { catalogFrom, formatRef, type ModelRef } from "../../plugins/pstack/src/models.js"

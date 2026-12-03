@@ -11,7 +11,7 @@ wording is still verified separately against `upstream/substitutions.yaml`.
 | Official documentation                                                                                                        | What pstack implements and verifies                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Plugins][oc-plugins], [Building plugins][oc-build], [Config][oc-config], [Formatting][oc-formatters]                         | `plugins/pstack/package.json` exports `.` and `./rpc`. `index.ts` default-exports `Plugin.define({ id: "pstack", setup })` with unload cleanup. The README shows a directory under `plugins`, the `package`/`options` form, and the documented `experimental.todo` and `experimental.subagent_depth` keys. The installed tarball test loads the package in a private server.                                                                                                                                              |
-| [Agents][oc-agents], [Tools][oc-tools], [Permissions][oc-permissions]                                                         | All four bundled Markdown files use `mode: subagent`, ordered `permissions`, and the Markdown body as the system prompt. Workers keep the configured agent ID. A role or explicit request selects the session model; otherwise the destination agent's model takes precedence over the parent's.                                                                                                                                                                                                                          |
+| [Agents][oc-agents], [Tools][oc-tools], [Permissions][oc-permissions]                                                         | Both bundled Markdown agent files (`poteto-agent.md`, `comment-sicko.md`) use `mode: subagent`, ordered `permissions`, and the Markdown body as the system prompt. Role/seat variants are generated dynamically from them. Workers keep the configured agent ID (or role variant). A role or explicit request selects the session/variant model; otherwise the destination agent's model takes precedence over the parent's.                                                                                              |
 | [Skills][oc-skills], [Policies][oc-policies]                                                                                  | Bundled skill IDs come from paths, not display names. `metadata.opencode/autoinvoke` wins over `disable-model-invocation`; frontmatter is optional. The package registers real file paths. The native registry resolves project overrides, policy-denied skills are unavailable, and the slash commands check `skill` permission before attaching a skill. A hidden skill is still explicitly loadable.                                                                                                                   |
 | [Commands][oc-commands], [Attachments][oc-attachments], [Instructions][oc-instructions], [Compaction][oc-compaction]          | Command transforms keep the selected session and delivery mode. When a command rewrites text, it retains the attachments and removes stale mention offsets. Persistent mode attaches the current skill to each prompt through the `prompt` hook and keeps a keyed instruction. Compaction and fork behavior are tested against OpenCode transcripts and instruction entries.                                                                                                                                              |
 | [Server plugins][oc-server], [Plugin RPC][oc-rpc], [JavaScript client][oc-client], [HTTP API][oc-api], [CLI commands][oc-cli] | The port uses synchronous transforms, native hooks, plugin-scoped storage, location-aware RPC, and public worktree, session, and event APIs. Placement passes the tool's cancellation signal to reads, waits, Git commands and the session requests its cleanup can undo; it checks the signal around worktree creation, automation creation and follow-up prompts, which a cancelled request could leave behind unseen. CLI readback uses `skill.list`, `config.get`, `session.list`, and `experimental.session.export`. |
@@ -23,8 +23,8 @@ wording is still verified separately against `upstream/substitutions.yaml`.
   [2.4.3's agent loader][oc-agent-source]. The attached design proposes hidden seat agents. The port sets the model
   on the session so the configured agent's prompt and permissions still apply. Follow-up to an old seat ID
   restores its configured agent and retains the session's selected model.
-- pstack registers its four agent files through `ctx.agent.transform`, the documented plugin path. OpenCode applies
-  configuration after plugins, as it does to built-in agents ([2.4.3 boot order][oc-plugin-order]): global
+- pstack registers `poteto-agent.md`, `comment-sicko.md`, and generated role variants through `ctx.agent.transform`.
+  OpenCode applies configuration after plugins, as it does to built-in agents ([2.4.3 boot order][oc-plugin-order]): global
   `permissions` follow each bundled agent's own rules, and `agents.<id>` rules follow both. A broad global allow can
   therefore loosen a bundled deny, as it can for `general`. During a pstack run, pstack's permission hook still
   denies `question` to the run's workers and child sessions. To keep another bundled deny, such as Comment Sicko's
@@ -51,25 +51,25 @@ wording is still verified separately against `upstream/substitutions.yaml`.
 - [Claude Agent][oc-claude-agent] references such as `claude-agent/opus#high` resolve and count as Anthropic, and a
   Claude Agent model named Fable is restricted outside panels like Anthropic's. The upstream defaults name Anthropic API
   model IDs, so `/setup-pstack` asks for a choice when Claude Agent is the only Claude route.
-- The role file is in the documented global config directory, `~/.config/opencode`, or `$XDG_CONFIG_HOME/opencode`
-  when that path is absolute. 2.4.3 also honors an `OPENCODE_CONFIG_DIR` variable that no docs page describes; pstack
-  does not follow it.
+- The role file is `pstack/models.json` under the directory printed by `opencode debug paths config`. OpenCode uses
+  `OPENCODE_CONFIG_DIR` when set, or the `opencode` subdirectory of `XDG_CONFIG_HOME` or `~/.config`.
 - Bundled skills keep upstream frontmatter that V2 accepts but does not interpret: `paths` on
   `typescript-best-practices`, and `icon` and `color` on `poteto-mode`. `typescript-best-practices` does not attach
   itself to TypeScript files; it also sets `disable-model-invocation: true`, so it loads only when it is named.
-- Importing `opencode-pstack/rpc` evaluates only the contract and `package.json`, so clients import the contract without
+- Importing `@justjoshn/opencode-pstack/rpc` evaluates only the contract and `package.json`, so clients import the contract without
   the implementation, as [Building plugins][oc-build] describes. `test/unit/rpc.test.ts` checks the modules a fresh
   process loads.
 
-### Verification
+### Verification at an earlier revision
 
-- All 144 unit and integration tests passed with private OpenCode 2.4.3
-  servers and isolated `HOME` and XDG directories. The suite installs and loads the tarball. It covers project skill overrides and denies, persistent mode after restart, native
-  compaction and forks, legacy seat follow-ups, and a worker on a model configured only in its destination checkout.
-  It also covers the fixes from the second audit pass: a continuation round's later steps, a refused native
+- At that revision, 144 unit and integration tests passed with private OpenCode 2.4.3 servers and isolated `HOME` and
+  XDG directories. The suite installed and loaded the tarball. It covered project skill overrides and denies, persistent
+  mode after restart, native compaction and forks, legacy seat follow-ups, and a worker on a model configured only in its
+  destination checkout.
+  It also covered the fixes from the second audit pass: a continuation round's later steps, a refused native
   `subagent` call, cancellation of placement requests, `external_directory` for the role file, persistent mode's
   refusal handling, read-only workers' deny rules, queued `/poteto-mode` tasks, `canonical` vendors, and the modules
-  `opencode-pstack/rpc` loads.
+  `@justjoshn/opencode-pstack/rpc` loads.
 - Separate private-server checks at the earlier revision confirmed that relative plugin paths resolve from the config document, `-oc-pstack`
   disables the earlier entry, and an `ask` skill rule requires approval for both `/poteto-mode --on` and its
   subsequent prompt attachments. They also confirmed that a session-level deny on `opencode_worktree_create`
@@ -123,7 +123,7 @@ is the specification. Where the shipped text and the design differed, the shippe
   `poteto-mode/SKILL.md` (entry, the three routing charts, the non-negotiables and delegation), `setup-pstack`, the 22
   playbooks, the designed skills, the bundled `control-ui`, `control-cli` and `deslop`,
   `poteto-mode/references/watch-pr.md` (both executable watcher charts) and Benny's `FOR_AGENTS.md`.
-- **Layout:** the package is `plugins/pstack/`, named `opencode-pstack`, MIT, with `index.ts`
+- **Layout:** the package is `plugins/pstack/`, named `@justjoshn/opencode-pstack`, MIT, with `index.ts`
   exporting `Plugin.define({ id: "pstack", setup })`, and `skills/`, `agents/`, `commands/`, `automations/` and `src/`.
 - **Skills:** the shipped skills are exactly the 35 indexed skills, the 24 principle leaves and the bundled
   `control-ui`, `control-cli`, `deslop` and `create-skill`. Team Kit's other skills and agents are excluded in
@@ -134,9 +134,9 @@ is the specification. Where the shipped text and the design differed, the shippe
 - **Configuration and models:** the README and setup guide carry the native local configuration example verbatim,
   and `src/models.ts` carries the default model table's nine rows.
 
-Vendored text still comes from the pinned upstream snapshot through `upstream/substitutions.yaml`. Every design-driven
-change is an exact-match rule there, so `bun scripts/vendor.ts` rebuilds the shipped tree byte for byte.
-`scripts/derive-rules.ts` turns a direct edit of a vendored file into those rules and checks the rebuild. Verbatim
+`bun scripts/vendor.ts` rebuilds the shipped tree byte for byte from the pinned snapshot, the exact-match rules in
+`upstream/substitutions.yaml`, and the port-owned Shipping approval rules in `scripts/vendor.ts`.
+`scripts/derive-rules.ts` turns edits of vendored files into substitution rules and checks the rebuild. Verbatim
 design text that names Cursor (for example "Do not use Cursor slugs as OpenCode IDs") has an allow entry citing the
 chart it comes from.
 
@@ -144,7 +144,7 @@ chart it comes from.
 
 | Design area                  | Implementation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Package / install            | `plugins/pstack/package.json` (`opencode-pstack`, MIT, exports `./index.ts` and `./rpc`), `index.ts` with `Plugin.define({ id: "pstack", setup })`. Both upstream MIT notices ship under `LICENSES/`. The guide and Benny pack use `"plugins": ["./plugins/pstack"]`. No Cursor CLI or plugin cache.                                                                                                                                                                                                                                |
+| Package / install            | `plugins/pstack/package.json` (`@justjoshn/opencode-pstack`, MIT, exports `./index.ts` and `./rpc`), `index.ts` with `Plugin.define({ id: "pstack", setup })`. Both upstream MIT notices ship under `LICENSES/`. The guide and Benny pack use `"plugins": ["./plugins/pstack"]`. No Cursor CLI or plugin cache.                                                                                                                                                                                                                     |
 | Skill catalog / invocation   | `src/resources.ts` registers every skill under its real `SKILL.md` path and keeps upstream's `disable-model-invocation`. `commands/*.md` name the skill each command attaches; the command runs in the parent session. `/poteto-mode` loads the hidden skill in the current session; `@poteto-mode` is the native mention. Persistent opt-in uses a keyed session instruction removed on exit.                                                                                                                                      |
 | Todos                        | `/setup-pstack`, `/figure-it-out`, `/arena` and `/swarm` check `todowrite` first. Every playbook copies its steps into the native todo list before work.                                                                                                                                                                                                                                                                                                                                                                            |
 | Model configuration          | `pstack/models.json` in the directory `opencode debug paths config` reports (`OPENCODE_CONFIG_DIR`, else `XDG_CONFIG_HOME` or `~/.config`, plus `opencode`). Revision 3 defaults, budget ladder, alias semantics and the xhigh ceiling are unchanged. Writes are atomic and reload the role agents.                                                                                                                                                                                                                                 |

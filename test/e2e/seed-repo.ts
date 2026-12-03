@@ -55,5 +55,4 @@ async function main(argv: string[]) {
   }
 }
 
-// `sh` runs git with ghEnv(): the operator's keyring login, not a token, when OC_PSTACK_E2E_GH_USE_KEYRING=1.
 if (import.meta.main) await main(process.argv.slice(2))

@@ -7,7 +7,6 @@ const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-/** Markdown outside fenced code blocks, one line at a time. */
 function* prose(markdown: string) {
   let fence: string | undefined
   for (const line of markdown.split("\n")) {
@@ -36,32 +35,26 @@ function localLinks(markdown: string) {
   return links
 }
 
-/** Supporting files named in code spans, such as `references/notes.md` or `./scripts/run.ts`. Placeholders are skipped. */
 function supportingPaths(markdown: string) {
   const paths = new Set<string>()
   for (const line of prose(markdown))
     for (const match of line.matchAll(/`([^`\s]+)`/g)) {
       const candidate = match[1]!
       if (/[<>*{}$]/.test(candidate)) continue
-      const supporting = /^(?:\.{1,2}\/|references\/|scripts\/|assets\/|templates\/)/.test(candidate)
+      const supporting = /^(?:\.{1,2}\/|references\/|scripts\/|assets\/|templates\/|playbooks\/)/.test(candidate)
       if (supporting && /\.[A-Za-z0-9]+$/.test(candidate)) paths.add(candidate)
     }
   return paths
 }
 
-/** Skills named for the model to load, written as "the **id** skill" or "the `id` skill". */
 function namedSkills(markdown: string) {
   const ids = new Set<string>()
   for (const line of prose(markdown))
-    for (const match of line.matchAll(/(?:\*\*|`)([a-z0-9]+(?:-[a-z0-9]+)*)(?:\*\*|`) skill\b/g)) ids.add(match[1]!)
+    for (const match of line.matchAll(/(\*\*|`)([a-z0-9]+(?:-[a-z0-9]+)*)\1 skill\b/g)) ids.add(match[2]!)
   return ids
 }
 
-/**
- * Validates a SKILL.md: its ID and metadata, its relative links and supporting paths, and the skills it names. Named
- * skills resolve against `skillRoots`, which default to the directory holding this skill's own directory.
- */
-export async function validateSkill(file: string, skillRoots?: readonly string[]): Promise<string[]> {
+export async function validateSkill(file: string, extraRoots: readonly string[] = []): Promise<string[]> {
   const problems: string[] = []
   const directory = path.dirname(path.resolve(file))
   const id = path.basename(directory)
@@ -104,7 +97,13 @@ export async function validateSkill(file: string, skillRoots?: readonly string[]
   for (const supporting of supportingPaths(body))
     if (!(await stat(path.resolve(directory, supporting)).catch(() => undefined)))
       problems.push(`Supporting path does not exist: ${supporting}`)
-  const roots = skillRoots ?? [path.dirname(directory)]
+  const roots = [
+    ...new Set([
+      path.dirname(directory),
+      path.resolve(import.meta.dir, ".."),
+      ...extraRoots.map((root) => path.resolve(root)),
+    ]),
+  ]
   for (const skill of namedSkills(body)) {
     if (skill === id) continue
     const found = await Promise.all(
@@ -123,12 +122,10 @@ export async function validateSkill(file: string, skillRoots?: readonly string[]
 if (import.meta.main) {
   const [file, ...roots] = process.argv.slice(2)
   if (!file) {
-    console.error("Usage: bun validate.ts <path to SKILL.md> [skill root directory]...")
+    console.error("Usage: bun validate.ts <path to SKILL.md> [extra skill root directory]...")
     process.exit(2)
   }
-  const problems = await validateSkill(file, roots.length > 0 ? roots : undefined).catch((error: Error) => [
-    error.message,
-  ])
+  const problems = await validateSkill(file, roots).catch((error: Error) => [error.message])
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
     process.exit(1)

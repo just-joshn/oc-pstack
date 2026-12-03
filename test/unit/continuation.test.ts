@@ -1,4 +1,3 @@
-/** The idle continuation's decisions (spec section 19), against a context whose transcript the test controls. */
 import { expect, test } from "bun:test"
 import { Message } from "@opencode/ai"
 import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
@@ -46,17 +45,38 @@ test("an armed run gets one continuation per state transition", async () => {
   expect(synthetic[0]!.text).toBe(continuationText({ ...run, wake: { ...run.wake, round: 1 } }))
   expect(synthetic[0]!.metadata).toMatchObject({ source: "pstack", runID: run.id, round: 1 })
 
-  // The round answered with text only: nothing moved, so the next idle stays quiet.
   messages.ses_owner!.push(textRound)
   await continuation.idle("ses_owner", [])
   expect(synthetic).toHaveLength(1)
   expect((await store.getRun(run.id))?.wake.quiet).toContain("made no tool call")
 
-  // A tool call is a transition: the next idle continues.
   messages.ses_owner!.push(toolRound)
   await continuation.idle("ses_owner", [])
   expect(synthetic).toHaveLength(2)
   expect((await store.getRun(run.id))?.wake.round).toBe(2)
+})
+
+test("a quiet run continues after new user input or a worker report, even when the reply is text only", async () => {
+  const { continuation, synthetic, store, run, messages } = await setup()
+  await continuation.idle("ses_owner", [])
+  messages.ses_owner!.push(textRound)
+  await continuation.idle("ses_owner", [])
+  expect((await store.getRun(run.id))?.wake.quiet).toContain("made no tool call")
+
+  messages.ses_owner!.push({ type: "user", text: "keep going" }, textRound)
+  await continuation.idle("ses_owner", [])
+  expect(synthetic).toHaveLength(2)
+
+  messages.ses_owner!.push(textRound)
+  await continuation.idle("ses_owner", [])
+  expect(synthetic).toHaveLength(2)
+  messages.ses_owner!.push(
+    { type: "synthetic", text: "<pstack-worker-result>", metadata: { source: "pstack", runID: run.id, workerID: "w" } },
+    textRound,
+  )
+  await continuation.idle("ses_owner", [])
+  expect(synthetic).toHaveLength(3)
+  expect((await store.getRun(run.id))?.wake.round).toBe(3)
 })
 
 test("nothing is admitted while the session's own work will wake it, or an unlinked worker will report", async () => {
@@ -137,7 +157,7 @@ test("a native wake already queued before a hold cannot cause a tool call", asyn
   expect(admitted.delivery).toBe("queue")
   expect(admitted.prompt.text).toBe("Check CI.")
   const metadata = admitted.metadata
-  expect(metadata?.["pstack-wake"]).toEqual({ runID: run.id, automationID: "aut_a" })
+  expect(metadata?.["pstack-wake"]).toMatchObject({ runID: run.id, automationID: "aut_a" })
   const turn = () =>
     ({
       sessionID: "ses_owner",
@@ -201,6 +221,41 @@ test("a native timer deleted outside pstack does not block a replacement", async
     { id: "aut_native", state: "armed" },
     { id: "aut_replacement", state: "disarmed" },
   ])
+})
+
+test("a wake that cannot be recorded is deleted, and a failed delete is reported with the original error", async () => {
+  const { continuation, ctx, run, automations } = await setup()
+  const context = {
+    signal: new AbortController().signal,
+    tool: {
+      call: () => {
+        automations.push({
+          id: "aut_stray",
+          sessionID: "ses_owner",
+          trigger: { type: "every" },
+          action: { type: "prompt", to: { session: "ses_elsewhere" } },
+        })
+        return Effect.succeed({ output: { id: "aut_stray" } })
+      },
+    },
+  } as unknown as ToolContext
+  const input = { action: "schedule", trigger: { type: "every", every: "1 hour" }, purpose: "stray" } as const
+  const deleteAutomation = ctx.experimental.automation.delete
+  ctx.experimental.automation.delete = async () => {
+    throw new Error("backend unavailable")
+  }
+  const failure = await continuation.schedule(run, input, context).then(
+    () => undefined,
+    (error: unknown) => error,
+  )
+  expect(failure).toBeInstanceOf(AggregateError)
+  expect((failure as Error).message).toContain("original owner session")
+  expect((failure as Error).message).toContain("aut_stray could not be deleted either (backend unavailable)")
+
+  ctx.experimental.automation.delete = deleteAutomation
+  await expect(continuation.schedule(run, input, context)).rejects.toThrow(
+    "A pstack wake must be a prompt to the original owner session.",
+  )
 })
 
 test("deletion stops the run and its workers even when deleting a wake fails", async () => {
@@ -282,5 +337,105 @@ test("the continuation names the run, its goal, predicate and phase, and pstack'
   ])
     expect(text).toContain(line)
   expect(text).toContain("A plateau is not a stop: pivot past it, and never relax the predicate.")
+  expect(text).toContain("Re-read the playbook and verify its gates before acting.")
   expect(text.endsWith("</pstack-continuation>")).toBe(true)
+})
+
+test("only an admitted timer tick blocks overlap, until that tick's execution settles", async () => {
+  const { continuation, run } = await setup()
+  await continuation.record(run, "aut_a", "heartbeat")
+  const wake = (id: string): SessionPrompt => ({
+    sessionID: "ses_owner" as SessionPrompt["sessionID"],
+    messageID: id as SessionPrompt["messageID"],
+    delivery: "steer",
+    metadata: { automation: { id: "aut_a" } },
+    prompt: { text: `pstack wake ${run.id}\nCheck status.` },
+  })
+  await continuation.prepareWake(wake("msg_rejected_later"))
+  const admitted = wake("msg_admitted")
+  await expect(continuation.prepareWake(admitted)).resolves.toBeUndefined()
+  continuation.wakeEnqueued(admitted.sessionID, admitted.messageID, admitted.metadata)
+  continuation.sessionSettled(admitted.sessionID)
+  await expect(continuation.prepareWake(wake("msg_duplicate"))).rejects.toThrow("already active")
+  continuation.wakeDelivered(admitted.sessionID, admitted.messageID)
+  await expect(continuation.prepareWake(wake("msg_duplicate"))).rejects.toThrow("already active")
+  continuation.sessionSettled(admitted.sessionID)
+  const next = wake("msg_next")
+  await expect(continuation.prepareWake(next)).resolves.toBeUndefined()
+  continuation.wakeEnqueued(next.sessionID, next.messageID, next.metadata)
+  continuation.wakeCancelled(next.sessionID, next.messageID)
+  await expect(continuation.prepareWake(wake("msg_after_cancel"))).resolves.toBeUndefined()
+})
+
+test("a racing duplicate that reached the native inbox cannot act after the original tick settles", async () => {
+  const { continuation, run } = await setup()
+  await continuation.record(run, "aut_a", "heartbeat")
+  const tick = (id: string): SessionPrompt => ({
+    sessionID: "ses_owner" as SessionPrompt["sessionID"],
+    messageID: id as SessionPrompt["messageID"],
+    delivery: "queue",
+    metadata: { automation: { id: "aut_a" } },
+    prompt: { text: "Check CI." },
+  })
+  const first = tick("msg_first")
+  const overlap = tick("msg_overlap")
+  await Promise.all([continuation.prepareWake(first), continuation.prepareWake(overlap)])
+  continuation.wakeEnqueued(first.sessionID, first.messageID, first.metadata)
+  continuation.wakeEnqueued(overlap.sessionID, overlap.messageID, overlap.metadata)
+  continuation.wakeDelivered(first.sessionID, first.messageID)
+  continuation.sessionSettled(first.sessionID)
+  const turn = {
+    sessionID: overlap.sessionID,
+    messages: [{ ...Message.user("Check CI."), metadata: overlap.metadata }],
+    tools: { shell: { description: "Run shell", input: { type: "object" } } },
+  } as unknown as SessionContext
+  await continuation.checkQueuedWake(turn)
+  expect(turn.tools).toEqual({})
+  expect(JSON.stringify(turn.messages)).not.toContain("Check CI.")
+})
+
+test("a cancelled wake does not disable an operator request in the same model turn", async () => {
+  const { continuation, store, run } = await setup()
+  await continuation.record(run, "aut_a", "heartbeat")
+  await store.updateRun(run.id, (current) => ({ ...current, status: "held" }))
+  const turn = {
+    sessionID: "ses_owner",
+    messages: [
+      { ...Message.user("Queued timer tick"), metadata: { "pstack-wake": { runID: run.id, automationID: "aut_a" } } },
+      Message.user("Run the check requested by the operator."),
+    ],
+    tools: { shell: { description: "Run shell", input: { type: "object" } } },
+  } as unknown as SessionContext
+  await continuation.checkQueuedWake(turn)
+  expect(Object.keys(turn.tools)).toEqual(["shell"])
+  expect(turn.messages).toEqual([Message.user("Run the check requested by the operator.")])
+})
+
+test("reconcile leaves active runs intact on transient session lookup errors and goalActive propagates unexpected RPC errors", async () => {
+  const { ctx, continuation, store, run } = await setup({ armed: true })
+  ctx.session.get = async () => {
+    throw new Error("temporary storage outage")
+  }
+  await continuation.reconcile()
+  expect((await store.getRun(run.id))?.status).toBe("active")
+
+  Object.assign(ctx, {
+    rpc: () => ({
+      get: async () => {
+        throw { type: "rpc.unavailable", message: "RPC is unavailable" }
+      },
+    }),
+  })
+  await continuation.idle("ses_owner", [])
+  expect((await store.getRun(run.id))?.wake.round).toBe(1)
+
+  const rpcFailure = new Error("unexpected RPC transport failure")
+  Object.assign(ctx, {
+    rpc: () => ({
+      get: async () => {
+        throw rpcFailure
+      },
+    }),
+  })
+  await expect(continuation.idle("ses_owner", [])).rejects.toBe(rpcFailure)
 })

@@ -1,10 +1,3 @@
-/**
- * The installed package, not the checkout (spec section 34 row "Version lock"): pack it, install the tarball into a
- * private folder with its pinned dependencies and load the
- * installed copy into OpenCode 2.4.3.
- *
- * The install downloads the pinned dependencies from the npm registry into a cache under `.tmp/`, never the user's.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -52,7 +45,7 @@ beforeAll(async () => {
   await mkdir(app)
   await writeFile(path.join(app, "package.json"), JSON.stringify({ name: "consumer", private: true, type: "module" }))
   await run("bun", ["add", tarball], app, env())
-  installed = await realpath(path.join(app, "node_modules", "opencode-pstack"))
+  installed = await realpath(path.join(app, "node_modules", "@justjoshn", "opencode-pstack"))
 }, 300_000)
 
 afterAll(async () => {
@@ -166,14 +159,26 @@ test("the shipped authoring adapter checks metadata, supporting files, and cross
   await writeFile(path.join(author, "references", "notes.md"), "Reference\n")
   await writeFile(
     file,
-    "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/notes.md`, then load the **existing** skill.\n",
+    "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/notes.md`, then load the **existing** skill and the **poteto-mode** skill.\n",
   )
   expect(await run("bun", [script, file], work, env())).toContain("Validated")
+  const extra = path.join(work, "extra-skills")
+  await mkdir(path.join(extra, "shared"), { recursive: true })
+  await writeFile(path.join(extra, "shared", "SKILL.md"), "# Shared\n")
+  await writeFile(
+    file,
+    "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/notes.md`, then load the **existing** skill, the **poteto-mode** skill, and the **shared** skill.\n",
+  )
+  await expect(run("bun", [script, file], work, env())).rejects.toThrow(
+    /Named skill is not registered beside this one: shared/,
+  )
+  expect(await run("bun", [script, file, extra], work, env())).toContain("Validated")
+  expect(await run("bun", [script, file, "extra-skills"], work, env())).toContain("Validated")
   await writeFile(
     file,
     "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/gone.md`, then load the `absent` skill.\n",
   )
-  await expect(run("bun", [script, file], work, env())).rejects.toThrow(
+  await expect(run("bun", [script, file, extra], work, env())).rejects.toThrow(
     /Supporting path does not exist: references\/gone\.md[\s\S]*Named skill is not registered beside this one: absent/,
   )
 }, 60_000)
@@ -190,15 +195,25 @@ test("Benny's shipped marker gate only accepts an exact reply from the configure
     user: "BENNY",
     text: "Verified\n[benny:performance] tracker=https://tracker.example/123",
   }
+  const utilityBot = {
+    ts: "1796100001.000250",
+    thread_ts: root,
+    bot_id: "B_UTIL",
+    subtype: "bot_message",
+    text: "Sentry debug link: https://sentry.example/99",
+  }
   const check = async (messages: unknown[]) => {
     await writeFile(file, JSON.stringify({ channel: "SOURCE", messages }))
     return run("bun", [script, file, "SOURCE", root, "BENNY"], work, env())
   }
-  expect(JSON.parse(await check([report, fake]))).toEqual({ status: "absent" })
-  expect(JSON.parse(await check([report, fake, trusted]))).toEqual({
+  expect(JSON.parse(await check([report, fake, utilityBot]))).toEqual({ status: "absent" })
+  expect(JSON.parse(await check([report, fake, utilityBot, trusted]))).toEqual({
     status: "performance",
     tracker: "https://tracker.example/123",
   })
+  await expect(check([report, { ts: "1796100001.000260", thread_ts: root, text: "no author or bot" }])).rejects.toThrow(
+    /invalid/,
+  )
   await expect(check([report, { ...trusted, thread_ts: "1796100002.000100" }])).rejects.toThrow(/invalid/)
   await expect(check([report, { ...trusted, text: "in a sentence [benny:bug]" }])).rejects.toThrow(/invalid/)
   await expect(

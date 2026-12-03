@@ -1,7 +1,3 @@
-/**
- * Opt-in: OC_PSTACK_E2E_OPENAI=1. A private server on the operator's OpenAI access answers a prompt, then runs one
- * read-only /poteto-mode task, to show the real-model path works before the playbook runs.
- */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { at, type Server, startServer, toolCalls } from "../integration/harness.js"
 import { admitPlaybookModel, E2E_MODEL } from "./model.js"

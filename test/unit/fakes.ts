@@ -1,9 +1,7 @@
-/** In-memory stand-ins for the parts of the plugin context the unit tests exercise. */
 import type { Ctx } from "../../plugins/pstack/src/run-state.js"
 
 type Json = Parameters<Ctx["storage"]["set"]>[1]
 
-/** `ctx.storage`: ordered keys, prefix scans with paging, values copied in and out like JSON storage. */
 export class MemoryStorage {
   readonly data = new Map<string, Json>()
   async get(key: string) {
@@ -33,6 +31,7 @@ export interface FakeSession {
   readonly id: string
   readonly parentID?: string
   readonly metadata?: Record<string, unknown>
+  readonly location?: { readonly directory: string }
   readonly model?: { readonly providerID: string; readonly id: string; readonly variant?: string }
 }
 
@@ -43,7 +42,6 @@ export interface FakeMessage {
   readonly content?: ReadonlyArray<{ readonly type: string }>
 }
 
-/** A context whose sessions, transcripts, goals and automations the test controls, recording what the plugin sends. */
 export function fakeCtx(options: {
   readonly storage?: MemoryStorage
   readonly sessions?: readonly FakeSession[]
@@ -66,7 +64,11 @@ export function fakeCtx(options: {
     session: {
       get: async ({ sessionID }: { sessionID: string }) => {
         const session = sessions.get(sessionID)
-        if (!session) throw new Error(`Session not found: ${sessionID}`)
+        if (!session)
+          throw Object.assign(new Error(`Session not found: ${sessionID}`), {
+            _tag: "SessionNotFoundError",
+            sessionID,
+          })
         return session
       },
       context: async ({ sessionID }: { sessionID: string }) => messages[sessionID] ?? [],

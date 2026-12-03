@@ -24,7 +24,6 @@ interface Hunk {
   readonly afterEnd: number
 }
 
-/** Line hunks between `a` and `b` from a longest-common-subsequence table. */
 export function hunks(a: readonly string[], b: readonly string[]): Hunk[] {
   const table = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1))
   for (let i = a.length - 1; i >= 0; i--)

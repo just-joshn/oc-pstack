@@ -9,7 +9,6 @@ import { PstackRpc, release, UPSTREAM_REVISION } from "../../plugins/pstack/src/
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "plugins", "pstack")
 
-/** Every module in this package that a fresh Bun process evaluates when it imports `specifier`. */
 async function packageModules(specifier: string) {
   const script = `await import(${JSON.stringify(specifier)}); console.log(JSON.stringify(Object.keys(require.cache)))`
   const child = Bun.spawn(["bun", "-e", script], { cwd: ROOT, stdout: "pipe", stderr: "pipe" })
@@ -35,7 +34,7 @@ test("importing the ./rpc export evaluates only the contract and the package man
 })
 
 test("the contract reports the package version, the pinned upstream revision and the worker protocol", () => {
-  expect(manifest.name).toBe("opencode-pstack")
+  expect(manifest.name).toBe("@justjoshn/opencode-pstack")
   expect(PstackRpc.id).toBe("pstack")
   expect(UPSTREAM_REVISION).toMatch(/^[0-9a-f]{40}$/)
   expect(release).toEqual({ version: manifest.version, upstream: UPSTREAM_REVISION, workerProtocol: 1 })

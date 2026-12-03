@@ -1,8 +1,3 @@
-/**
- * The permission rules the end-to-end worlds rely on (`test/e2e/world.ts`) keep a model's tools out of the operator's
- * own files. The scripted model makes the calls, so the model's own permission checks apply. The real home folder is
- * stood in for by a folder outside the fixture, so nothing here touches the operator's files.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"

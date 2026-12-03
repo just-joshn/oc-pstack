@@ -1,8 +1,3 @@
-/**
- * Native MCP event watches (spec section 19; section 34 row "Native automation"), against a local stdio MCP server
- * that speaks the 2026-07-28 Events extension (`test/fixtures/mcp-events-server.ts`). The scripted model makes the
- * tool calls, so a watch is created the way an agent creates one: from a tool call in a local session.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { appendFile, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -28,7 +23,6 @@ let requests: string
 beforeAll(async () => {
   server = await startServer({
     config: {
-      // Watching a server's events is the operator's call here, so each new watch raises a permission prompt.
       permissions: [{ action: "opencode_watch_mcp_event", resource: "*", effect: "ask" }],
       mcp: {
         servers: {
@@ -75,7 +69,6 @@ const logged = async () =>
         },
     )
 
-/** Messages delivered into a session that carry this event ID. */
 const deliveries = async (sessionID: string, eventId: string) =>
   (await server.client.session.context({ sessionID })).filter(
     (message) =>
@@ -135,7 +128,6 @@ test("a watch the operator approves delivers its events, pauses and resumes, and
     purpose: "job watch",
     wakePrompt: "A build job finished. REPLY noted",
   })
-  // Authenticated: the tool call raises a permission prompt for this server's events. Refused, no watch exists.
   const refused = await promptAnswering(server, session.id, schedule, () => "reject")
   expect(refused.map((request) => [request.action, request.resources])).toEqual([
     ["opencode_watch_mcp_event", ["jobs"]],
@@ -162,7 +154,6 @@ test("a watch the operator approves delivers its events, pauses and resumes, and
   )
   expect(first && "text" in first ? first.text : "").toContain("A build job finished.")
 
-  // The same event ID again is not a second job.
   await emit("e1", { status: "passed" })
   await new Promise((resolve) => setTimeout(resolve, 2_000))
   await settle(server, [session.id])
@@ -177,11 +168,9 @@ test("a watch the operator approves delivers its events, pauses and resumes, and
   await emit("e3")
   await eventually(async () => ((await deliveries(session.id, "e3")).length > 0 ? true : undefined))
   await settle(server, [session.id])
-  // A paused watch keeps its cursor: once resumed it delivers what arrived during the pause, once.
   expect(await deliveries(session.id, "e2")).toHaveLength(1)
   expect(await deliveries(session.id, "e3")).toHaveLength(1)
 
-  // Completing the run deletes the watch it recorded: the stream is cancelled and nothing more arrives.
   await promptAndWait(server, session.id, call("pstack_run", { action: "complete", reason: "the jobs are handled" }))
   expect(
     (await server.client.experimental.automation.list({ sessionID: session.id })).some(

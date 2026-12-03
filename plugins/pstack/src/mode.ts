@@ -1,21 +1,10 @@
-/**
- * Poteto mode as a session-scoped state (spec section 5).
- *
- *   /poteto-mode <task>   admits the task with the poteto-mode skill attached and opens a run. The plugin keeps
- *                         the mode in force through that run's follow-ups and stops at the run's end.
- *   /poteto-mode --on     attaches the skill to each later prompt, and keeps a durable instruction to load it by ID,
- *                         until --off.
- *   /poteto-mode --off    removes it; OpenCode tells the model at the next step that it no longer applies.
- *
- * The parent keeps its own agent and model. Attachments and the delivery mode pass through. The role
- * lines ride in a second entry (`pstack-models`), the always-applied model rule of spec section 2.
- */
 import { Message } from "@opencode/ai"
+import { isSessionNotFoundError } from "@opencode/client"
 import { Skill } from "@opencode/plugin"
 import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
 import { requireTodo } from "./models.js"
 import { assertSkill, type CommandInput, type CommandSpec, skillRefused, withPromptText } from "./resources.js"
-import { type Ctx, OPEN_STATUSES, type RunRecord, type RunStore } from "./run-state.js"
+import { type Ctx, isRecord, OPEN_STATUSES, type RunRecord, type RunStore } from "./run-state.js"
 
 export const MODE_ENTRY = "pstack-mode"
 export const MODELS_ENTRY = "pstack-models"
@@ -44,10 +33,9 @@ const hasAttachments = (prompt: Prompt) =>
 
 export interface ModeDeps {
   readonly store: RunStore
-  /** The current role lines, rendered for the `pstack-models` entry. */
   readonly modelsText: () => Promise<string>
-  /** Disarms a run's wakes when a newer run or `--off` closes it. */
   readonly onRunClosed: (run: RunRecord) => Promise<void>
+  readonly onRunChanged?: (sessionID: string) => void
 }
 
 export class ModeController {
@@ -60,13 +48,14 @@ export class ModeController {
     return this.ctx.session.instructions.entry.put({ sessionID, key: MODE_ENTRY, value: MODE_INSTRUCTION })
   }
 
-  /** Replace old entries that embedded a bundled copy rather than using the location's current skill. */
   async restorePersistentEntries() {
     for (const { sessionID, record } of await this.deps.store.allModes()) {
       if (record.mode !== "persistent") continue
       await this.deps.store.withModeChange(sessionID, async () => {
         if ((await this.deps.store.getMode(sessionID))?.mode === "persistent") {
-          await this.putModeEntry(sessionID).catch(() => undefined)
+          await this.putModeEntry(sessionID).catch((error: unknown) => {
+            if (!isSessionNotFoundError(error)) throw error
+          })
         }
       })
     }
@@ -110,7 +99,6 @@ export class ModeController {
     return mode
   }
 
-  /** One task under the mode: a run-scoped record and a durable prompt that carries the skill. */
   private async startRun(input: CommandInput, text: string) {
     const sessionID = input.sessionID
     const mode = await this.supersede(sessionID)
@@ -125,6 +113,7 @@ export class ModeController {
         runID: run.id,
         ...(input.delivery === "queue" ? { queued: true } : {}),
       })
+      this.deps.onRunChanged?.(sessionID)
       await this.ensureModelsEntry(sessionID)
       await this.ctx.session.prompt({
         ...prompt,
@@ -161,6 +150,7 @@ export class ModeController {
     const mode = await this.deps.store.getMode(sessionID)
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODE_ENTRY })
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODELS_ENTRY })
+    await this.deps.store.clearModelsEntry(sessionID)
     const run = mode?.runID ? await this.deps.store.getRun(mode.runID) : undefined
     await this.deps.store.putMode(sessionID, { mode: null, ...(run ? { runID: run.id } : {}) })
     if (run?.status === "active") {
@@ -196,30 +186,39 @@ export class ModeController {
     event.prompt.skills = [...(skills ?? []), { id: MODE_SKILL }]
   }
 
-  /** Puts the role lines in the session's instructions. Unchanged text produces no announcement. */
   async ensureModelsEntry(sessionID: string) {
     await this.ctx.session.instructions.entry.put({ sessionID, key: MODELS_ENTRY, value: await this.deps.modelsText() })
+    await this.deps.store.markModelsEntry(sessionID)
   }
 
-  /** After the role file changes, every session with pstack state reads the new lines from its next step. */
   async refreshModelsEntries() {
     const text = await this.deps.modelsText()
-    for (const { sessionID } of await this.deps.store.allModes()) {
+    const modes = await this.deps.store.allModes()
+    const marked = new Set(await this.deps.store.modelsEntrySessions())
+    const sessions = new Set([...modes.map(({ sessionID }) => sessionID), ...marked])
+    const failures: unknown[] = []
+    for (const sessionID of sessions) {
       await this.deps.store.withModeChange(sessionID, async () => {
-        const mode = await this.deps.store.getMode(sessionID)
-        if (!mode) return
-        if (mode.mode === null) {
-          const run = mode.runID ? await this.deps.store.getRun(mode.runID) : undefined
-          if (!run || !OPEN_STATUSES.has(run.status)) return
+        if (!marked.has(sessionID)) {
+          const mode = await this.deps.store.getMode(sessionID)
+          if (!mode) return
+          if (mode.mode === null) {
+            const run = mode.runID ? await this.deps.store.getRun(mode.runID) : undefined
+            if (!run || !OPEN_STATUSES.has(run.status)) return
+          }
         }
-        await this.ctx.session.instructions.entry
-          .put({ sessionID, key: MODELS_ENTRY, value: text })
-          .catch(() => undefined)
+        try {
+          await this.ctx.session.instructions.entry.put({ sessionID, key: MODELS_ENTRY, value: text })
+        } catch (error) {
+          if (isSessionNotFoundError(error)) await this.deps.store.clearModelsEntry(sessionID)
+          else failures.push(error)
+        }
       })
     }
+    if (failures.length === 1) throw failures[0]
+    if (failures.length > 1) throw new AggregateError(failures, "Could not refresh role instructions for all sessions.")
   }
 
-  /** The one-shot run boundary: stop applying the mode once its run completes or stops. */
   endRun(run: RunRecord) {
     return this.deps.store.withModeChange(run.sessionID, async () => {
       const mode = await this.deps.store.getMode(run.sessionID)
@@ -227,7 +226,10 @@ export class ModeController {
       await this.deps.store.putMode(run.sessionID, { mode: null, runID: run.id })
       await this.ctx.session.instructions.entry
         .remove({ sessionID: run.sessionID, key: MODELS_ENTRY })
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          if (!isSessionNotFoundError(error)) throw error
+        })
+      await this.deps.store.clearModelsEntry(run.sessionID)
     })
   }
 
@@ -243,13 +245,7 @@ export class ModeController {
     if (!run || !OPEN_STATUSES.has(run.status)) return
     const attached = event.messages.some((message) => {
       const marker = message.metadata?.["pstack"]
-      return (
-        message.role === "user" &&
-        typeof marker === "object" &&
-        marker !== null &&
-        "runID" in marker &&
-        marker.runID === run.id
-      )
+      return message.role === "user" && isRecord(marker) && marker.runID === run.id
     })
     if (attached && mode.queued) await this.markDelivered(event.sessionID, run.id)
     if (attached || mode.queued) return
@@ -262,7 +258,6 @@ export class ModeController {
     )
   }
 
-  /** OpenCode delivered the queued task: from here, its run's pointer survives compaction. */
   private async markDelivered(sessionID: string, runID: string) {
     await this.deps.store.withModeChange(sessionID, async () => {
       const current = await this.deps.store.getMode(sessionID)
@@ -271,7 +266,6 @@ export class ModeController {
     })
   }
 
-  /** A fork is a new run. It keeps a persistent mode, never the source's run, grants or wakes. */
   async forkHook(sessionID: string) {
     const session = await this.ctx.session.get({ sessionID })
     const source = session.fork?.sessionID ?? session.parentID
@@ -283,7 +277,12 @@ export class ModeController {
       return
     }
     await this.deps.store.removeMode(sessionID)
-    await this.ctx.session.instructions.entry.remove({ sessionID, key: MODE_ENTRY }).catch(() => undefined)
-    await this.ctx.session.instructions.entry.remove({ sessionID, key: MODELS_ENTRY }).catch(() => undefined)
+    await this.ctx.session.instructions.entry.remove({ sessionID, key: MODE_ENTRY }).catch((error: unknown) => {
+      if (!isSessionNotFoundError(error)) throw error
+    })
+    await this.ctx.session.instructions.entry.remove({ sessionID, key: MODELS_ENTRY }).catch((error: unknown) => {
+      if (!isSessionNotFoundError(error)) throw error
+    })
+    await this.deps.store.clearModelsEntry(sessionID)
   }
 }

@@ -12,9 +12,9 @@ Be scientific. Every shipped line traces to runtime evidence. Belt-and-suspender
 4. **Confirm surviving mechanism with runtime evidence** before any `architect` or `interrogate` fan-out.
 5. **Plan fix; architect if crossing function boundary.** If the fix crosses a function boundary, run `architect` first.
 6. **Cheap local test path?** If yes: **tdd: failing test first**, using the **tdd** skill for the failing-test-first cadence. If no (**skip expensive / unclear test**: the test would be expensive, integration-heavy, or unclear): go straight to step 7.
-7. **Delegate implementation; bug-fix model.** Delegate implementation to a subagent using your configured bug-fix model (default `claude-opus-5-5-xhigh-fast`) with a specific scope.
+7. **Delegate implementation; bug-fix model.** Delegate implementation via `pstack_spawn` with `role: "bug-fix"` (default policy target `claude-opus-5-5-xhigh-fast`) with a specific scope.
 8. **Verify on the same surface.** Unit tests show branch behavior, not bug absence.
-9. **Original repro now passes?** If no: **Inconclusive or wrong-surface: flag; not a pass**. If yes: **Stage commits; failing repro before fix when applicable**, so the failing repro lands before the fix in git history. This is the canonical **sequence-verifiable-units** principle skill, the failing test first and the fix on top.
+9. **Original repro now passes?** If no: **Inconclusive or wrong-surface: flag; not a pass** and stop without staging or opening a PR. If yes: **Stage commits; failing repro before fix when applicable**, so the failing repro lands before the fix in git history. This is the canonical **sequence-verifiable-units** principle skill, the failing test first and the fix on top.
 10. Run **Opening a PR**.
 
 **Reply:** what was broken, root cause, fix, how you verified. Paste failing-then-passing repro output verbatim.

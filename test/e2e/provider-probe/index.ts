@@ -1,4 +1,3 @@
-/** Test-only plugin. Record the negotiated effort and speed fields, never headers or prompt content. */
 import { appendFile } from "node:fs/promises"
 import { Plugin } from "@opencode/plugin"
 import { formatRef } from "../../../plugins/pstack/src/models.js"
@@ -20,7 +19,7 @@ function speeds(payload: string): string[] {
         if (!line.startsWith("{")) return []
         const frame = JSON.parse(line)
         const speed = frame.usage?.speed ?? frame.message?.usage?.speed
-        return speed === "fast" || speed === "standard" ? [speed as string] : []
+        return speed === "fast" || speed === "standard" ? [speed] : []
       }),
     ),
   ]

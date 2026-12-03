@@ -1,7 +1,5 @@
-/**
- * The pstack continuation and its native automations (spec section 19; section 34 rows "Loop" and "Native
- * automation"), in a private server with the scripted model. The last test restarts the server on the same data.
- */
+import { mkdir, rm, writeFile } from "node:fs/promises"
+import path from "node:path"
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
 import { Goal } from "@opencode/schema/goal"
 import {
@@ -35,7 +33,6 @@ afterAll(async () => {
 
 const newSession = (title: string) => server.client.session.create({ ...at(server), title })
 
-/** The continuation messages pstack admitted into a session, in order. */
 async function continuations(sessionID: string) {
   return (await server.client.session.context({ sessionID })).filter(
     (message) => message.type === "synthetic" && message.text.startsWith("<pstack-continuation"),
@@ -67,7 +64,6 @@ test("an armed run continues once after a round that used tools, then stays quie
     quiet: "the last continuation made no tool call, so this one waits for new input, a report or a heartbeat",
   })
 
-  // New input that moves the run wakes it again.
   await promptAndWait(
     server,
     session.id,
@@ -128,7 +124,6 @@ test("the continuation stands down while a native /goal drives the session, and 
   )
   expect(await continuations(session.id)).toHaveLength(1)
 
-  // Cleared, the goal no longer drives the session: the next idle after a round that moved continues the run again.
   await server.client.session.command({ sessionID: session.id, name: "goal", text: "clear" })
   await settle(server, [session.id])
   expect(await server.client.rpc(Goal.Definition).get({ sessionID: session.id })).toBeNull()
@@ -145,7 +140,6 @@ test("the continuation stands down while a native /goal drives the session, and 
 test("a recorded automation is deleted when its run completes, and an unknown one is refused", async () => {
   const session = await newSession("automation")
   await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "watch CI" }))
-  // The agent creates heartbeats with the native automation tool; the test makes the same native call.
   const heartbeat = await server.client.experimental.automation.create({
     sessionID: session.id,
     name: "ci heartbeat",
@@ -248,6 +242,42 @@ test("a recorded native timer delivers its original prompt through the run's que
   })
 }, 90_000)
 
+test("an inbox timer blocks another tick until the admitted tick is cancelled or delivered and settled", async () => {
+  const owner = await newSession("timer inbox")
+  await promptAndWait(server, owner.id, call("pstack_run", { action: "start", goal: "check timer inbox" }))
+  const timer = await server.client.experimental.automation.create({
+    sessionID: owner.id,
+    name: "timer inbox",
+    trigger: { type: "at", at: "in 1 hour" },
+    action: { type: "prompt", prompt: "REPLY scheduled timer" },
+  })
+  await promptAndWait(
+    server,
+    owner.id,
+    call("pstack_run", { action: "automation", automation: timer.id, purpose: "inbox test" }),
+  )
+  const tick = (text: string, resume: boolean) =>
+    server.client.session.prompt({ sessionID: owner.id, text, resume, metadata: { automation: { id: timer.id } } })
+  const first = await tick("REPLY cancelled-tick", false)
+  await expect(tick("REPLY duplicate-tick", false)).rejects.toBeDefined()
+  expect((await server.client.session.inbox.list({ sessionID: owner.id })).map((message) => message.id)).toEqual([
+    first.id,
+  ])
+  await server.client.session.inbox.cancel({ sessionID: owner.id, inboxID: first.id })
+  const second = await tick("REPLY delivered-tick", true)
+  expect(second.id).not.toBe(first.id)
+  await settle(server, [owner.id])
+  await tick("REPLY next-tick", true)
+  await settle(server, [owner.id])
+  const history = await server.client.session.context({ sessionID: owner.id })
+  expect(history.filter((message) => message.type === "user").map((message) => message.text)).toEqual([
+    expect.stringContaining("CALL pstack_run"),
+    expect.stringContaining("CALL pstack_run"),
+    "REPLY delivered-tick",
+    "REPLY next-tick",
+  ])
+}, 90_000)
+
 test("deleting a session deletes its run's automations, so nothing wakes a session that is gone", async () => {
   const session = await newSession("deleted")
   await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "babysit" }))
@@ -296,14 +326,17 @@ test("after a restart, persistent mode resumes, earlier grants are flagged and a
     session.id,
     call("pstack_run", { action: "automation", automation: heartbeat.id, purpose: "stack check" }),
   )
-  // Deleted behind pstack's back, while the record still says armed.
   await server.client.experimental.automation.delete({ automationID: heartbeat.id })
+  const roleFile = path.join(server.env.XDG_CONFIG_HOME!, "opencode", "pstack", "models.json")
+  await mkdir(path.dirname(roleFile), { recursive: true })
+  await writeFile(roleFile, "{ not json")
 
   server = await server.restart()
   const status = await eventually(async () => {
     const current = await pstackStatus(server, session.id)
     return current.automations[0]?.state === "disarmed" ? current : undefined
   })
+  await rm(roleFile)
   expect(status.automations[0]).toMatchObject({ id: heartbeat.id, state: "disarmed", reason: "it no longer exists" })
   expect(status.run?.status).toBe("active")
   expect(status.grants).toMatchObject([{ action: "merge", items: ["#7"] }])
@@ -315,7 +348,6 @@ test("after a restart, persistent mode resumes, earlier grants are flagged and a
     "- merge: #7 (recorded before the server restarted; reconfirm with the operator before relying on it)",
   )
 
-  // The mode lives in the session's own instructions and pstack's storage, so the next round still has it.
   expect((await pstackStatus(server, persistent.id)).mode?.mode).toBe("persistent")
   await promptAndWait(server, persistent.id, "REPLY after restart")
   const instructions = server.model.requests

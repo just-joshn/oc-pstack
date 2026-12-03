@@ -1,7 +1,3 @@
-/**
- * Role values to V2 model references (spec section 7; section 34 row "Model selection"): each role, the three budgets,
- * an older role file, aliases, unsupported variants, the fast tier, vendors and families, and rejected models.
- */
 import { describe, expect, test } from "bun:test"
 import { lstat, mkdtemp, readdir, readFile, mkdir, symlink, writeFile } from "node:fs/promises"
 import os, { tmpdir } from "node:os"
@@ -14,6 +10,7 @@ import {
   DEFAULTS_VERSION,
   familyOf,
   formatRef,
+  isRejectedRef,
   type ModelInfoLike,
   PANEL_ROLES,
   parseRoleFile,
@@ -49,7 +46,6 @@ function info(
   }
 }
 
-/** A catalog with Cursor's default families, a fast speed model, an aggregator copy and entries that must not count. */
 const FULL: CatalogModel[] = catalogFrom([
   info("anthropic", "claude-opus-5-5", LADDER),
   info("anthropic", "claude-opus-5-5-fast", LADDER, {
@@ -192,13 +188,11 @@ describe("resolution", () => {
     for (const level of Object.values(BUDGETS))
       expect(ref("bug-fix", { effort: level }).text).toBe(`anthropic/claude-opus-5-5-fast#${level}`)
     expect(ref("bug-fix", { effort: "low" }).text).toBe("anthropic/claude-opus-5-5-fast#low")
-    // gpt-6.1-sol tops out at high: an xhigh job runs at high and says so.
     const capped = ref("bug-fix", { roleFile: roleFile("bug-fix: openai/gpt-6.1-sol#high\n"), effort: "xhigh" })
     expect(capped.text).toBe("openai/gpt-6.1-sol#high")
     expect(capped.notes.join()).toContain(
       "xhigh is not available, so it runs at high, the highest level at or below it",
     )
-    // Panel seats keep their listed level.
     const panel = ref("arena runners", { seat: 1, effort: "low" })
     expect(panel.text).toBe("anthropic/claude-fable-5-2#high")
     expect(panel.notes).toContain("panel seats keep their listed level, so effort was not applied")
@@ -341,6 +335,119 @@ describe("resolution", () => {
     expect(DEFAULTS_VERSION).toBe(3)
     expect(Object.keys(DEFAULTS)).toEqual([...ROLES])
   })
+
+  test("regional Bedrock prefixes preserve vendor identity and Fable panel restrictions", () => {
+    const bedrock = catalogFrom([
+      {
+        providerID: "amazon-bedrock",
+        id: "us.anthropic.claude-opus-5-5",
+        name: "Bedrock Opus",
+        capabilities: { tools: true },
+        variants: [{ id: "high" }, { id: "xhigh" }],
+        enabled: true,
+      },
+      {
+        providerID: "amazon-bedrock",
+        id: "us.anthropic.claude-fable-5-2",
+        name: "Bedrock Fable",
+        capabilities: { tools: true },
+        variants: [{ id: "high" }],
+        enabled: true,
+      },
+    ])
+    expect(bedrock.map((model) => [model.id, model.vendor, model.family])).toEqual([
+      ["us.anthropic.claude-opus-5-5", "anthropic", "claude"],
+      ["us.anthropic.claude-fable-5-2", "anthropic", "claude-fable"],
+    ])
+    const roleFile = parseRoleFile("bug-fix: amazon-bedrock/us.anthropic.claude-fable-5-2#high\n", "/x/models.md")
+    const resolved = resolveRole({ role: "bug-fix", roleFile, catalog: bedrock })
+    expect(resolved.ref?.id).toBe("us.anthropic.claude-opus-5-5")
+    expect(resolved.notes.join("\n")).toContain("outside a panel, Fable requires")
+  })
+
+  test("rejected references are never retried across the fallback chain", () => {
+    const roleFile = parseRoleFile("bug-fix: anthropic/claude-opus-5-5-fast#xhigh\n", "/x/models.md")
+    const resolved = resolveRole({
+      role: "bug-fix",
+      roleFile,
+      catalog: FULL,
+      rejected: new Set(["anthropic/claude-opus-5-5-fast#xhigh"]),
+    })
+    expect(resolved.ref).toEqual({ providerID: "anthropic", id: "claude-opus-5-5", variant: "xhigh" })
+    expect(resolved.notes.join("\n")).toContain("already rejected in this run")
+    expect(() =>
+      resolveRole({
+        model: "anthropic/claude-opus-5-5#xhigh",
+        roleFile: parseRoleFile("", "/x/models.md", false),
+        catalog: FULL,
+        rejected: new Set(["anthropic/claude-opus-5-5#xhigh"]),
+      }),
+    ).toThrow("already rejected")
+  })
+
+  test("excluded parent models are rejected on aliases and skipped in role fallbacks", () => {
+    const parent = { providerID: "openai", id: "gpt-6.1-sol", variant: "high" }
+    const rejected = new Set(["openai/gpt-6.1-sol#high"])
+    expect(() =>
+      resolveRole({
+        model: "inherit-parent",
+        roleFile: emptyFile,
+        catalog: FULL,
+        parent,
+        rejected,
+      }),
+    ).toThrow("already rejected")
+    expect(() =>
+      resolveRole({
+        model: "auto",
+        roleFile: emptyFile,
+        catalog: FULL,
+        parent,
+        rejected,
+      }),
+    ).toThrow("already rejected")
+
+    const roleAlias = resolveRole({
+      role: "bug-fix",
+      roleFile: roleFile("bug-fix: inherit-parent\n"),
+      catalog: FULL,
+      parent,
+      rejected,
+    })
+    expect(roleAlias.ref && formatRef(roleAlias.ref)).toBe("anthropic/claude-opus-5-5-fast#xhigh")
+    expect(roleAlias.notes.join("\n")).toContain("already rejected in this run")
+  })
+
+  test("bare provider/model exclusions block every variant of that model while #variant excludes only that variant", () => {
+    const xhigh = { providerID: "anthropic", id: "claude-opus-5-5", variant: "xhigh" }
+    const high = { providerID: "anthropic", id: "claude-opus-5-5", variant: "high" }
+    expect(isRejectedRef(xhigh, new Set(["anthropic/claude-opus-5-5#xhigh"]))).toBe(true)
+    expect(isRejectedRef(high, new Set(["anthropic/claude-opus-5-5#xhigh"]))).toBe(false)
+    expect(isRejectedRef(xhigh, new Set(["anthropic/claude-opus-5-5"]))).toBe(true)
+    expect(isRejectedRef(high, new Set(["anthropic/claude-opus-5-5"]))).toBe(true)
+  })
+
+  test("a toggle-only thinking model does not require a variant in the role file", () => {
+    const toggleCatalog = catalogFrom([
+      {
+        providerID: "custom",
+        id: "toggle-model",
+        name: "Toggle",
+        capabilities: { tools: true },
+        variants: [{ id: "thinking" }],
+        enabled: true,
+      },
+    ])
+    const roles = Object.fromEntries(ROLES.map((role) => [role, ["custom/toggle-model"]]))
+    expect(validateRoles(roles, toggleCatalog)).toEqual([])
+    expect(validateRoles({ ...roles, "bug-fix": ["custom/toggle-model#thinking"] }, toggleCatalog)).toEqual([
+      {
+        role: "bug-fix",
+        value: "custom/toggle-model#thinking",
+        problem: "uses variant thinking, which cannot be checked against the xhigh ceiling",
+      },
+    ])
+  })
 })
 
 describe("writing", () => {
@@ -414,5 +521,10 @@ describe("writing", () => {
     await symlink(elsewhere, linked)
     await expect(writeRoleFile(linked, "evil\n")).rejects.toThrow("is a symbolic link")
     expect(await readFile(elsewhere, "utf8")).toBe("keep\n")
+  })
+
+  test("parseRoleFile fails fast on malformed models.json", () => {
+    expect(() => parseRoleFile("{not json", "/tmp/models.json")).toThrow("is not valid JSON")
+    expect(() => parseRoleFile('{"budget":"small"}', "/tmp/models.json")).toThrow("must contain a roles object")
   })
 })

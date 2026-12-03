@@ -1,5 +1,6 @@
 import { Schema } from "effect"
-import type { Ctx, RunStore } from "./run-state.js"
+import { canonicalPath } from "./models.js"
+import { type Ctx, getSessionIfFound, type RunStore } from "./run-state.js"
 import { isBusy, type Workers } from "./workers.js"
 
 const HistoryInput = Schema.Struct({
@@ -60,9 +61,17 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
             )
             cursor = page.cursor.next ?? undefined
           } while (cursor)
-          // A worktree's parent can live in a different directory. Include all known workers of this project's roots.
           const sessionIDs = new Set(sessions.map((session) => session.id))
-          const runs = (await store.allRuns()).filter((run) => sessionIDs.has(run.sessionID))
+          const allRuns = await store.allRuns()
+          const runs = []
+          for (const run of allRuns) {
+            if (sessionIDs.has(run.sessionID)) {
+              runs.push(run)
+              continue
+            }
+            const owner = await getSessionIfFound(ctx, run.sessionID)
+            if (owner?.projectID === projectID) runs.push(run)
+          }
           const recorded = (await Promise.all(runs.map((run) => store.listWorkers(run.id)))).flat()
           const recent = new Map<string, number>()
           for (const session of sessions)
@@ -85,27 +94,37 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
         if (input.action === "context" && input.sessionID) {
           const worker = await store.workerForSession(input.sessionID)
           if (worker?.host) {
-            const run = await store.getRun(worker.runID)
-            const owner = run ? await ctx.session.get({ sessionID: run.sessionID }).catch(() => undefined) : undefined
-            if (
-              worker.parentID !== caller.id &&
-              (owner?.projectID !== projectID || owner.location.directory !== caller.location.directory)
-            )
-              throw new Error("The host session was not recorded by this project and directory.")
+            if (worker.parentID !== caller.id) {
+              const run = await store.getRun(worker.runID)
+              const owner = run ? await getSessionIfFound(ctx, run.sessionID) : undefined
+              if (owner?.projectID !== projectID) throw new Error("The host session was not recorded by this project.")
+            }
             if (input.directory && input.directory !== worker.directory)
               throw new Error("The host worker is at a different directory.")
             return { content: JSON.stringify(await workers.remoteContext(worker)) }
           }
         }
-        if (directory !== caller.location.directory) {
-          const inventory = await ctx.worktree.list({ projectID })
-          if (!inventory.some((entry) => entry.directory === directory))
-            throw new Error("The directory is not a recorded checkout of the calling project.")
+        const canonicalDirectory = await canonicalPath(directory)
+        const canonicalCaller = await canonicalPath(caller.location.directory)
+        let scopedDirectory = directory
+        if (canonicalDirectory !== canonicalCaller) {
+          const findDirectory = async () => {
+            const inventory = await ctx.worktree.list({ projectID })
+            const paths = await Promise.all(inventory.map((entry) => canonicalPath(entry.directory)))
+            return inventory[paths.indexOf(canonicalDirectory)]?.directory
+          }
+          let match = await findDirectory()
+          if (match === undefined) {
+            await ctx.worktree.refresh({ projectID })
+            match = await findDirectory()
+          }
+          if (match === undefined) throw new Error("The directory is not a recorded checkout of the calling project.")
+          scopedDirectory = match
         }
         if (input.action === "list") {
           const page = await ctx.session.list({
             project: projectID,
-            directory,
+            directory: scopedDirectory,
             order: "desc",
             limit: 50,
             ...(input.search ? { search: input.search } : {}),
@@ -113,18 +132,28 @@ export function registerHistoryTool(ctx: Ctx, store: RunStore, workers: Workers)
           return {
             content: JSON.stringify({
               data: page.data.filter(
-                (session) => session.projectID === projectID && session.location.directory === directory,
+                (session) => session.projectID === projectID && session.location.directory === scopedDirectory,
               ),
             }),
           }
         }
         if (!input.sessionID) throw new Error("context needs a sessionID.")
         const run = await store.runForSession(ctx, caller.id)
-        const worker = run ? await store.getWorker(run.id, input.sessionID) : undefined
-        const recorded = worker !== undefined && (worker.parentID === caller.id || run?.sessionID === caller.id)
+        const worker =
+          (run ? await store.getWorker(run.id, input.sessionID) : undefined) ??
+          (await store.workerForSession(input.sessionID))
+        let recorded =
+          worker !== undefined &&
+          (worker.parentID === caller.id || (run?.sessionID === caller.id && worker.runID === run.id))
+        if (!recorded && worker) {
+          const workerRun = await store.getRun(worker.runID)
+          const workerOwner = workerRun ? await getSessionIfFound(ctx, workerRun.sessionID) : undefined
+          if (workerOwner?.projectID === projectID) recorded = true
+        }
         const session = await ctx.session.get({ sessionID: input.sessionID })
         const related = session.parentID === caller.id || recorded
-        if ((!recorded && session.projectID !== projectID) || (!related && session.location.directory !== directory))
+        const sameDir = (await canonicalPath(session.location.directory)) === canonicalDirectory
+        if ((!recorded && session.projectID !== projectID) || (!related && !sameDir))
           throw new Error("The session is outside the calling project's requested directory and recorded workers.")
         return { content: JSON.stringify(await ctx.session.context({ sessionID: session.id })) }
       },

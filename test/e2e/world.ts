@@ -28,7 +28,6 @@ export { E2E_MODEL }
 let installed: Promise<string> | undefined
 let installFolder: string | undefined
 
-/** Packs this checkout and installs the tarball into a private folder once per process. */
 export function installedPackage() {
   installed ??= (async () => {
     const work = await realpath(await mkdtemp(path.join(tmpdir(), "oc-pstack-e2e-pkg-")))
@@ -58,19 +57,17 @@ export function installedPackage() {
       JSON.stringify({ name: "e2e-consumer", private: true, type: "module" }),
     )
     await run("bun", ["add", tarball], app, env)
-    return realpath(path.join(app, "node_modules", "opencode-pstack"))
+    return realpath(path.join(app, "node_modules", "@justjoshn", "opencode-pstack"))
   })()
   return installed
 }
 
-/** Removes the installed package folder, once no world uses it. */
 export async function disposeInstalledPackage() {
   if (installFolder) await rm(installFolder, { recursive: true, force: true })
   installFolder = undefined
   installed = undefined
 }
 
-/** Every role on the chosen model, at or below the levels the fixture asks for. */
 function e2eRoles(variants: readonly string[]): Record<string, string[]> {
   const model = playbookModel()
   const base = `${model.providerID}/${model.id}`
@@ -111,7 +108,6 @@ async function confinedGitHub(root: string) {
     ].join("\n"),
   )
   await chmod(wrapper, 0o755)
-  // Force the disposable GitHub fixture to exercise the recorded gh path.
   await writeFile(path.join(bin, "origin"), "#!/bin/sh\nexit 127\n", { mode: 0o755 })
   const helper = path.join(bin, "git-credential-e2e")
   // The keyring item is found only under the operator's real HOME, so the real gh alone runs with it.
@@ -142,15 +138,11 @@ export function confinementPermissions(realHome: string) {
 }
 
 export interface WorldOptions {
-  /** Files committed on top of the clone before the run, such as a prepared trail. */
   readonly projectFiles?: Record<string, string>
-  /** Extra permission rules, after the confinement rules. */
   readonly permissions?: ReadonlyArray<Record<string, unknown>>
-  /** Extra top-level config, such as MCP servers. */
   readonly config?: Record<string, unknown>
   readonly env?: (root: string) => Record<string, string>
   readonly roles?: Record<string, string[]>
-  /** Add a second private OpenCode server for playbooks that require a remote host. */
   readonly remote?: boolean
 }
 

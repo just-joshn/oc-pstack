@@ -1,15 +1,18 @@
-/**
- * Worker placement and lifecycle paths OpenCode 2.4.3 never takes on its own (spec sections 8 and 35): a move it admits
- * but does not apply in time, a move it refuses, a round that ends before its record exists, and a spawn a restart cut
- * short. The context is a fake whose sessions and transcripts the test controls; checkouts are real git worktrees.
- */
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
 import { mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { Effect } from "effect"
+import { release } from "../../plugins/pstack/src/rpc.js"
 import { boot, type Ctx, RunStore, type WorkerRecord } from "../../plugins/pstack/src/run-state.js"
-import { finishedRound, relayMessageID, type TranscriptMessage, Workers } from "../../plugins/pstack/src/workers.js"
+import {
+  finishedRound,
+  type HostOption,
+  isModelRejection,
+  relayMessageID,
+  type TranscriptMessage,
+  Workers,
+} from "../../plugins/pstack/src/workers.js"
 import { MemoryStorage } from "./fakes.js"
 
 let root: string
@@ -35,7 +38,6 @@ beforeAll(async () => {
   await git(project, "init", "-q", "-b", "main")
   await git(project, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "add", ".")
   await git(project, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "init")
-  // The role file is read from XDG_CONFIG_HOME; point it at an empty folder, never the user's own.
   savedConfigHome = process.env.XDG_CONFIG_HOME
   process.env.XDG_CONFIG_HOME = path.join(root, "config")
 })
@@ -62,7 +64,6 @@ function world(move: Move) {
     synthetic: [] as Array<{ sessionID: string; id?: string; text: string }>,
     tools: [] as Array<{ name: string; input: Record<string, unknown> }>,
     worktreesRemoved: [] as string[],
-    /** The request options each placement call received, by call. */
     options: [] as Array<{ call: string; signal: AbortSignal | undefined }>,
   }
   sessions.set("ses_parent", {
@@ -76,7 +77,11 @@ function world(move: Move) {
     session: {
       get: async ({ sessionID }: { sessionID: string }) => {
         const session = sessions.get(sessionID)
-        if (!session) throw new Error(`Session not found: ${sessionID}`)
+        if (!session)
+          throw Object.assign(new Error(`Session not found: ${sessionID}`), {
+            _tag: "SessionNotFoundError",
+            sessionID,
+          })
         return session
       },
       create: async (input: Record<string, unknown>, options?: { signal?: AbortSignal }) => {
@@ -112,7 +117,11 @@ function world(move: Move) {
         transcripts[input.sessionID]?.push({ id: `msg_user_${log.prompted.length}`, type: "user" })
       },
       context: async ({ sessionID }: { sessionID: string }) => {
-        if (!sessions.has(sessionID)) throw new Error(`Session not found: ${sessionID}`)
+        if (!sessions.has(sessionID))
+          throw Object.assign(new Error(`Session not found: ${sessionID}`), {
+            _tag: "SessionNotFoundError",
+            sessionID,
+          })
         return transcripts[sessionID] ?? []
       },
       synthetic: async (input: { sessionID: string; id?: string; text: string }) => {
@@ -231,18 +240,24 @@ test("a move OpenCode admits but does not apply in time falls back to an indepen
   }
   const [linked, independent] = w.log.created
   const target = result.metadata.directory as string
-  // The linked child is removed before it ever got a brief, so a late move cannot start a second copy.
   expect(w.log.removed).toEqual([linked!.id as string])
   expect(w.log.tools).toEqual([])
   expect(await w.store.workerForSession(linked!.id as string)).toMatchObject({
     state: "removed",
     reason: "its move into the checkout was not confirmed in time",
   })
-  // The independent session starts at the target with the parent's rules plus the checkout rules, and no parent link.
   expect(independent!.parentID).toBeUndefined()
   expect(independent!.location).toEqual({ directory: target })
   expect(independent!.metadata).toEqual({
-    pstack: { runID: result.metadata.runID, parentID: "ses_parent", readOnly: false, directory: target },
+    pstack: {
+      runID: result.metadata.runID,
+      parentID: "ses_parent",
+      ownerID: "ses_parent",
+      depth: 1,
+      remote: false,
+      readOnly: false,
+      directory: target,
+    },
   })
   expect(independent!.permissions).toEqual([
     { action: "shell", resource: "*", effect: "ask" },
@@ -271,7 +286,6 @@ test("placement passes the tool's cancellation signal to the session requests it
   await w.workers().spawn(spawnInput({ worktree: true }), w.context)
   const signal = (w.context as unknown as { signal: AbortSignal }).signal
   expect(w.log.options).toEqual([
-    // A cancelled create could leave a worktree whose directory pstack never learns, so it checks the signal around it.
     { call: "worktree.create", signal: undefined },
     { call: "session.create", signal },
     { call: "session.move", signal },
@@ -295,10 +309,15 @@ test("a move OpenCode refuses fails the spawn, removes the child and the worktre
   })
 })
 
-test("a ref that does not resolve removes the worktree the spawn created", async () => {
+test("a ref that does not resolve fails before creating a worktree, and a wrong SHA removes the created worktree", async () => {
   const w = world("apply")
   await expect(w.workers().spawn(spawnInput({ worktree: true, ref: "no-such-ref" }), w.context)).rejects.toThrow(
     "no-such-ref does not resolve to a commit",
+  )
+  expect(w.log.worktreesRemoved).toHaveLength(0)
+  expect(w.log.created).toEqual([])
+  await expect(w.workers().spawn(spawnInput({ worktree: true, sha: "0".repeat(40) }), w.context)).rejects.toThrow(
+    "expected 0000000000000000000000000000000000000000",
   )
   expect(w.log.worktreesRemoved).toHaveLength(1)
   expect(w.log.created).toEqual([])
@@ -316,7 +335,6 @@ test("an independent worker's rounds reach its parent exactly once, however many
   w.transcripts[worker]!.push(...finished("first report", "msg_idle_1"))
   await workers.onEvent(event("session.execution.succeeded", "evt_2"))
   await workers.onEvent(event("session.execution.succeeded", "evt_2"))
-  // A new process reconciles the same records: nothing is delivered twice.
   await w.workers().reconcile([(await w.store.getRun(record.runID))!])
   expect(w.log.synthetic).toHaveLength(1)
   expect(w.log.synthetic[0]).toMatchObject({
@@ -325,7 +343,6 @@ test("an independent worker's rounds reach its parent exactly once, however many
     text: `<pstack-worker-result session="${worker}" state="idle">\nfirst report\n</pstack-worker-result>`,
   })
 
-  // A follow-up round, then a failed one, each reported once with its own state.
   w.transcripts[worker]!.push({ id: "msg_user_2", type: "user" }, ...finished("second report", "msg_idle_2"))
   await workers.onEvent(event("session.execution.started", "evt_3"))
   await workers.onEvent(event("session.execution.succeeded", "evt_4"))
@@ -341,6 +358,133 @@ test("an independent worker's rounds reach its parent exactly once, however many
     `<pstack-worker-result session="${worker}" state="failed">\n(The worker ended without a reply.)\n(The round ended with an error: provider overloaded)\n</pstack-worker-result>`,
   ])
   expect((await w.store.workerForSession(worker))?.state).toBe("failed")
+})
+
+test("a failed exclusion write is visible to the parent even though the unlinked worker settles", async () => {
+  const w = world("apply")
+  const run = await w.store.createRun("ses_parent")
+  const workerID = "ses_independent"
+  const error = { type: "ModelNotFoundError", message: "No such model" }
+  await w.store.putWorker({
+    id: workerID,
+    runID: run.id,
+    parentID: "ses_parent",
+    agent: "general",
+    description: "run the check",
+    placement: "independent",
+    linked: false,
+    model: "scripted/retired",
+    state: "running",
+    created: 1,
+    updated: 1,
+  })
+  w.sessions.set(workerID, { id: workerID })
+  w.transcripts[workerID] = [
+    { type: "user", id: "msg_prompt" },
+    { type: "idle", id: "msg_done", outcome: "failed", error },
+  ]
+  const failure = new Error("storage unavailable")
+  const record = spyOn(w.store, "recordRejectedModel").mockRejectedValueOnce(failure)
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  try {
+    await w
+      .workers()
+      .onEvent({ id: "evt_failed", type: "session.execution.failed", created: 2, data: { sessionID: workerID, error } })
+    const settled = await w.store.getWorker(run.id, workerID)
+    expect(settled?.state).toBe("failed")
+    expect(settled?.notes?.join("\n")).toContain(failure.message)
+    expect(w.log.synthetic[0]?.text).toContain(failure.message)
+  } finally {
+    warn.mockRestore()
+    record.mockRestore()
+  }
+})
+
+test("an unlinked worker still reports its execution error when the transcript is unavailable", async () => {
+  const w = world("never")
+  const workers = w.workers()
+  await workers.spawn(spawnInput({ worktree: true }), w.context)
+  const sessionID = String(w.log.created.at(-1)?.id)
+  const context = w.ctx.session.context
+  w.ctx.session.context = async () => {
+    throw new Error("transcript unavailable")
+  }
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  const event = {
+    id: "evt_failed",
+    type: "session.execution.failed",
+    created: 1_796_000_000_001,
+    data: { sessionID, error: { type: "provider.invalid-request", message: "provider refused the request" } },
+  }
+  try {
+    await workers.onEvent(event)
+    expect(w.log.synthetic[0]?.text).toContain("provider refused the request")
+    expect(w.log.synthetic[0]?.text).toContain("transcript unavailable")
+    expect((await w.store.workerForSession(sessionID))?.state).toBe("failed")
+  } finally {
+    w.ctx.session.context = context
+    warn.mockRestore()
+  }
+  w.transcripts[sessionID]!.push(...finished("late transcript", "msg_late", "failed"))
+  await workers.onEvent(event)
+  expect(w.log.synthetic).toHaveLength(1)
+})
+
+test("model rejections require specific structured codes, not prose or generic HTTP status", () => {
+  const envelope = (code: string) => ({ body: JSON.stringify({ error: { code } }) })
+  expect(isModelRejection({ type: "provider.invalid-request", status: 404, message: "Model not found" })).toBe(false)
+  expect(
+    isModelRejection({ type: "provider.invalid-request", status: 400, response: envelope("model_not_found") }),
+  ).toBe(true)
+  expect(
+    isModelRejection({ type: "provider.invalid-request", status: 503, response: envelope("model_not_found") }),
+  ).toBe(false)
+  expect(
+    isModelRejection({ type: "provider.invalid-request", status: 400, response: envelope("context_length_exceeded") }),
+  ).toBe(false)
+  expect(isModelRejection({ type: "provider.invalid-request", message: "The model service is unavailable" })).toBe(
+    false,
+  )
+})
+
+test("a linked worker can record a structured model rejection without rereading the transcript", async () => {
+  const w = world("apply")
+  w.sessions.set("ses_parent", { ...w.sessions.get("ses_parent"), model: { providerID: "scripted", id: "retired" } })
+  const workers = w.workers()
+  await workers.spawn(spawnInput({ readOnly: true }), w.context)
+  const id = String(w.log.created[0]?.id)
+  const worker = (await w.store.workerForSession(id))!
+  w.ctx.session.context = async () => {
+    throw new Error("transcript unavailable")
+  }
+  await workers.onEvent({
+    id: "evt_failed",
+    created: 2,
+    type: "session.execution.failed",
+    data: {
+      sessionID: id,
+      error: {
+        type: "provider.invalid-request",
+        status: 400,
+        response: { body: '{"error":{"code":"model_not_found"}}' },
+      },
+    },
+  })
+  expect((await w.store.getRun(worker.runID))?.rejectedModels).toEqual(["scripted/retired"])
+  expect((await w.store.getWorker(worker.runID, id))?.state).toBe("failed")
+})
+
+test("a new worker cannot silently inherit a rejected model from its agent or parent", async () => {
+  for (const source of ["agent", "parent"]) {
+    const w = world("apply")
+    const model = { providerID: "scripted", id: "retired" }
+    if (source === "parent") w.sessions.set("ses_parent", { ...w.sessions.get("ses_parent"), model })
+    else w.ctx.agent.get = (async () => ({ data: { mode: "subagent", model } })) as unknown as Ctx["agent"]["get"]
+    await expect(
+      w.workers().spawn(spawnInput({ readOnly: true, exclude: ["scripted/retired"] }), w.context),
+    ).rejects.toThrow("already rejected")
+    expect(w.log.created).toEqual([])
+  }
 })
 
 test("a round that finished while no process watched is relayed when the next one starts", async () => {
@@ -431,6 +575,12 @@ test("a read-only worker's session denies the OpenCode tools that change state w
     "opencode_artifact_create",
     "automation_create",
     "browser",
+    "cd",
+    "machine_unforward",
+    "console_watch_watch",
+    "console_watch_unwatch",
+    "opencode_session_search",
+    "opencode_session_read",
   ])
     expect(rules).toContainEqual({ action, resource: "*", effect: "deny" })
 
@@ -502,6 +652,141 @@ test("the next process removes a spawn an earlier one cut short before the brief
   expect(await w.store.workerForSession("ses_gone")).toMatchObject({ state: "lost", reason: "its session is gone" })
 })
 
+test("a transient lookup failure keeps an interrupted spawn for the next start instead of orphaning its worktree", async () => {
+  const w = world("apply")
+  const run = await w.store.createRun("ses_parent")
+  w.sessions.set("ses_cut", {
+    id: "ses_cut",
+    projectID: "prj",
+    parentID: "ses_parent",
+    location: { directory: project },
+  })
+  w.transcripts.ses_cut = []
+  await w.store.putWorker({
+    id: "ses_cut",
+    runID: run.id,
+    parentID: "ses_parent",
+    agent: "general",
+    description: "d",
+    placement: "worktree",
+    linked: true,
+    state: "placed",
+    boot: "earlier-process",
+    createdWorktree: true,
+    directory: path.join(root, "cut-wt"),
+    created: 1,
+    updated: 1,
+  })
+  const get = w.ctx.session.get
+  w.ctx.session.get = (async (input: { sessionID: string }) => {
+    if (input.sessionID === "ses_parent") throw new Error("storage busy")
+    return get(input)
+  }) as typeof get
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  try {
+    await w.workers().reconcile([run])
+  } finally {
+    w.ctx.session.get = get
+    warn.mockRestore()
+  }
+  expect((await w.store.workerForSession("ses_cut"))?.state).toBe("placed")
+  expect(w.log.removed).toEqual([])
+  expect(w.log.worktreesRemoved).toEqual([])
+
+  await w.workers().reconcile([run])
+  expect(w.log.removed).toEqual(["ses_cut"])
+  expect(w.log.worktreesRemoved).toEqual([path.join(root, "cut-wt")])
+  expect((await w.store.workerForSession("ses_cut"))?.state).toBe("removed")
+})
+
+test("the next process removes a remote spawn an earlier one cut short, and retries when the host refuses", async () => {
+  const w = world("apply")
+  const removed: string[] = []
+  const worktreesRemoved: string[] = []
+  let hostDown = true
+  const spy = mockRemoteClient(() => ({
+    session: {
+      remove: async ({ sessionID }: { sessionID: string }) => {
+        if (hostDown) throw new Error("host unreachable")
+        removed.push(sessionID)
+      },
+    },
+    worktree: {
+      remove: async ({ directory }: { directory: string }) => {
+        worktreesRemoved.push(directory)
+      },
+    },
+  }))
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  try {
+    const run = await w.store.createRun("ses_parent")
+    await w.store.putWorker({
+      id: "ses_remote_cut",
+      runID: run.id,
+      parentID: "ses_parent",
+      agent: "general",
+      description: "d",
+      placement: "host",
+      linked: false,
+      host: { name: "box", url: "https://box.invalid" },
+      directory: "/srv/box-wt",
+      projectID: "prj_remote",
+      createdWorktree: true,
+      state: "pending",
+      boot: "earlier-process",
+      created: 1,
+      updated: 1,
+    })
+    const workers = new Workers(w.ctx, {
+      store: w.store,
+      options: { hosts: [{ name: "box", url: "https://box.invalid", directory: "/srv/box" }], subagentDepth: 2 },
+      ensureRun: (sessionID) => w.store.createRun(sessionID),
+      location: async (_, agentID) => ({
+        agent: (await w.ctx.agent.get({ agentID })).data,
+        models: await w.ctx.model.list(),
+      }),
+    })
+    await workers.reconcile([run])
+    expect((await w.store.workerForSession("ses_remote_cut"))?.state).toBe("pending")
+
+    hostDown = false
+    await workers.reconcile([run])
+    expect(removed).toEqual(["ses_remote_cut"])
+    expect(worktreesRemoved).toEqual(["/srv/box-wt"])
+    expect(await w.store.workerForSession("ses_remote_cut")).toMatchObject({
+      state: "removed",
+      reason: "its spawn was interrupted before the brief",
+    })
+  } finally {
+    spy.mockRestore()
+    warn.mockRestore()
+  }
+})
+
+test("a native child whose session or transcript cannot be read after spawn is reported as unconfirmed, not silently running", async () => {
+  const w = world("apply")
+  const { context, get } = w.ctx.session
+  const result = (await w.workers().spawn(spawnInput({ readOnly: true }), {
+    ...(w.context as object),
+    tool: {
+      call: (_: string, input: { sessionID: string }) => {
+        w.ctx.session.context = async () => {
+          throw new Error("transcript store offline")
+        }
+        w.ctx.session.get = (async (request: { sessionID: string }) => {
+          if (request.sessionID === input.sessionID) throw new Error("session store offline")
+          return get(request)
+        }) as typeof get
+        return Effect.succeed({ content: "started", metadata: { sessionID: input.sessionID, status: "running" } })
+      },
+    },
+  } as never)) as { content: string }
+  Object.assign(w.ctx.session, { context, get })
+  expect(result.content).toContain("transcript store offline")
+  expect(result.content).toContain("recorded as running")
+  expect(result.content).toContain("confirm its model (session store offline)")
+})
+
 test("a finished round is the first idle after the newest prompt, with the reply before it", () => {
   const moveOnly: TranscriptMessage[] = [
     { id: "m1", type: "location-switched" },
@@ -526,4 +811,574 @@ test("a finished round is the first idle after the newest prompt, with the reply
     { id: "m8", type: "idle", outcome: "interrupted", time: { created: 8 } },
   ]
   expect(finishedRound(interrupted)).toEqual({ id: "m8", created: 8, state: "interrupted", reply: "" })
+})
+
+test("checkout resolves relative revisions once in the parent checkout when creating a worktree", async () => {
+  const repo = path.join(root, "relative-rev-repo")
+  await Bun.write(path.join(repo, "file.txt"), "one\n")
+  await git(repo, "init", "-q", "-b", "main")
+  const commit = async (content: string, message: string) => {
+    await Bun.write(path.join(repo, "file.txt"), content)
+    await git(repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "add", ".")
+    await git(repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+  }
+  const c1 = await commit("one\n", "one")
+  const c2 = await commit("two\n", "two")
+  const c3 = await commit("three\n", "three")
+  expect(c1).not.toBe(c2)
+  expect(c2).not.toBe(c3)
+
+  const w = world("apply")
+  w.sessions.set("ses_parent", {
+    id: "ses_parent",
+    projectID: "prj",
+    location: { directory: repo },
+    permissions: [{ action: "shell", resource: "*", effect: "ask" }],
+  })
+  const origWorktreeCreate = w.ctx.worktree.create
+  w.ctx.worktree.create = async (input: { branch?: string }, options?: { signal?: AbortSignal }) => {
+    if (!input.branch) return origWorktreeCreate(input as never, options)
+    const directory = path.join(root, `wt-rel-${++worktrees}`)
+    await git(repo, "worktree", "add", "-q", "--detach", directory, input.branch)
+    return { directory }
+  }
+  const result = (await w.workers().spawn(spawnInput({ worktree: true, ref: "HEAD~1" }), w.context)) as {
+    metadata: Record<string, unknown>
+  }
+  expect(result.metadata.sha).toBe(c2)
+  expect(await git(String(result.metadata.directory), "rev-parse", "HEAD")).toBe(c2)
+})
+
+const mockRemoteClient = (factory: (host: HostOption) => unknown) =>
+  spyOn(Workers.prototype as unknown as { client: (host: HostOption) => unknown }, "client").mockImplementation(factory)
+
+test("completing a run holds idle remote workers recursively without prompting idle sessions", async () => {
+  const w = world("apply")
+  const interrupts: Array<{ sessionID: string; resume?: boolean }> = []
+  const remoteControls: Array<Record<string, unknown>> = []
+  ;(
+    w.ctx.session as unknown as { interrupt: (input: { sessionID: string; resume?: boolean }) => Promise<void> }
+  ).interrupt = async (input) => {
+    interrupts.push(input)
+  }
+
+  const fakeRemoteClient = (hostUrl: string) => ({
+    session: {
+      interrupt: async (input: { sessionID: string; resume?: boolean }) => {
+        interrupts.push(input)
+      },
+      synthetic: async (input: { sessionID: string; text: string }) => {
+        w.log.synthetic.push(input)
+      },
+    },
+    experimental: {
+      job: {
+        list: async () => [],
+        cancel: async () => undefined,
+      },
+    },
+    rpc: () => ({
+      controlWorker: async (input: Record<string, unknown>) => {
+        remoteControls.push({ hostUrl, ...input })
+        return { failures: [] }
+      },
+    }),
+  })
+
+  const spy = mockRemoteClient((host) => fakeRemoteClient(host.url))
+  try {
+    const run = await w.store.createRun("ses_parent")
+    const base = {
+      runID: run.id,
+      parentID: "ses_parent",
+      agent: "general",
+      description: "worker",
+      linked: false,
+      created: 1,
+      updated: 1,
+    }
+    await w.store.putWorker({ ...base, id: "ses_local_run", placement: "here", state: "running" })
+    await w.store.putWorker({ ...base, id: "ses_local_idle", placement: "here", state: "idle" })
+    await w.store.putWorker({
+      ...base,
+      id: "ses_remote_idle",
+      placement: "host",
+      host: { name: "box", url: "https://box.invalid" },
+      directory: "/srv/box",
+      state: "idle",
+    })
+    ;(w.ctx.session as unknown as { list: () => Promise<{ data: unknown[]; cursor: { next: null } }> }).list =
+      async () => ({
+        data: [],
+        cursor: { next: null },
+      })
+
+    const workers = new Workers(w.ctx, {
+      store: w.store,
+      options: {
+        hosts: [
+          { name: "box", url: "https://box.invalid", directory: "/srv/box" },
+          { name: "leaf", url: "https://leaf.invalid", directory: "/srv/leaf" },
+        ],
+        subagentDepth: 3,
+      },
+      ensureRun: () => Promise.resolve(run),
+      location: async (_, agentID) => ({
+        agent: (await w.ctx.agent.get({ agentID })).data,
+        models: await w.ctx.model.list(),
+      }),
+    })
+
+    const paused = (await w.store.updateRun(run.id, (r) => ({ ...r, status: "paused" })))!
+    await workers.interruptRunning(paused)
+    expect(remoteControls).toEqual([])
+    expect(interrupts).toEqual([{ sessionID: "ses_local_run", resume: false }])
+
+    interrupts.length = 0
+    const completed = (await w.store.updateRun(run.id, (r) => ({ ...r, status: "complete" })))!
+    await workers.interruptRunning(completed)
+    expect(interrupts).toEqual([{ sessionID: "ses_local_run", resume: false }])
+    expect(w.log.synthetic).toEqual([])
+    expect(remoteControls).toEqual([
+      { hostUrl: "https://box.invalid", sessionID: "ses_remote_idle", runID: run.id, action: "hold", notice: "" },
+    ])
+
+    remoteControls.length = 0
+    interrupts.length = 0
+    const hostWorld = world("apply")
+    ;(hostWorld.ctx as unknown as { location: { directory: string } }).location = { directory: "/srv/box" }
+    ;(
+      hostWorld.ctx.session as unknown as {
+        interrupt: (input: { sessionID: string; resume?: boolean }) => Promise<void>
+      }
+    ).interrupt = async (input) => {
+      interrupts.push(input)
+    }
+    ;(hostWorld.ctx.session as unknown as { list: () => Promise<{ data: unknown[]; cursor: { next: null } }> }).list =
+      async () => ({ data: [], cursor: { next: null } })
+    hostWorld.sessions.set("ses_remote_idle", {
+      id: "ses_remote_idle",
+      projectID: "prj",
+      location: { directory: "/srv/box" },
+      metadata: { pstack: { runID: run.id, parentID: "ses_parent", remote: true, readOnly: false } },
+    })
+    await hostWorld.store.putWorker({
+      id: "ses_nested_remote",
+      runID: run.id,
+      parentID: "ses_remote_idle",
+      agent: "general",
+      description: "nested",
+      placement: "host",
+      linked: false,
+      host: { name: "leaf", url: "https://leaf.invalid" },
+      directory: "/srv/leaf",
+      state: "idle",
+      created: 1,
+      updated: 1,
+    })
+    const hostWorkers = new Workers(hostWorld.ctx, {
+      store: hostWorld.store,
+      options: { hosts: [{ name: "leaf", url: "https://leaf.invalid", directory: "/srv/leaf" }], subagentDepth: 3 },
+      ensureRun: () => Promise.resolve(completed),
+      location: async (_, agentID) => ({
+        agent: (await hostWorld.ctx.agent.get({ agentID })).data,
+        models: await hostWorld.ctx.model.list(),
+      }),
+    })
+    await hostWorkers.controlHostedWorker({ sessionID: "ses_remote_idle", runID: run.id, action: "hold", notice: "" })
+    expect(await hostWorld.store.workerHold("ses_remote_idle")).toEqual({ held: true })
+    expect(hostWorld.log.synthetic).toEqual([])
+    expect(remoteControls).toEqual([
+      { hostUrl: "https://leaf.invalid", sessionID: "ses_nested_remote", runID: run.id, action: "hold", notice: "" },
+    ])
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+test("watchRemote bounds waits on an existing watch and honors cancellation", async () => {
+  const w = world("apply")
+  let streamAborted = false
+  const spy = mockRemoteClient(() => ({
+    event: {
+      subscribe: ({ signal }: { signal: AbortSignal }) => ({
+        async next() {
+          await new Promise<void>((resolve) => {
+            if (signal.aborted) {
+              streamAborted = true
+              resolve()
+              return
+            }
+            signal.addEventListener(
+              "abort",
+              () => {
+                streamAborted = true
+                resolve()
+              },
+              { once: true },
+            )
+          })
+          return { done: true as const, value: undefined }
+        },
+        [Symbol.asyncIterator]() {
+          return this
+        },
+      }),
+    },
+  }))
+  try {
+    const run = await w.store.createRun("ses_parent")
+    const worker: WorkerRecord = {
+      id: "ses_watch_remote",
+      runID: run.id,
+      parentID: "ses_parent",
+      agent: "general",
+      description: "watched",
+      placement: "host",
+      linked: false,
+      host: { name: "box", url: "https://box.invalid" },
+      directory: "/srv/box",
+      state: "running",
+      created: 1,
+      updated: 1,
+    }
+    await w.store.putWorker(worker)
+
+    const shortWatch = new Workers(w.ctx, {
+      store: w.store,
+      options: { hosts: [{ name: "box", url: "https://box.invalid", directory: "/srv/box" }], subagentDepth: 2 },
+      ensureRun: () => Promise.resolve(run),
+      location: async (_, agentID) => ({
+        agent: (await w.ctx.agent.get({ agentID })).data,
+        models: await w.ctx.model.list(),
+      }),
+      watchTimeout: 40,
+    })
+    try {
+      await Promise.race([
+        shortWatch.watchRemote(worker),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("first watch timed out")), 400)),
+      ])
+      await Promise.race([
+        shortWatch.watchRemote(worker),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("existing watch timed out")), 400)),
+      ])
+      const acExisting = new AbortController()
+      setTimeout(() => acExisting.abort(new Error("cancelled existing watch wait")), 15)
+      await expect(
+        Promise.race([
+          shortWatch.watchRemote(worker, acExisting.signal),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("existing cancellation ignored")), 400)),
+        ]),
+      ).rejects.toThrow("cancelled existing watch wait")
+      expect(streamAborted).toBe(false)
+
+      const cancelWatch = new Workers(w.ctx, {
+        store: w.store,
+        options: { hosts: [{ name: "box", url: "https://box.invalid", directory: "/srv/box" }], subagentDepth: 2 },
+        ensureRun: () => Promise.resolve(run),
+        location: async (_, agentID) => ({
+          agent: (await w.ctx.agent.get({ agentID })).data,
+          models: await w.ctx.model.list(),
+        }),
+        watchTimeout: 5_000,
+      })
+      try {
+        const ac2 = new AbortController()
+        setTimeout(() => ac2.abort(new Error("caller cancelled watch")), 15)
+        await expect(
+          Promise.race([
+            cancelWatch.watchRemote(worker, ac2.signal),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("cancellation ignored")), 400)),
+          ]),
+        ).rejects.toThrow("caller cancelled watch")
+        expect(streamAborted).toBe(false)
+      } finally {
+        cancelWatch.dispose()
+      }
+    } finally {
+      shortWatch.dispose()
+    }
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+test("followUpUnlinked surfaces descendant resume failures before admitting prompt and restores holds", async () => {
+  const parent = world("apply")
+  const hostA = world("apply")
+  ;(hostA.ctx as unknown as { location: { directory: string } }).location = { directory: "/srv/hostA" }
+  ;(hostA.ctx.session as unknown as { list: () => Promise<{ data: unknown[]; cursor: { next: null } }> }).list =
+    async () => ({ data: [], cursor: { next: null } })
+
+  const run = await parent.store.createRun("ses_parent")
+  const remoteWorker: WorkerRecord = {
+    id: "ses_remote",
+    runID: run.id,
+    parentID: "ses_parent",
+    agent: "general",
+    description: "remote worker",
+    placement: "host",
+    linked: false,
+    host: { name: "hostA", url: "https://host-a.invalid" },
+    directory: "/srv/hostA",
+    state: "idle",
+    created: 1,
+    updated: 1,
+  }
+  await parent.store.putWorker(remoteWorker)
+
+  hostA.sessions.set("ses_remote", {
+    id: "ses_remote",
+    projectID: "prj",
+    location: { directory: "/srv/hostA" },
+    metadata: { pstack: { runID: run.id, parentID: "ses_parent", remote: true, readOnly: false } },
+  })
+  await hostA.store.putWorkerHold("ses_remote", true)
+  await hostA.store.putWorker({
+    id: "ses_ok_child",
+    runID: run.id,
+    parentID: "ses_remote",
+    agent: "general",
+    description: "ok child",
+    placement: "host",
+    linked: false,
+    host: { name: "hostB", url: "https://host-b.invalid" },
+    directory: "/srv/hostB",
+    state: "idle",
+    created: 1,
+    updated: 1,
+  })
+  await hostA.store.putWorker({
+    id: "ses_bad_child",
+    runID: run.id,
+    parentID: "ses_remote",
+    agent: "general",
+    description: "bad child",
+    placement: "host",
+    linked: false,
+    host: { name: "hostC", url: "https://host-c.invalid" },
+    directory: "/srv/hostC",
+    state: "idle",
+    created: 1,
+    updated: 1,
+  })
+
+  const hostAWorkers = new Workers(hostA.ctx, {
+    store: hostA.store,
+    options: {
+      hosts: [
+        { name: "hostB", url: "https://host-b.invalid", directory: "/srv/hostB" },
+        { name: "hostC", url: "https://host-c.invalid", directory: "/srv/hostC" },
+      ],
+      subagentDepth: 3,
+    },
+    ensureRun: () => Promise.resolve(run),
+    location: async (_, agentID) => ({
+      agent: (await hostA.ctx.agent.get({ agentID })).data,
+      models: await hostA.ctx.model.list(),
+    }),
+  })
+  const parentWorkers = new Workers(parent.ctx, {
+    store: parent.store,
+    options: { hosts: [{ name: "hostA", url: "https://host-a.invalid", directory: "/srv/hostA" }], subagentDepth: 3 },
+    ensureRun: () => Promise.resolve(run),
+    location: async (_, agentID) => ({
+      agent: (await parent.ctx.agent.get({ agentID })).data,
+      models: await parent.ctx.model.list(),
+    }),
+  })
+
+  const promptedRemote: string[] = []
+  const hostBControls: string[] = []
+  const spy = mockRemoteClient((host) => {
+    if (host.url === "https://host-a.invalid") {
+      return {
+        event: {
+          subscribe: () => ({
+            async *[Symbol.asyncIterator]() {
+              yield { type: "server.connected" }
+            },
+          }),
+        },
+        session: {
+          context: async () => [],
+          get: async () => hostA.sessions.get("ses_remote"),
+          prompt: async ({ sessionID }: { sessionID: string }) => {
+            promptedRemote.push(sessionID)
+          },
+        },
+        rpc: () => ({
+          controlWorker: (input: { sessionID: string; runID: string; action: "hold" | "resume"; notice?: string }) =>
+            hostAWorkers.controlHostedWorker(input),
+        }),
+      }
+    }
+    if (host.url === "https://host-b.invalid") {
+      return {
+        rpc: () => ({
+          controlWorker: async (input: { action: string }) => {
+            hostBControls.push(input.action)
+            return { failures: [] }
+          },
+        }),
+      }
+    }
+    return {
+      rpc: () => ({
+        controlWorker: async () => ({ failures: ["ses_grandchild: unreachable"] }),
+      }),
+    }
+  })
+
+  try {
+    await expect(
+      parentWorkers.spawn(spawnInput({ sessionID: "ses_remote", prompt: "never admitted" }), parent.context),
+    ).rejects.toThrow("ses_grandchild: unreachable")
+    expect(promptedRemote).toEqual([])
+    expect((await parent.store.workerForSession("ses_remote"))?.state).toBe("idle")
+    expect(await hostA.store.workerHold("ses_remote")).toEqual({ held: true })
+    expect(hostBControls).toEqual(["resume", "hold"])
+
+    await hostA.store.putWorkerHold("ses_remote", false)
+    await expect(
+      parentWorkers.spawn(spawnInput({ sessionID: "ses_remote", prompt: "still never admitted" }), parent.context),
+    ).rejects.toThrow("ses_grandchild: unreachable")
+    expect(promptedRemote).toEqual([])
+    expect(await hostA.store.workerHold("ses_remote")).toEqual({ held: false })
+  } finally {
+    parentWorkers.dispose()
+    hostAWorkers.dispose()
+    spy.mockRestore()
+  }
+})
+
+test("spawnOnHost reports cleanup failures for private ref and verification session without masking primary error", async () => {
+  const repo = path.join(root, "remote-cleanup-repo")
+  await Bun.write(path.join(repo, "README.md"), "remote\n")
+  await git(repo, "init", "-q", "-b", "main")
+  await git(repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "add", ".")
+  await git(repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "init")
+  await git(repo, "remote", "add", "origin", "https://example.invalid/org/repo.git")
+  const sha = await git(repo, "rev-parse", "HEAD")
+
+  let mode: "sha-mismatch" | "worktree-fail" | "cleanup-only" = "sha-mismatch"
+  let worktreeRemoveFails = false
+  const removedWorktrees: string[] = []
+  const commands: string[] = []
+  const w = world("apply")
+  w.sessions.set("ses_parent", {
+    id: "ses_parent",
+    projectID: "prj",
+    location: { directory: repo },
+    permissions: [{ action: "shell", resource: "*", effect: "ask" }],
+  })
+
+  const shellOutputs = new Map<string, Array<{ id: string; type: string; exit: number; output?: { output: string } }>>()
+  const spy = mockRemoteClient(() => ({
+    server: { info: async () => ({ version: "2.4.3" }) },
+    location: { get: async () => ({ project: { id: "prj_remote" }, directory: "/srv/host" }) },
+    session: {
+      create: async ({ id }: { id: string }) => {
+        shellOutputs.set(id, [])
+        return { id }
+      },
+      shell: async ({ sessionID, id, command }: { sessionID: string; id: string; command: string }) => {
+        const list = shellOutputs.get(sessionID) ?? []
+        commands.push(command)
+        if (command.includes("git remote -v")) {
+          list.push({
+            id,
+            type: "shell",
+            exit: 0,
+            output: { output: "origin\thttps://example.invalid/org/repo.git (fetch)\n" },
+          })
+        } else if (command.includes("git fetch")) {
+          list.push({
+            id,
+            type: "shell",
+            exit: 0,
+            output: { output: mode === "sha-mismatch" ? "b".repeat(40) : sha },
+          })
+        } else if (command.includes("git update-ref -d")) {
+          list.push({ id, type: "shell", exit: 1, output: { output: "cannot lock ref" } })
+        } else {
+          list.push({ id, type: "shell", exit: 0, output: { output: "" } })
+        }
+      },
+      context: async ({ sessionID }: { sessionID: string }) => shellOutputs.get(sessionID) ?? [],
+      remove: async ({ sessionID }: { sessionID: string }) => {
+        if (mode === "sha-mismatch" || mode === "cleanup-only") {
+          throw new Error(`session ${sessionID} locked`)
+        }
+      },
+    },
+    worktree: {
+      create: async () => {
+        if (mode === "worktree-fail") throw new Error("disk full")
+        return { directory: "/srv/host-wt-1" }
+      },
+      remove: async ({ directory }: { directory: string }) => {
+        if (worktreeRemoveFails) throw new Error("worktree busy")
+        removedWorktrees.push(directory)
+      },
+    },
+    rpc: () => ({
+      identity: async () => ({ ...release, workerRules: "/srv/worker.md" }),
+    }),
+  }))
+
+  try {
+    const workers = new Workers({ ...w.ctx, app: { version: "2.4.3" } } as unknown as Ctx, {
+      store: w.store,
+      options: { hosts: [{ name: "box", url: "https://box.invalid", directory: "/srv/host" }], subagentDepth: 2 },
+      ensureRun: (sessionID) => w.store.createRun(sessionID),
+      location: async (_, agentID) => ({
+        agent: (await w.ctx.agent.get({ agentID })).data,
+        models: await w.ctx.model.list(),
+      }),
+    })
+
+    mode = "sha-mismatch"
+    const shaErr = await workers.spawn(spawnInput({ host: "box", ref: "main", sha }), w.context).then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    expect(shaErr).toContain(`expected ${sha}`)
+    expect(shaErr).toContain("refs/pstack/placements/")
+    expect(shaErr).toContain("locked")
+
+    mode = "worktree-fail"
+    const wtErr = await workers.spawn(spawnInput({ host: "box", ref: "main", sha }), w.context).then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    expect(wtErr).toContain("disk full")
+    expect(wtErr).toContain("refs/pstack/placements/")
+
+    mode = "cleanup-only"
+    const cleanupErr = await workers.spawn(spawnInput({ host: "box", ref: "main", sha }), w.context).then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    expect(cleanupErr).toContain("refs/pstack/placements/")
+    expect(cleanupErr).toContain("locked")
+    expect(removedWorktrees).toEqual(["/srv/host-wt-1"])
+
+    worktreeRemoveFails = true
+    const worktreeErr = await workers.spawn(spawnInput({ host: "box", ref: "main", sha }), w.context).then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    expect(worktreeErr).toContain("worktree busy")
+
+    await git(repo, "tag", "v1.0")
+    mode = "sha-mismatch"
+    commands.length = 0
+    await workers.spawn(spawnInput({ host: "box", ref: "v1.0", sha }), w.context).catch(() => undefined)
+    expect(commands.find((command) => command.includes("git fetch"))).toContain("'refs/tags/v1.0:")
+  } finally {
+    spy.mockRestore()
+  }
 })

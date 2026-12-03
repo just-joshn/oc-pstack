@@ -1,6 +1,6 @@
 {
-  "name": "opencode-pstack",
-  "version": "0.2.0",
+  "name": "@justjoshn/opencode-pstack",
+  "version": "0.2.1",
   "description": "pstack for OpenCode V2.4.3: native behavioral parity port of Cursor pstack 0.15.50, with the bundled control-ui, control-cli, deslop and create-skill dependencies.",
   "keywords": [
     "opencode",
@@ -9,7 +9,20 @@
     "pstack"
   ],
   "license": "MIT",
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/just-joshn/opencode-pstack.git",
+    "directory": "plugins/pstack"
+  },
+  "homepage": "https://github.com/just-joshn/opencode-pstack/tree/main/plugins/pstack#readme",
+  "bugs": {
+    "url": "https://github.com/just-joshn/opencode-pstack/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "registry": "https://registry.npmjs.org"
+  },
   "type": "module",
   "files": [
     "index.ts",
