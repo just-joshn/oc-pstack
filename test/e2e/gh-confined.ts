@@ -8,15 +8,15 @@
  *   OC_PSTACK_E2E_GH_CONFIG  the real gh config folder (holds no token; the token is in the keyring)
  *   OC_PSTACK_E2E_REAL_HOME  the operator's HOME, which the keyring lookup needs; only the real gh runs with it
  *
- * Allowed: pr, issue, run, workflow, label and `repo view` against that repository (by --repo, or by the current
- * checkout's origin), REST calls under repos/<that repository>/ other than deleting it, and GraphQL queries naming it.
+ * Allowed: pr, issue, run, workflow and label, which always run with a trailing `--repo <that repository>` (the last
+ * --repo wins, whatever form an earlier one took); `repo view` of that repository; REST calls under
+ * repos/<that repository>/ that stay inside it; and GraphQL queries whose only root field is that repository.
  * Everything else, `gh auth` included, is refused.
  */
 import { spawnSync } from "node:child_process"
 import path from "node:path"
 
 const repo = (process.env.OC_PSTACK_E2E_REPO ?? "").toLowerCase()
-const [repoOwner = "", repoName = ""] = repo.split("/")
 const realGh = process.env.OC_PSTACK_E2E_REAL_GH ?? ""
 const config = process.env.OC_PSTACK_E2E_GH_CONFIG ?? ""
 const args = process.argv.slice(2)
@@ -42,30 +42,30 @@ function allFlags(names: readonly string[]) {
   return values
 }
 
-function originRepo() {
-  const result = spawnSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" })
-  const match = /github\.com[:/]([^/]+\/[^/.\s]+?)(?:\.git)?\s*$/i.exec(result.stdout ?? "")
-  return match?.[1]?.toLowerCase()
-}
-
 function normalizeRepoSpec(value: string) {
   return value
     .toLowerCase()
-    .replace(/^https?:\/\/github\.com\//, "")
+    .replace(/^https?:\/\/(?:www\.)?github\.com\//, "")
     .replace(/\.git$/, "")
     .replace(/\/+$/, "")
 }
 
-function targetsRepo() {
+function checkRepoArgs() {
   if (allFlags(["--hostname"]).length > 0) refuse("--hostname is not allowed")
   for (const arg of args) {
-    const urlMatch = /https?:\/\/github\.com\/([^/\s]+\/[^/\s?#]+)/i.exec(arg)
+    const urlMatch = /github\.com[/:]([^/\s]+\/[^/\s?#]+)/i.exec(arg)
     if (urlMatch && normalizeRepoSpec(urlMatch[1]!) !== repo)
       refuse("GitHub URLs must target the disposable repository")
   }
-  const explicit = allFlags(["--repo", "-R"])
-  if (explicit.length > 0) return explicit.every((value) => normalizeRepoSpec(value) === repo)
-  return originRepo() === repo
+  // The trailing --repo decides the target; a different explicit one is refused so the caller learns why.
+  if (allFlags(["--repo", "-R", "--branch-repo"]).some((value) => normalizeRepoSpec(value) !== repo))
+    refuse("--repo must name the disposable repository")
+}
+
+/** Pins the repository with a trailing flag, before any `--`, so it overrides every earlier form. */
+function withRepoFlag() {
+  const end = args.indexOf("--")
+  return end === -1 ? [...args, "--repo", repo] : [...args.slice(0, end), "--repo", repo, ...args.slice(end)]
 }
 
 const API_VALUE_FLAGS = new Set([
@@ -88,6 +88,9 @@ const API_VALUE_FLAGS = new Set([
   "--hostname",
 ])
 
+/** A short value flag, alone or with its value attached, after any `-i` booleans it is clustered with. */
+const SHORT_API_FLAG = /^-i*([XHfFqtp])(.*)$/s
+
 function parseApiArgs(apiArgs: readonly string[]) {
   const positionals: string[] = []
   const fields: Array<{ readonly raw: boolean; readonly spec: string }> = []
@@ -98,11 +101,19 @@ function parseApiArgs(apiArgs: readonly string[]) {
       positionals.push(...apiArgs.slice(index + 1))
       break
     }
+    const short = arg.startsWith("--") ? null : SHORT_API_FLAG.exec(arg)
     const eq = arg.indexOf("=")
-    const flagName = eq === -1 ? arg : arg.slice(0, eq)
+    const flagName = short ? `-${short[1]}` : eq === -1 ? arg : arg.slice(0, eq)
     if (flagName === "--hostname" || flagName === "--input") refuse(`${flagName} is not allowed with gh api`)
     if (API_VALUE_FLAGS.has(flagName)) {
-      const value = eq === -1 ? apiArgs[++index] : arg.slice(eq + 1)
+      const inline = short
+        ? short[2]
+          ? short[2].replace(/^=/, "")
+          : undefined
+        : eq === -1
+          ? undefined
+          : arg.slice(eq + 1)
+      const value = inline ?? apiArgs[++index]
       if (value === undefined) refuse(`flag ${flagName} requires a value`)
       if (flagName === "-X" || flagName === "--method") method = value.toUpperCase()
       else if (flagName === "-f" || flagName === "--raw-field") fields.push({ raw: true, spec: value })
@@ -116,34 +127,106 @@ function parseApiArgs(apiArgs: readonly string[]) {
   return { endpoint: positionals[0]!, method, fields }
 }
 
+/** The only fields a query may select at its root. */
+const GRAPHQL_ROOT_FIELDS = new Set(["repository", "rateLimit", "__typename"])
+/** Fields that list or open repositories, gists or projects beyond the disposable repository. */
+const GRAPHQL_ESCAPING_FIELDS = new Set([
+  "repositories",
+  "repositoriesContributedTo",
+  "topRepositories",
+  "starredRepositories",
+  "watching",
+  "pinnedItems",
+  "pinnableItems",
+  "itemShowcase",
+  "gist",
+  "gists",
+  "organization",
+  "organizations",
+  "forks",
+  "parent",
+  "templateRepository",
+  "contributionsCollection",
+  "sponsoring",
+  "sponsorshipsAsSponsor",
+  "sponsorshipsAsMaintainer",
+  "project",
+  "projects",
+  "projectV2",
+  "projectsV2",
+])
+const GRAPHQL_TOKEN =
+  /[\s,\uFEFF]+|#[^\n\r]*|("(?:\\.|[^"\\\n\r])*"|\.\.\.|\$?[_A-Za-z][_0-9A-Za-z]*|-?\d[\d.eE+-]*|[{}()[\]:=!@|&])/y
+
+function graphqlTokens(query: string) {
+  if (query.includes('"""')) refuse("GraphQL block strings are not allowed")
+  const tokens: string[] = []
+  GRAPHQL_TOKEN.lastIndex = 0
+  while (GRAPHQL_TOKEN.lastIndex < query.length) {
+    const at = GRAPHQL_TOKEN.lastIndex
+    const match = GRAPHQL_TOKEN.exec(query)
+    if (!match || match.index !== at) refuse("GraphQL query has unsupported syntax")
+    if (match[1]) tokens.push(match[1])
+  }
+  return tokens
+}
+
+/** `repository(owner: …, name: …)` must resolve, through literals or supplied variables, to the disposable repository. */
+function checkRepositoryCall(tokens: readonly string[], at: number, variables: ReadonlyMap<string, string>) {
+  if (tokens[at] !== "(") refuse("GraphQL repository() must name owner and name")
+  const named = new Map<string, string>()
+  let index = at + 1
+  while (tokens[index] !== ")") {
+    const [key, colon, value] = [tokens[index], tokens[index + 1], tokens[index + 2]]
+    if (!key || colon !== ":" || !value) refuse("GraphQL repository() arguments must be owner and name")
+    const resolved = value.startsWith("$")
+      ? variables.get(value.slice(1))
+      : value.startsWith('"')
+        ? (JSON.parse(value) as string)
+        : undefined
+    if (resolved === undefined) refuse("GraphQL repository() arguments must be strings or supplied variables")
+    named.set(key, resolved.toLowerCase())
+    index += 3
+  }
+  if (named.size !== 2 || `${named.get("owner")}/${named.get("name")}` !== repo)
+    refuse("GraphQL repository() must name the disposable repository as owner and name")
+}
+
 function checkGraphql(fields: ReadonlyArray<{ readonly raw: boolean; readonly spec: string }>) {
-  const map = new Map<string, string>()
+  const variables = new Map<string, string>()
   for (const field of fields) {
     const eq = field.spec.indexOf("=")
     if (eq <= 0) refuse("invalid GraphQL field")
-    const key = field.spec.slice(0, eq)
     const value = field.spec.slice(eq + 1)
     if (!field.raw && value.startsWith("@")) refuse("reading GraphQL fields from files or stdin is not allowed")
-    map.set(key, value)
+    variables.set(field.spec.slice(0, eq), value)
   }
-  const query = map.get("query") ?? ""
+  const query = variables.get("query") ?? ""
   if (!query) refuse("GraphQL calls require an inline query")
-  if (/\bmutation\b/i.test(query)) refuse("GraphQL mutations are not allowed; use gh pr or gh issue")
-  if (/\b(?:organization|user|repositoryOwner|search|nodes|node)\s*\(|\bviewer\b/i.test(query))
-    refuse("GraphQL queries must be scoped to repository(owner: $owner, name: $repo)")
-  const owner = map.get("owner")
-  const name = map.get("repo") ?? map.get("name")
-  if (`${owner}/${name}`.toLowerCase() !== repo)
-    refuse("GraphQL queries must name the disposable repository as owner and repo")
-  for (const match of query.matchAll(/\brepository\s*\(([^)]*)\)/gi)) {
-    const callArgs = match[1]!
-    for (const literal of callArgs.matchAll(/"([^"]*)"/g)) {
-      const val = literal[1]!.toLowerCase()
-      if (val !== repoOwner && val !== repoName)
-        refuse("GraphQL repository() literals must match the disposable repository")
-    }
+  const tokens = graphqlTokens(query)
+  let braces = 0
+  let parens = 0
+  for (const [index, token] of tokens.entries()) {
+    if (token === "{") braces++
+    else if (token === "}") braces--
+    else if (token === "(") parens++
+    else if (token === ")") parens--
+    if (parens > 0) continue
+    if (braces === 1 && token === "...") refuse("GraphQL fragments are not allowed at the query root")
+    if (!/^[_A-Za-z]/.test(token)) continue
+    if (token === "mutation" || token === "subscription")
+      refuse("GraphQL mutations are not allowed; use gh pr or gh issue")
+    if (token === "fragment") refuse("GraphQL fragment definitions are not allowed; use inline fragments")
+    if (GRAPHQL_ESCAPING_FIELDS.has(token)) refuse(`GraphQL field ${token} reaches beyond the disposable repository`)
+    const aliased = tokens[index + 1] === ":"
+    if (braces === 1 && !aliased && !GRAPHQL_ROOT_FIELDS.has(token))
+      refuse("GraphQL queries must be scoped to repository(owner: $owner, name: $repo)")
+    if (token === "repository") checkRepositoryCall(tokens, index + 1, variables)
   }
 }
+
+/** Repository-level endpoints that create or move repositories outside the disposable one. */
+const ESCAPING_REST_PATH = /^repos\/[^/]+\/[^/]+\/(?:forks|generate|transfer)(?:\/|$)/
 
 function normalizeRestPath(endpoint: string) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(endpoint) || endpoint.includes("\\"))
@@ -163,6 +246,7 @@ function normalizeRestPath(endpoint: string) {
 
 if (!repo || !realGh) refuse("the e2e wrapper is not configured")
 const [command, sub] = args
+let forwarded = args
 
 switch (command) {
   case "pr":
@@ -170,10 +254,16 @@ switch (command) {
   case "run":
   case "workflow":
   case "label":
-    if (!targetsRepo()) refuse(`${command} must target the disposable repository`)
+    if ((command === "issue" && sub === "transfer") || (command === "label" && sub === "clone"))
+      refuse(`gh ${command} ${sub} reaches another repository`)
+    checkRepoArgs()
+    forwarded = withRepoFlag()
     break
   case "repo":
-    if (sub !== "view" || !targetsRepo()) refuse("only `gh repo view` of the disposable repository is allowed")
+    if (sub !== "view") refuse("only `gh repo view` of the disposable repository is allowed")
+    checkRepoArgs()
+    // `repo view` takes at most one repository argument: with the disposable one first, any other makes gh fail.
+    forwarded = ["repo", "view", repo, ...args.slice(2).filter((arg) => normalizeRepoSpec(arg) !== repo)]
     break
   case "api": {
     const { endpoint, method, fields } = parseApiArgs(args.slice(1))
@@ -184,8 +274,7 @@ switch (command) {
     const restPath = normalizeRestPath(endpoint)
     if (restPath === "user" && method === "GET") break
     if (!restPath.startsWith(`repos/${repo}/`)) refuse("REST calls must stay under the disposable repository")
-    if (method === "DELETE" && restPath.replace(/\/+$/, "") === `repos/${repo}`)
-      refuse("deleting the repository is not allowed")
+    if (ESCAPING_REST_PATH.test(restPath)) refuse("forking, generating or transferring the repository is not allowed")
     break
   }
   default:
@@ -199,7 +288,7 @@ const env = {
   GH_PROMPT_DISABLED: "1",
   HOME: process.env.OC_PSTACK_E2E_REAL_HOME ?? process.env.HOME,
 } as Record<string, string | undefined>
-delete env.GITHUB_TOKEN
-delete env.GH_TOKEN
-const result = spawnSync(realGh, args, { stdio: "inherit", env })
+for (const name of ["GITHUB_TOKEN", "GH_TOKEN", "GH_REPO", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"])
+  delete env[name]
+const result = spawnSync(realGh, forwarded, { stdio: "inherit", env })
 process.exit(result.status ?? 1)
