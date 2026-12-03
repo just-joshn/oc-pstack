@@ -13,7 +13,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises"
 import path from "node:path"
 import { parseArgs } from "node:util"
-import { run, resultText, startServer } from "../integration/harness.js"
+import { PACKAGE_ROOT, run, resultText, startServer } from "../integration/harness.js"
 import {
   fixtureCommit,
   hasVerdict,
@@ -26,7 +26,7 @@ import {
 } from "./github-ops.js"
 import { bennyScenario } from "./benny.js"
 import { admitPlaybookModel, E2E_MODEL, playbookModel, probeText } from "./model.js"
-import { type Check, callTime, type Evidence, fileEdits, PACKAGE_ROOT, runScenario, type Scenario } from "./runner.js"
+import { type Check, callTime, type Evidence, fileEdits, runScenario, type Scenario } from "./runner.js"
 import { disposeInstalledPackage, E2E_REPO, type World } from "./world.js"
 
 const check = (name: string, pass: boolean, detail?: string): Check => ({

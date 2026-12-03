@@ -1,16 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { formatRef } from "../../plugins/pstack/src/models.js"
-import {
-  at,
-  PACKAGE_ROOT,
-  pstackStatus,
-  resultText,
-  run,
-  type Server,
-  type ToolPart,
-  toolCalls,
-} from "../integration/harness.js"
+import { at, pstackStatus, resultText, run, type Server, type ToolPart, toolCalls } from "../integration/harness.js"
 import { E2E_MODEL, playbookModel } from "./model.js"
 import { startWorld, type World, type WorldOptions } from "./world.js"
 
@@ -612,5 +603,3 @@ async function recordScenario(world: World, scenario: Scenario, reports: string,
   await writeFile(path.join(reports, `${scenario.id}.transcripts.json`), JSON.stringify(transcripts, null, 1))
   return report
 }
-
-export { PACKAGE_ROOT }

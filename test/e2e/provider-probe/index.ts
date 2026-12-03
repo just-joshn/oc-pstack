@@ -19,7 +19,7 @@ function speeds(payload: string): string[] {
         if (!line.startsWith("{")) return []
         const frame = JSON.parse(line)
         const speed = frame.usage?.speed ?? frame.message?.usage?.speed
-        return speed === "fast" || speed === "standard" ? [speed as string] : []
+        return speed === "fast" || speed === "standard" ? [speed] : []
       }),
     ),
   ]
