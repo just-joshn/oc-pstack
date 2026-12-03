@@ -4,14 +4,15 @@
 
 ### Fixed
 
-- Block state-changing tools for held, stopped, or completed workers, including in Code Mode. Read-only judges also cannot read other sessions. Resolve symlinks before allowing `edit`, `shell`, or `cd` in a worker checkout, and reject remote machine paths.
-- Recognize regional model IDs and Claude Fast through Anthropic-compatible providers. Skip models already rejected in the run, keep Fable restrictions during fallback, and accept toggle-only thinking models without a variant. Use `pstack_spawn` with `exclude` to report a rejected model.
-- Create worktrees at the requested ref and reject invalid refs before placement. Enforce depth limits on independent workers, allow Interrogate reviewers to use sanitized temp directories, and reconnect remote worker watches after a disconnect.
-- Interrupt running workers on pause or completion without waking idle ones. Resume clears holds on descendant workers too.
-- Prevent overlapping timer ticks and cancel stale wakes even when followed by another user message. Continuations ask the agent to reread the playbook. History recognizes canonical worktree paths and finds prior-run workers, including those with archived owners or on remote checkouts in the same project.
-- Require the todo tool for direct `@poteto-mode` mentions. Load role-agent variants at startup and refresh model instructions in sessions that loaded a pstack skill.
-- Ignore Slack utility bot replies when checking Benny verdicts. `create-skill` now checks `playbooks/` paths, resolves references to bundled skills, and requires matching delimiters around skill IDs.
-- Align playbooks, skills, and guides with the V2 flowcharts and OpenCode 2.4.3.
+- Block state-changing tools for held, stopped, or completed workers, including in Code Mode. Read-only judges cannot read other sessions. Worker checkout checks resolve symlinks, reject remote machine paths, and deny protected calls if the session lookup fails.
+- Recognize regional model IDs and Claude Fast through Anthropic-compatible providers. Use structured error codes to record model rejections, and block rejected models even when a worker would inherit them. Use `pstack_spawn` with `exclude` to report a rejection. Keep Fable restrictions during fallback and accept toggle-only thinking models without a variant.
+- Resolve worktree refs in the caller's checkout before placement. Reconnect remote worker watches without leaving callers waiting indefinitely, and report remote placement cleanup failures. Enforce depth limits on independent workers and allow Interrogate reviewers to use sanitized temp directories.
+- Interrupt running workers on pause or completion without waking idle ones. Completion keeps remote workers and their descendants held. A failed descendant resume blocks the follow-up prompt. Workers can report execution failures even when their transcripts are unavailable.
+- Track admitted timer ticks until delivery and settlement or cancellation. Timer deduplication does not survive a server restart. Cancel stale wakes without disabling tools for an operator request in the same turn. Continuations ask the agent to reread the playbook.
+- Find prior-run workers across locations, including workers with archived owners. History recognizes canonical worktree paths and reports lookup failures rather than returning a partial worktree inventory.
+- Require the todo tool for direct `@poteto-mode` mentions. Load role-agent variants at startup, and keep sessions enrolled in model-instruction refresh after a transient failure.
+- Ignore Slack utility bot replies when checking Benny verdicts. `create-skill` checks `playbooks/` paths and matching skill ID delimiters. Extra roots supplement sibling and bundled skill roots instead of replacing them.
+- Restore explicit operator approval in Shipping before merging, retargeting, or force-pushing. Align playbooks, skills, and guides with the V2 flowcharts and OpenCode 2.4.3.
 
 ## 0.2.0 - 2026-12-02
 
