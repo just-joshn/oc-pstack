@@ -1,11 +1,3 @@
-/**
- * pstack: the native OpenCode V2 server part of pstack (opencode-v2-native-pstack-flowcharts.md).
- *
- * Setup registers the vendored skills, agents and commands, the pstack tools, the session and permission hooks and
- * the status RPC, subscribes to the server's event stream, and reconciles stored runs, workers and automations in
- * the background. OpenCode replays transforms on reload; it does not rerun setup. Unloading disposes every
- * registration, and the returned cleanup aborts the event subscription and remote watches.
- */
 import { Plugin } from "@opencode/plugin"
 import { Authorization } from "./src/authorization.js"
 import { Continuation } from "./src/continuation.js"
@@ -66,8 +58,6 @@ async function setup(ctx: Plugin.Context) {
   if (!pstackSkills.has(MODE_SKILL)) throw new Error("pstack is missing skills/poteto-mode/SKILL.md")
   const options = parseWorkerOptions(ctx.options)
 
-  // Role models for agent profiles: poteto-agent defaults to the code role's model, as upstream's does, and every
-  // role, seat and job level gets a native agent variant carrying its model. Both refresh for future spawns only.
   let potetoModel: ModelRef | undefined
   const roleAgents = new RoleAgents(ctx)
   const refreshAgentModel = async () => {
@@ -127,10 +117,9 @@ async function setup(ctx: Plugin.Context) {
   })
 
   await registerSkills(ctx, skills)
+  // OpenCode replays agent transforms on reload without rerunning plugin setup.
   await registerAgents(ctx, agents, (agent) => (agent.id === "poteto-agent" ? potetoModel : undefined))
   await roleAgents.register()
-  // `commands/` lists the explicit same-session commands. `/poteto-mode` has its own executor; every other command,
-  // `/setup-pstack` included, admits its arguments in the current session with its skill attached.
   const existingCommands = new Set((await ctx.command.list()).data.map((command) => command.name))
   const modeCommand = mode.command()
   const commands: CommandSpec[] = [
@@ -246,7 +235,6 @@ async function setup(ctx: Plugin.Context) {
     },
   })
 
-  // Worker lifecycle, relays for unlinked workers, deleted sessions and catalog changes.
   const controller = new AbortController()
   void (async () => {
     for await (const event of ctx.event.subscribe({ types: [...WATCHED], signal: controller.signal })) {
@@ -290,8 +278,6 @@ async function setup(ctx: Plugin.Context) {
 
   await refreshAgentModel().catch((error: unknown) => console.warn("pstack: initial agent model refresh failed", error))
 
-  // Reconcile what an earlier process left: gone sessions, missing automations, remote watches. Neither part depends
-  // on the other or on the role file, so a failure in one cannot leave the other undone.
   void mode
     .restorePersistentEntries()
     .catch((error: unknown) => console.warn("pstack: reconciliation failed (mode entries)", error))

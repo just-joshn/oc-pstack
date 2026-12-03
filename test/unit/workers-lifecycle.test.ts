@@ -1,8 +1,3 @@
-/**
- * Worker placement and lifecycle paths OpenCode 2.4.3 never takes on its own (spec sections 8 and 35): a move it admits
- * but does not apply in time, a move it refuses, a round that ends before its record exists, and a spawn a restart cut
- * short. The context is a fake whose sessions and transcripts the test controls; checkouts are real git worktrees.
- */
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
 import { mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -43,7 +38,6 @@ beforeAll(async () => {
   await git(project, "init", "-q", "-b", "main")
   await git(project, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "add", ".")
   await git(project, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "init")
-  // The role file is read from XDG_CONFIG_HOME; point it at an empty folder, never the user's own.
   savedConfigHome = process.env.XDG_CONFIG_HOME
   process.env.XDG_CONFIG_HOME = path.join(root, "config")
 })
@@ -70,7 +64,6 @@ function world(move: Move) {
     synthetic: [] as Array<{ sessionID: string; id?: string; text: string }>,
     tools: [] as Array<{ name: string; input: Record<string, unknown> }>,
     worktreesRemoved: [] as string[],
-    /** The request options each placement call received, by call. */
     options: [] as Array<{ call: string; signal: AbortSignal | undefined }>,
   }
   sessions.set("ses_parent", {
@@ -247,14 +240,12 @@ test("a move OpenCode admits but does not apply in time falls back to an indepen
   }
   const [linked, independent] = w.log.created
   const target = result.metadata.directory as string
-  // The linked child is removed before it ever got a brief, so a late move cannot start a second copy.
   expect(w.log.removed).toEqual([linked!.id as string])
   expect(w.log.tools).toEqual([])
   expect(await w.store.workerForSession(linked!.id as string)).toMatchObject({
     state: "removed",
     reason: "its move into the checkout was not confirmed in time",
   })
-  // The independent session starts at the target with the parent's rules plus the checkout rules, and no parent link.
   expect(independent!.parentID).toBeUndefined()
   expect(independent!.location).toEqual({ directory: target })
   expect(independent!.metadata).toEqual({
@@ -295,7 +286,6 @@ test("placement passes the tool's cancellation signal to the session requests it
   await w.workers().spawn(spawnInput({ worktree: true }), w.context)
   const signal = (w.context as unknown as { signal: AbortSignal }).signal
   expect(w.log.options).toEqual([
-    // A cancelled create could leave a worktree whose directory pstack never learns, so it checks the signal around it.
     { call: "worktree.create", signal: undefined },
     { call: "session.create", signal },
     { call: "session.move", signal },
@@ -345,7 +335,6 @@ test("an independent worker's rounds reach its parent exactly once, however many
   w.transcripts[worker]!.push(...finished("first report", "msg_idle_1"))
   await workers.onEvent(event("session.execution.succeeded", "evt_2"))
   await workers.onEvent(event("session.execution.succeeded", "evt_2"))
-  // A new process reconciles the same records: nothing is delivered twice.
   await w.workers().reconcile([(await w.store.getRun(record.runID))!])
   expect(w.log.synthetic).toHaveLength(1)
   expect(w.log.synthetic[0]).toMatchObject({
@@ -354,7 +343,6 @@ test("an independent worker's rounds reach its parent exactly once, however many
     text: `<pstack-worker-result session="${worker}" state="idle">\nfirst report\n</pstack-worker-result>`,
   })
 
-  // A follow-up round, then a failed one, each reported once with its own state.
   w.transcripts[worker]!.push({ id: "msg_user_2", type: "user" }, ...finished("second report", "msg_idle_2"))
   await workers.onEvent(event("session.execution.started", "evt_3"))
   await workers.onEvent(event("session.execution.succeeded", "evt_4"))
@@ -956,7 +944,6 @@ test("completing a run holds idle remote workers recursively without prompting i
       { hostUrl: "https://box.invalid", sessionID: "ses_remote_idle", runID: run.id, action: "hold", notice: "" },
     ])
 
-    // On the remote host, controlHostedWorker persists the hold and recurses to nested remote children without prompting.
     remoteControls.length = 0
     interrupts.length = 0
     const hostWorld = world("apply")
@@ -1254,7 +1241,6 @@ test("followUpUnlinked surfaces descendant resume failures before admitting prom
     expect(await hostA.store.workerHold("ses_remote")).toEqual({ held: true })
     expect(hostBControls).toEqual(["resume", "hold"])
 
-    // When ses_remote was not held previously, failing descendant resume must not leave a new hold on ses_remote.
     await hostA.store.putWorkerHold("ses_remote", false)
     await expect(
       parentWorkers.spawn(spawnInput({ sessionID: "ses_remote", prompt: "still never admitted" }), parent.context),
@@ -1380,7 +1366,6 @@ test("spawnOnHost reports cleanup failures for private ref and verification sess
     expect(cleanupErr).toContain("locked")
     expect(removedWorktrees).toEqual(["/srv/host-wt-1"])
 
-    // A worktree the host could not remove is part of the error, not dropped.
     worktreeRemoveFails = true
     const worktreeErr = await workers.spawn(spawnInput({ host: "box", ref: "main", sha }), w.context).then(
       () => undefined,
@@ -1388,7 +1373,6 @@ test("spawnOnHost reports cleanup failures for private ref and verification sess
     )
     expect(worktreeErr).toContain("worktree busy")
 
-    // A short name the caller's checkout knows only as a tag is fetched as that tag.
     await git(repo, "tag", "v1.0")
     mode = "sha-mismatch"
     commands.length = 0

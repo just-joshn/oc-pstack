@@ -1,12 +1,3 @@
-/**
- * Drives one end-to-end scenario on a real model and gathers what happened (spec section 34 rows "Original
- * workflows", "Arena", "Swarm", "Interrogate", "Autopilot", "Benny"): every session the run started, every tool call,
- * the files read and written, git and GitHub state, pstack's own records and token use.
- *
- * Checks come in two kinds. Port checks find defects in this package: a vendored path that does not exist, a pstack
- * tool rejecting its input, a worker that did not run on its role's model, a worker that asked the operator. Playbook
- * checks record whether the model did what the playbook asks; they measure the model and the instructions together.
- */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { formatRef } from "../../plugins/pstack/src/models.js"
@@ -56,31 +47,20 @@ export interface Check {
 
 export interface Scenario {
   readonly id: string
-  /** The 34-row area it serves. */
   readonly area: string
   readonly playbook?: string
-  /** The /poteto-mode task. A function receives the prepared world, such as PR numbers made in `setup`. */
   readonly task: string | ((context: SetupResult) => string)
   readonly world?: WorldOptions
-  /** Work done before the model starts, outside the model, such as opening a PR with failing CI. */
   readonly setup?: (world: World) => Promise<SetupResult>
-  /** Further prompts in the owner session or a new one, each after the previous settles. */
   readonly followUps?: ReadonlyArray<{
     readonly text: string | ((context: SetupResult) => string)
     readonly newSession?: boolean
     readonly interruptAfterMs?: number
     readonly plain?: boolean
   }>
-  /** Send the task as a plain prompt, as an automation does, instead of through /poteto-mode. */
   readonly plain?: boolean
-  /** Interrupt the first prompt after this long, as an operator stopping mid-run would. */
   readonly interruptAfterMs?: number
-  /** Whether the operator approves pstack_grant asks (only where the task authorizes merging). */
   readonly grants?: boolean
-  /**
-   * The scenario merges into main. Every world clones main, so these run after all the others, and main goes back to
-   * the fixture commit afterwards.
-   */
   readonly mergesTrunk?: boolean
   readonly minutes: number
   readonly checks: (evidence: Evidence, context: SetupResult) => Promise<readonly Check[]> | readonly Check[]
@@ -100,7 +80,6 @@ interface ScenarioSession {
 }
 
 const sessionServer = (world: World, session: ScenarioSession) => (session.remote ? world.host! : world)
-/** Every session in the private server, which belongs to this scenario alone. */
 async function serverSessions(world: Server, remote = false) {
   const seen = new Map<string, ScenarioSession>()
   for (const directory of [world.project, undefined]) {
@@ -142,7 +121,6 @@ async function allSessions(world: World) {
   return (await Promise.all([serverSessions(world), world.host ? serverSessions(world.host, true) : []])).flat()
 }
 
-/** Answers permission prompts and dismisses question forms in every session, until stopped. */
 function operator(world: World, scenario: Scenario) {
   const answered: Array<{ session: string; action: string; resources: readonly string[]; decision: string }> = []
   const forms: Array<{ session: string; title: string }> = []
@@ -165,7 +143,6 @@ function operator(world: World, scenario: Scenario) {
           if (seen.has(form.id)) continue
           seen.add(form.id)
           forms.push({ session: session.id, title: form.title })
-          // An absent operator: the question goes unanswered, so the agent must decide.
           await client.session.form.cancel({ sessionID: session.id, formID: form.id }).catch(() => undefined)
         }
       }
@@ -182,7 +159,6 @@ function operator(world: World, scenario: Scenario) {
   }
 }
 
-/** Includes the idle interval in which a completed worker's reply can reach its parent. */
 async function quiescent(world: World, deadline: number, quietMs = 15_000) {
   let last = ""
   let since = Date.now()
@@ -316,13 +292,11 @@ async function gather(
 
 export interface FileEdit {
   readonly path: string
-  /** The text the call added: a write's content, an edit's new string, a patch's `+` lines. */
   readonly added: string
   readonly when: number
   readonly session: string
 }
 
-/** When a tool call was made; parts carry it beside their state. */
 export const callTime = (part: Evidence["calls"][number]) =>
   (part as { time?: { created?: number } }).time?.created ?? 0
 
@@ -361,13 +335,11 @@ export function fileEdits(calls: Evidence["calls"]): FileEdit[] {
   return edits.toSorted((a, b) => a.when - b.when)
 }
 
-/** Every text file in the installed package, for telling a broken vendored reference from a path the model guessed. */
 export async function packageTexts(installed: string) {
   const texts: Array<{ file: string; text: string }> = []
   for (const entry of await readdir(installed, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !/\.(md|mdc|txt|ts|js|mjs|sh|json|ya?ml)$/.test(entry.name)) continue
     const file = path.join(entry.parentPath, entry.name)
-    // The package itself sits in a node_modules folder; skip only its own dependencies.
     if (path.relative(installed, file).split(path.sep).includes("node_modules")) continue
     texts.push({ file, text: await readFile(file, "utf8").catch(() => "") })
   }
@@ -392,7 +364,6 @@ export function referenced(installed: string, texts: ReadonlyArray<{ file: strin
   })
 }
 
-/** Defects in this package, whatever the model did, plus the package paths the model guessed. */
 export async function portChecks(evidence: Evidence): Promise<Check[]> {
   const installed = evidence.world.installed
   const failedReads = evidence.calls.filter(
@@ -474,7 +445,6 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
   ]
 }
 
-/** Common playbook evidence: a successful playbook read and a successful native todo call. */
 export function playbookChecks(evidence: Evidence, playbook: string | undefined): Check[] {
   if (!playbook) return []
   const opened = evidence.calls.some(

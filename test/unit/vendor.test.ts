@@ -20,7 +20,6 @@ async function vendor(root: string) {
   return { code, output: `${stdout}${stderr}` }
 }
 
-/** Applies a change to the copy, runs the generator, and puts the original bytes back. */
 async function mutated(file: string, change: (text: string) => string) {
   const target = path.join(copy, file)
   const original = await readFile(target)

@@ -1,4 +1,3 @@
-/** Permission decisions (spec section 27): grants always ask the operator, workers never ask, held workers never write. */
 import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"

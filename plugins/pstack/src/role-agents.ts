@@ -23,7 +23,6 @@ import {
 } from "./models.js"
 import type { Ctx } from "./run-state.js"
 
-/** Bases that get role variants: `poteto-agent` for code roles and `general` for every other role. */
 export const VARIANT_BASES = ["poteto-agent", "general"] as const
 
 export interface RoleVariant {
@@ -32,13 +31,11 @@ export interface RoleVariant {
   readonly role: Role
   readonly seat?: number
   readonly effort?: Effort
-  /** Unset means no fixed model: the child inherits the parent's. */
   readonly model?: ModelRef
 }
 
 const slug = (role: Role) => role.replaceAll(/[^a-z0-9]+/g, "-").replace(/-+$/, "")
 
-/** The variant ID for a spawn: `<base>-<role>` for the role's level, `-<effort>` for a job level, `-<seat>` for a seat. */
 export function variantID(base: string, role: Role, options: { seat?: number; effort?: Effort } = {}) {
   if (PANEL_ROLES.has(role)) return `${base}-${slug(role)}-${options.seat ?? 1}`
   return options.effort ? `${base}-${slug(role)}-${options.effort}` : `${base}-${slug(role)}`
@@ -75,7 +72,6 @@ export async function computeVariants(ctx: Ctx, preloaded?: RoleModelInputs): Pr
 const fingerprint = (variants: readonly RoleVariant[]) =>
   variants.map((variant) => `${variant.id}=${variant.model ? formatRef(variant.model) : "inherit"}`).join("\n")
 
-/** Holds this location's variants and replays them into the agent registry. */
 export class RoleAgents {
   private variants: readonly RoleVariant[] = []
 
@@ -85,7 +81,6 @@ export class RoleAgents {
     return this.variants.find((variant) => variant.id === id)
   }
 
-  /** Registers the transform. Variants copy their base after the base itself is registered. */
   register() {
     return this.ctx.agent.transform((editor) => {
       for (const variant of this.variants) {
@@ -107,7 +102,6 @@ export class RoleAgents {
     })
   }
 
-  /** Recomputes from the role file and catalog; reloads the registry when anything changed. */
   async refresh(preloaded?: RoleModelInputs) {
     const next = await computeVariants(this.ctx, preloaded)
     if (fingerprint(next) === fingerprint(this.variants)) return false

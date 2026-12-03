@@ -1,7 +1,3 @@
-/**
- * The pstack continuation and its native automations (spec section 19; section 34 rows "Loop" and "Native
- * automation"), in a private server with the scripted model. The last test restarts the server on the same data.
- */
 import { mkdir, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
@@ -37,7 +33,6 @@ afterAll(async () => {
 
 const newSession = (title: string) => server.client.session.create({ ...at(server), title })
 
-/** The continuation messages pstack admitted into a session, in order. */
 async function continuations(sessionID: string) {
   return (await server.client.session.context({ sessionID })).filter(
     (message) => message.type === "synthetic" && message.text.startsWith("<pstack-continuation"),
@@ -69,7 +64,6 @@ test("an armed run continues once after a round that used tools, then stays quie
     quiet: "the last continuation made no tool call, so this one waits for new input, a report or a heartbeat",
   })
 
-  // New input that moves the run wakes it again.
   await promptAndWait(
     server,
     session.id,
@@ -130,7 +124,6 @@ test("the continuation stands down while a native /goal drives the session, and 
   )
   expect(await continuations(session.id)).toHaveLength(1)
 
-  // Cleared, the goal no longer drives the session: the next idle after a round that moved continues the run again.
   await server.client.session.command({ sessionID: session.id, name: "goal", text: "clear" })
   await settle(server, [session.id])
   expect(await server.client.rpc(Goal.Definition).get({ sessionID: session.id })).toBeNull()
@@ -147,7 +140,6 @@ test("the continuation stands down while a native /goal drives the session, and 
 test("a recorded automation is deleted when its run completes, and an unknown one is refused", async () => {
   const session = await newSession("automation")
   await promptAndWait(server, session.id, call("pstack_run", { action: "start", goal: "watch CI" }))
-  // The agent creates heartbeats with the native automation tool; the test makes the same native call.
   const heartbeat = await server.client.experimental.automation.create({
     sessionID: session.id,
     name: "ci heartbeat",
@@ -334,9 +326,7 @@ test("after a restart, persistent mode resumes, earlier grants are flagged and a
     session.id,
     call("pstack_run", { action: "automation", automation: heartbeat.id, purpose: "stack check" }),
   )
-  // Deleted behind pstack's back, while the record still says armed.
   await server.client.experimental.automation.delete({ automationID: heartbeat.id })
-  // A broken role file fails the role-model refresh, which must not keep reconciliation from running.
   const roleFile = path.join(server.env.XDG_CONFIG_HOME!, "opencode", "pstack", "models.json")
   await mkdir(path.dirname(roleFile), { recursive: true })
   await writeFile(roleFile, "{ not json")
@@ -358,7 +348,6 @@ test("after a restart, persistent mode resumes, earlier grants are flagged and a
     "- merge: #7 (recorded before the server restarted; reconfirm with the operator before relying on it)",
   )
 
-  // The mode lives in the session's own instructions and pstack's storage, so the next round still has it.
   expect((await pstackStatus(server, persistent.id)).mode?.mode).toBe("persistent")
   await promptAndWait(server, persistent.id, "REPLY after restart")
   const instructions = server.model.requests

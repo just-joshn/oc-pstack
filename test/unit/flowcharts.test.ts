@@ -1,11 +1,3 @@
-/**
- * The plugin adheres to `opencode-v2-native-pstack-flowcharts.md`.
- *
- * Every one of the 42 charts maps to the shipped files that carry it. Each node label, each edge condition and the
- * chart's obligation paragraph must appear verbatim in those files, and each edge's target must follow its source
- * there. The package layout, plugin ID, skill and agent sets, configuration example and default model table are
- * checked against the design's tables and lists.
- */
 import { describe, expect, test } from "bun:test"
 import { readdir, readFile } from "node:fs/promises"
 import path from "node:path"
@@ -27,7 +19,6 @@ interface Chart {
 const decode = (text: string) =>
   text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&")
 
-/** Markdown emphasis and line wrapping do not change the words; compare the words. */
 const normalize = (text: string) => text.replaceAll("**", "").replace(/\s+/g, " ")
 
 export function parseCharts(source: string): Chart[] {
@@ -59,7 +50,6 @@ const POTETO = "skills/poteto-mode/SKILL.md"
 const playbook = (name: string) => [`skills/poteto-mode/playbooks/${name}.md`]
 const skill = (name: string) => [`skills/${name}/SKILL.md`]
 
-/** Where each chart is carried, relative to the plugin package. */
 export const CHART_FILES: Record<string, readonly string[]> = {
   "Entry, routing and ownership": [POTETO],
   "Playbook routing: investigation, diagnosis and design": [POTETO],
@@ -138,7 +128,6 @@ describe("every chart is carried verbatim by its shipped files", () => {
     })
 })
 
-/** Forward edges of a chart's spanning order: the target's label is carried after the source's label. */
 describe("each chart's unconditional forward transitions keep their order", () => {
   for (const chart of charts) {
     if (chart.title.startsWith("Playbook routing")) continue

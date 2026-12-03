@@ -1,9 +1,7 @@
-/** In-memory stand-ins for the parts of the plugin context the unit tests exercise. */
 import type { Ctx } from "../../plugins/pstack/src/run-state.js"
 
 type Json = Parameters<Ctx["storage"]["set"]>[1]
 
-/** `ctx.storage`: ordered keys, prefix scans with paging, values copied in and out like JSON storage. */
 export class MemoryStorage {
   readonly data = new Map<string, Json>()
   async get(key: string) {
@@ -44,7 +42,6 @@ export interface FakeMessage {
   readonly content?: ReadonlyArray<{ readonly type: string }>
 }
 
-/** A context whose sessions, transcripts, goals and automations the test controls, recording what the plugin sends. */
 export function fakeCtx(options: {
   readonly storage?: MemoryStorage
   readonly sessions?: readonly FakeSession[]

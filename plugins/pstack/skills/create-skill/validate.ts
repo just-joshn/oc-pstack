@@ -7,7 +7,6 @@ const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-/** Markdown outside fenced code blocks, one line at a time. */
 function* prose(markdown: string) {
   let fence: string | undefined
   for (const line of markdown.split("\n")) {
@@ -36,7 +35,6 @@ function localLinks(markdown: string) {
   return links
 }
 
-/** Supporting files named in code spans, such as `references/notes.md` or `./scripts/run.ts`. Placeholders are skipped. */
 function supportingPaths(markdown: string) {
   const paths = new Set<string>()
   for (const line of prose(markdown))
@@ -49,7 +47,6 @@ function supportingPaths(markdown: string) {
   return paths
 }
 
-/** Skills named for the model to load, written as "the **id** skill" or "the `id` skill". */
 function namedSkills(markdown: string) {
   const ids = new Set<string>()
   for (const line of prose(markdown))
@@ -57,10 +54,6 @@ function namedSkills(markdown: string) {
   return ids
 }
 
-/**
- * Validates a SKILL.md: its ID and metadata, its relative links and supporting paths, and the skills it names.
- * Named skills resolve against the skill's own root directory, this plugin's bundled skills, and any `extraRoots`.
- */
 export async function validateSkill(file: string, extraRoots: readonly string[] = []): Promise<string[]> {
   const problems: string[] = []
   const directory = path.dirname(path.resolve(file))

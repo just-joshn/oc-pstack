@@ -1,16 +1,3 @@
-/**
- * The pstack continuation: Cursor's `/loop`, rebuilt from native parts (spec section 19).
- *
- *   immediate work remains     `experimental.idle` admits one synthetic continuation
- *   background worker or shell the native notice wakes the session; this hook returns and lets it
- *   time-based heartbeat       a recorded native automation (every, at or cron)
- *   MCP push event             a native event automation, admitted under the caller's permissions
- *
- * It keeps pstack's own stop rules, not `/goal`'s: the agent records completion or a genuine dead end with
- * `pstack_run`, and a plateau is a pivot. When a round makes no tool call, the next idle stays quiet until a real
- * state transition, such as new input, a worker report or an automation wake. An active native `/goal` in the same
- * session means another continuation policy already drives it, so this one stands down rather than double-start work.
- */
 import { Goal } from "@opencode/schema/goal"
 import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
@@ -80,7 +67,6 @@ export class Continuation {
     return false
   }
 
-  /** The `experimental.idle` hook: model work ended and nothing is pending. */
   async idle(sessionID: string, background: readonly IdleWork[]) {
     const mode = await this.store.getMode(sessionID)
     const run = mode?.runID ? await this.store.getRun(mode.runID) : undefined
@@ -90,7 +76,6 @@ export class Continuation {
     // The session's own job, shell or subagent wakes it with its own notice, and this hook runs again then. A
     // grandchild's work wakes its own parent, never this session, so it is not waited on here.
     if (background.some((work) => work.sessionID === sessionID)) return
-    // An unlinked worker reports through a relayed message, which wakes the session the same way.
     const workers = await this.store.listWorkers(run.id)
     if (
       workers.some(
@@ -133,10 +118,6 @@ export class Continuation {
     }
   }
 
-  /**
-   * Whether anything moved since the run's last continuation: a tool call, new user input, or a worker report or other
-   * notice. Only a text-only reply to the continuation itself leaves the run quiet.
-   */
   private async progressed(sessionID: string, run: RunRecord) {
     const messages = await this.ctx.session.context({ sessionID })
     const start = messages.findLastIndex(
@@ -158,7 +139,6 @@ export class Continuation {
       )
   }
 
-  /** Checks that the automation exists in this project before the run takes responsibility for disarming it. */
   async record(run: RunRecord, automationID: string, purpose: string) {
     const bound = await this.automationRun(run.sessionID, automationID)
     if (bound && bound.id !== run.id) throw new Error(`Automation ${automationID} belongs to run ${bound.id}.`)
@@ -260,7 +240,6 @@ export class Continuation {
     }
   }
 
-  /** Native automation metadata and the durable record must both match before a queued wake is admitted. */
   async prepareWake(event: SessionPrompt) {
     const automation = event.metadata?.automation
     if (!isRecord(automation) || typeof automation.id !== "string") return
@@ -380,7 +359,6 @@ export class Continuation {
     if (failed.length > 0) throw new Error(`Could not delete ${failed.join(", ")}.`)
   }
 
-  /** A deleted session stops its runs and their scheduled wakes, so nothing wakes a session that is gone. */
   async sessionDeleted(sessionID: string) {
     this.timerTicks.delete(sessionID)
     const owned = (await this.store.allRuns()).filter((run) => !run.mirrored && run.sessionID === sessionID)
@@ -416,7 +394,6 @@ export class Continuation {
     })
   }
 
-  /** Startup: stop runs whose session is gone and mark automations that no longer exist. Held runs stay held. */
   async reconcile() {
     const runs = await this.store.allRuns()
     const deleted = new Set<string>()
@@ -454,7 +431,6 @@ export class Continuation {
         )
         continue
       }
-      // A failed listing proves nothing, so the records stay as they are until a listing succeeds.
       const listed = await this.ctx.experimental.automation.list({ sessionID: run.sessionID }).catch(() => undefined)
       if (!listed) continue
       const existing = new Set(

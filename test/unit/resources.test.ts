@@ -1,7 +1,3 @@
-/**
- * Vendored resource loading (spec sections 2 and 3): the runtime frontmatter reader agrees with a full YAML parser on
- * every shipped skill and agent, and the loaders see what upstream ships.
- */
 import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"

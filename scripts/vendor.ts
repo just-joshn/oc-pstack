@@ -64,10 +64,6 @@ export interface Rule {
   readonly why: string
 }
 
-/**
- * Accepts tracked tokens that stay in a shipped file on purpose. `match` pins exact occurrences; `everything` covers a
- * whole file whose subject is Cursor itself, such as the upstream Claude Code adapter or a copyright line.
- */
 export type Allow =
   | { readonly file: string; readonly match: Text; readonly count: number; readonly why: string }
   | { readonly file: string; readonly everything: true; readonly why: string }
@@ -76,7 +72,6 @@ export interface Token {
   readonly label: string
   readonly pattern: string
   readonly flags?: string
-  /** Limits the token to files with these extensions, such as prose-only patterns that would match code identifiers. */
   readonly extensions?: readonly string[]
 }
 
@@ -146,7 +141,6 @@ function lineAndColumn(text: string, index: number) {
   return `${line}:${index - before.lastIndexOf("\n")}`
 }
 
-/** Blanks an allowed span without changing offsets or line numbers, so later token reports stay accurate. */
 function mask(text: string, match: string) {
   const blank = match.replace(/[^\n]/g, " ")
   return text.split(match).join(blank)
@@ -206,7 +200,6 @@ export async function loadRevisions(): Promise<Revisions> {
   return JSON.parse(await readFile(REVISIONS, "utf8")) as Revisions
 }
 
-/** YAML block scalars keep Markdown backticks, quotes and tabs exact without escaping, so each rule reads as written. */
 export async function loadSubstitutions(): Promise<Substitutions> {
   return Bun.YAML.parse(await readFile(SUBSTITUTIONS, "utf8")) as Substitutions
 }

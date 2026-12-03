@@ -1,18 +1,3 @@
-/**
- * Native child placement and lifecycle (spec section 8).
- *
- * `pstack_spawn` selects the model for the requested role and places the worker before its first productive prompt.
- * Linked children use the native subagent tool and keep the configured agent ID and its permissions.
- * Independent and remote sessions use the native session API after checking the caller's subagent permission and depth.
- *
- *   here        native `subagent` with the role's model
- *   worktree    linked child created without a prompt, moved into a new native worktree, HEAD checked, then the
- *               native tool admits the brief as the child's first prompt
- *   directory   the same, into a checkout the caller prepared (for example with copied uncommitted changes)
- *   independent fallback when the linked move cannot be confirmed: a session created at the target location, whose
- *               result this plugin relays to the parent once, by event, because it is not a native child
- *   host        a session on a provisioned remote OpenCode server, relayed the same way
- */
 import { createHash, randomBytes } from "node:crypto"
 import { execFile } from "node:child_process"
 import { realpath, stat } from "node:fs/promises"
@@ -126,7 +111,6 @@ function kickoff(prompt: string, workerRules = WORKER_RULES_PATH) {
 export interface HostOption {
   readonly name: string
   readonly url: string
-  /** The checkout on that host that workers start from. */
   readonly directory: string
   readonly headers?: Readonly<Record<string, string>>
 }
@@ -171,7 +155,6 @@ function identifier(timestamp: number, suffix: Uint8Array, descending: boolean) 
   return time + Array.from(suffix.subarray(0, 14), (byte) => ALPHABET[byte % 62]).join("")
 }
 
-/** A session ID recorded before creation, so reconciliation can find an interrupted spawn. */
 export const newSessionID = () => `ses_${identifier(Date.now(), randomBytes(14), true)}`
 
 /**
@@ -225,7 +208,6 @@ function workerMarker(runID: string, parentID: string, readOnly: boolean, direct
   return { pstack: { runID, parentID, readOnly, ...(directory ? { directory } : {}) } }
 }
 
-/** Treat HTTPS and SSH spellings of the same repository alike, ignoring user info. */
 function repositoryKey(remoteURL: string) {
   const normalize = (name: string) => name.replace(/\/+$/, "").replace(/\.git$/, "")
   if (remoteURL.includes("://")) {
@@ -238,7 +220,6 @@ function repositoryKey(remoteURL: string) {
   return normalize(remoteURL)
 }
 
-/** A short name is the branch of that name, or the tag when the caller's checkout has only a tag by that name. */
 async function qualifiedRef(directory: string, ref: string, signal: AbortSignal) {
   if (ref.startsWith("refs/")) return ref
   const [branch, tag] = [`refs/heads/${ref}`, `refs/tags/${ref}`]
@@ -272,11 +253,7 @@ async function pushRepository(directory: string, ref: string, signal: AbortSigna
   }
 }
 
-/**
- * Runs another registered tool as part of this call, with the same checks as a model call. pstack's tools declare no
- * output schema, so their results carry the child's sessionID and status in metadata and content only. Errors keep
- * their identity: OpenCode recognizes a plain permission rejection by its error object and ends the step.
- */
+/** OpenCode recognizes a plain permission rejection by its error object and ends the step. */
 async function callTool(context: ToolContext, name: string, input: Record<string, unknown>) {
   return Effect.runPromise(context.tool.call(name, input), { signal: context.signal })
 }
@@ -289,7 +266,6 @@ const textParts = (parts: readonly unknown[]) =>
 const contentText = (content: unknown) =>
   typeof content === "string" ? content : Array.isArray(content) ? textParts(content) : ""
 
-/** The last assistant text of a session, which is what a native report carries. */
 export function lastReply(messages: ReadonlyArray<{ readonly type: string; readonly content?: unknown }>) {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!
@@ -300,7 +276,6 @@ export function lastReply(messages: ReadonlyArray<{ readonly type: string; reado
   return ""
 }
 
-/** Whether a session's last busy mark is newer than its last idle mark. */
 export const isBusy = (time: { readonly busy?: number | undefined; readonly idle?: number | undefined }) =>
   (time.busy ?? 0) > (time.idle ?? 0)
 
@@ -323,7 +298,6 @@ function assertModelNotExcluded(model: ModelRef | undefined, rejected: ReadonlyS
     )
 }
 
-/** Earlier builds used a hidden agent ID for each role and seat. Its session already has the selected model. */
 function usesLegacyRoleAgent(agent: string | undefined, worker: WorkerRecord) {
   if (!worker.role) return false
   const role = worker.role.replaceAll(/[^a-z0-9-]+/g, "-")
@@ -394,14 +368,10 @@ export type SpawnInput = typeof SpawnInput.Type
 export interface WorkerDeps {
   readonly store: RunStore
   readonly options: WorkerOptions
-  /** This location's native role and seat variants. Absent in tests that exercise only explicit agents. */
   readonly roleAgents?: RoleAgents
-  /** Opens a run for a session that spawns outside one, so its workers have a record. */
   readonly ensureRun: (sessionID: string) => Promise<RunRecord>
   readonly location: (directory: string, agentID: string, signal: AbortSignal) => Promise<LocationInventory>
-  /** How long a linked child's move may take to show before the independent-session fallback. Defaults to 15 s. */
   readonly moveTimeout?: number
-  /** How long watching a remote worker waits for connection confirmation. Defaults to 10 s. */
   readonly watchTimeout?: number
 }
 
@@ -414,11 +384,8 @@ interface Checkout {
 
 interface WorkerModel {
   readonly resolved: Resolved
-  /** The agent the child runs as: a role variant carrying the model, or the requested agent. */
   readonly agent: string
-  /** The model that agent carries at the destination, if any. */
   readonly agentModel: ModelRef | undefined
-  /** A model set on the session itself: an explicit model, or the parent's when the agent carries none. */
   readonly model: ModelRef | undefined
 }
 
@@ -530,11 +497,6 @@ export class Workers {
     }
   }
 
-  /**
-   * The native agent that carries the resolved model. A role spawn of a variant base runs as that role's variant, with
-   * no model of its own on the session. An explicit model, an agent without variants, or no role runs as the requested
-   * agent, with the resolved model on the session. An agent that carries no model inherits the parent's.
-   */
   private agentFor(
     input: SpawnInput,
     resolved: Resolved,
@@ -558,7 +520,6 @@ export class Workers {
     }
   }
 
-  /** Confirms this location's variant carries the resolved model, refreshing the registry once if it does not. */
   private async localVariant(
     input: SpawnInput,
     resolved: Resolved,
@@ -598,7 +559,7 @@ export class Workers {
   async spawn(input: SpawnInput, context: ToolContext) {
     context.signal.throwIfAborted()
     const caller = await this.ctx.session.get({ sessionID: context.sessionID })
-    if (input.stuckAfter) deadline(input.stuckAfter, Date.now()) // Reject before creating a run, session or checkout.
+    if (input.stuckAfter) deadline(input.stuckAfter, Date.now())
     const scope = await workerBoundary(this.ctx, this.deps.store, caller)
     if (scope?.held) throw new Error("The worker is held; no workers can start or resume.")
     let run = await this.deps.store.runForSession(this.ctx, caller.id)
@@ -719,7 +680,6 @@ export class Workers {
     await this.deps.store.putWorker(record)
     let result
     try {
-      // The session has a known ID, so the cleanup below removes it even when cancellation interrupts the request.
       await this.ctx.session.create(
         {
           id: childID,
@@ -845,7 +805,6 @@ export class Workers {
     })
   }
 
-  /** Removes a worktree this plugin created for a worker that never started. A dirty worktree is kept. */
   private removeWorktree(projectID: string, place: { readonly directory: string; readonly created: boolean }) {
     if (!place.created) return Promise.resolve()
     return this.ctx.worktree.remove({ projectID, directory: place.directory, force: false }).then(
@@ -854,7 +813,6 @@ export class Workers {
     )
   }
 
-  /** Creates or validates the checkout and returns it at the requested ref. A worktree it created is removed on failure. */
   private async checkout(
     input: SpawnInput,
     caller: { readonly projectID: string; readonly location: { readonly directory: string } },
@@ -1049,7 +1007,6 @@ export class Workers {
     )
     const { resolved, model, agent, agentModel } = choice
     const effectiveModel = model ?? agentModel
-    // Preserve the user's rules, including a deny in the worker's own directory. The permission hook adds isolation.
     const permissions = workerPermissions(caller, input.readOnly ?? false)
     if (!place.sha) return this.spawnIndependent(input, caller, run, choice, place, permissions, signal)
     const childID = newSessionID()
@@ -1118,12 +1075,10 @@ export class Workers {
         throw error
       }
     }
-    // Running from here, so every event of the brief's round applies to this record.
     await this.setState({ runID: run.id, id: childID }, "running")
     let result
     try {
       await this.assertActive(run, caller.id, signal)
-      // The native tool checks depth, agent mode and permission, then admits the brief and starts the job.
       result = await callTool(context, "subagent", {
         agent,
         description: input.description,
@@ -1160,7 +1115,6 @@ export class Workers {
     }
   }
 
-  /** Fallback when a linked child's move cannot be confirmed: a session created at the target, relayed by event. */
   private async spawnIndependent(
     input: SpawnInput,
     caller: CallerSession,
@@ -1434,8 +1388,6 @@ export class Workers {
       if (head !== input.sha) throw new Error(`the worker's HEAD is ${head}, expected ${input.sha}`)
       const workerRules = await this.hostIdentity(client, directory, signal)
       const models = this.hostModels(client, directory, signal)
-      // A host worker is an independent location-bound session created through the V2 API, so the model resolved
-      // against the host's catalog is set on that session; the host's own role file does not decide it.
       const [agent, resolved, available] = await Promise.all([
         client.agent.get({ agentID: input.agent, ...options }, { signal }),
         this.resolve(input, toRef(caller.model), models, rejected),
@@ -1652,7 +1604,6 @@ export class Workers {
     return api.context({ sessionID: worker.id })
   }
 
-  /** A host that owns nested sessions keeps their records under the original run ID. */
   private async localTree(parentID: string, runID: string, created = 0) {
     const records = await this.deps.store.listWorkers(runID)
     const selected = new Map<string, WorkerRecord>()
@@ -1757,7 +1708,6 @@ export class Workers {
     }
   }
 
-  /** Reads only recorded remote sessions, then mirrors their durable progress into the original run. */
   async refreshRemoteProgress(run: RunRecord) {
     return this.refreshRemoteWorkers(await this.deps.store.listWorkers(run.id), run.id)
   }
@@ -1798,7 +1748,6 @@ export class Workers {
     }
   }
 
-  /** Prevents new tools on the host before interrupting active work and records the reason without deleting history. */
   async halt(run: RunRecord, notice: string) {
     return this.haltWorkers(await this.localTree(run.sessionID, run.id, run.created), notice)
   }
@@ -1943,7 +1892,6 @@ export class Workers {
     return this.waitForWatch(watching.listening, signal)
   }
 
-  /** Records a local worker's lifecycle and relays an unlinked worker's rounds. Linked children report natively. */
   async onEvent(event: WorkerSessionEvent) {
     const worker = await this.deps.store.workerForSession(event.data.sessionID)
     if (!worker || worker.host) return
@@ -1961,7 +1909,6 @@ export class Workers {
     )
       return
     if (event.type === "session.execution.started") {
-      // A follow-up, or a notice such as a hold, started a new round.
       if (worker.state !== "running") await this.setState(worker, "running")
       return
     }
@@ -2011,10 +1958,6 @@ export class Workers {
     await this.relayFinished(worker, messages, event, transcriptFailure)
   }
 
-  /**
-   * Delivers the round a worker last finished to its parent, once. The round's idle message ID is the key, so every
-   * observer, an event, a reconnecting watch or a restart, computes the same message and the inbox keeps one copy.
-   */
   private async relayFinished(
     worker: WorkerRecord,
     messages: ReadonlyArray<TranscriptMessage>,
@@ -2083,10 +2026,6 @@ export class Workers {
     await this.setState(worker, "removed", "its spawn was interrupted before the brief")
   }
 
-  /**
-   * Startup: watch remote workers again, settle local ones from their transcripts, relay an unlinked round that
-   * finished while no process watched, and remove a placement an earlier process left half done.
-   */
   async reconcile(runs: readonly RunRecord[]) {
     for (const run of runs) {
       for (const worker of await this.deps.store.listWorkers(run.id)) {
@@ -2119,7 +2058,6 @@ export class Workers {
           continue
         }
         if (worker.state !== "running") {
-          // A spawn this process is not running stopped before the brief. Its child never worked, so it goes.
           if (worker.boot !== boot()) await this.removeInterruptedSpawn(run, worker)
           continue
         }
@@ -2189,7 +2127,6 @@ interface WorkerSessionEvent {
   readonly data: { readonly sessionID: string; readonly error?: WorkerSessionError }
 }
 
-/** The transcript fields a round's outcome is read from. */
 export interface TranscriptMessage {
   readonly id?: string
   readonly type: string
@@ -2199,14 +2136,8 @@ export interface TranscriptMessage {
   readonly content?: unknown
 }
 
-/** Messages that start a round of work: a prompt, a notice, or a skill the session was given. */
 const ROUND_STARTS = new Set(["user", "synthetic", "skill"])
 
-/**
- * The round a transcript last finished: the first idle message after the newest prompt, with the reply before it.
- * Undefined while that round runs, and for a session that never had a prompt, such as a placed child whose only round
- * was its move.
- */
 export function finishedRound(messages: ReadonlyArray<TranscriptMessage>) {
   const start = messages.findLastIndex((message) => ROUND_STARTS.has(message.type))
   if (start === -1) return undefined

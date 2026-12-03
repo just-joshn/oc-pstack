@@ -4,7 +4,6 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-/** The GraphQL queries the vendored PR watcher sends, read as text: the vendored module is outside this typecheck. */
 const watcherQueries = [
   ...readFileSync(
     path.resolve(import.meta.dir, "../../plugins/pstack/skills/poteto-mode/scripts/watch-pr/github.ts"),
@@ -13,7 +12,6 @@ const watcherQueries = [
 ].map((match) => JSON.parse(match[1]!) as string)
 
 const wrapper = path.resolve(import.meta.dir, "..", "e2e", "gh-confined.ts")
-/** Stands in for the real gh: prints GH_REPO, then each argument it received on its own line. */
 const fakeGh = path.join(mkdtempSync(path.join(tmpdir(), "gh-confined-")), "gh")
 writeFileSync(fakeGh, '#!/bin/sh\necho "GH_REPO=${GH_REPO-unset}"\nprintf "%s\\n" "$@"\n')
 chmodSync(fakeGh, 0o755)

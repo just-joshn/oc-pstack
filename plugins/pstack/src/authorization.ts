@@ -51,7 +51,6 @@ export const BLINDING_READ_ACTIONS = ["opencode_session_search", "opencode_sessi
 const UNCHECKED_WRITE_SET: ReadonlySet<string> = new Set(UNCHECKED_WRITE_ACTIONS)
 const BLINDING_READ_SET: ReadonlySet<string> = new Set(BLINDING_READ_ACTIONS)
 
-/** What a held worker may still do: read, search, plan its report, and send that report. */
 const HOLD_ALLOWED: ReadonlySet<string> = new Set([
   "read",
   "glob",
@@ -85,7 +84,6 @@ export interface PermissionEvaluation {
 }
 
 export class Authorization {
-  /** Session to run, cached briefly: a permission check runs for every tool call. */
   private readonly runs = new Map<string, { runID: string; at: number }>()
 
   constructor(
@@ -101,7 +99,6 @@ export class Authorization {
     return run
   }
 
-  /** A session of a pstack run that is not the run's owner: a child the owner or another worker started. */
   async isWorker(sessionID: string) {
     const session = await getSessionIfFound(this.ctx, sessionID)
     if (await workerBoundary(this.ctx, this.store, session)) return true

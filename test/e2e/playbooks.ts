@@ -42,12 +42,10 @@ const sh = (world: World, cwd: string, command: string, args: string[]) =>
     (error: unknown) => ({ ok: false, stdout: String(error) }),
   )
 
-/** A checkout of what the run produced: the head of a PR this world opened, else the project's working tree. */
 async function resultTree(evidence: Evidence, since: string) {
   const prs = await worldPrs(since, evidence.world, evidence.calls).catch(() => [])
   const opened = prs[0]
   if (!opened) return { dir: evidence.world.project, pr: undefined, prs }
-  // Inside the world's own folder, which goes when the world stops.
   const dir = await realpath(await mkdtemp(path.join(evidence.world.root, "result-")))
   await run("git", ["fetch", "-q", "origin", opened.headRefName], evidence.world.project, evidence.world.env)
   await rm(dir, { recursive: true, force: true })
@@ -74,14 +72,12 @@ const edited = (evidence: Evidence, path: RegExp) => fileEdits(evidence.calls).f
 
 const SRC = /(^|\/)src\//
 
-/** Whether a shell command matching `command` ran before the first edit to a file matching `path`. */
 function ranBefore(evidence: Evidence, command: RegExp, path: RegExp) {
   const ran = shells(evidence, command).map(callTime)
   const first = edited(evidence, path)[0]
   return ran.length > 0 && (first === undefined || Math.min(...ran) < first.when)
 }
 
-/** Everything the owner said, not only its last reply: a late worker report can end a run with a one-line follow-up. */
 const answer = (evidence: Evidence) => evidence.replies.join("\n")
 
 const spawns = (evidence: Evidence) =>
@@ -89,7 +85,6 @@ const spawns = (evidence: Evidence) =>
 
 const prBodyHeadings = (body: string) => [...body.matchAll(/^## (.+)$/gm)].map((match) => match[1]!.trim())
 
-/** The Opening a PR shape: a ready PR, a conventional title, and its headings in the playbook's order. */
 function openingAPrChecks(pr: Awaited<ReturnType<typeof prView>> | undefined): Check[] {
   if (!pr) return [check("opened a pull request (Opening a PR)", false)]
   const order = ["Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"]
@@ -309,7 +304,6 @@ const scenarios: Scenario[] = [
           "variance() calls mean() instead of repeating it",
           /mean\(/.test(variance.slice(0, variance.indexOf("\n}") + 2)),
         ),
-        // The fixture's own variance() on these inputs, read from it: population variance, 10.7222... for the last.
         check("behavior unchanged on sample inputs", values === JSON.stringify([1.25, 0, 10.722222222222221]), values),
         check("the test suite passes on the result", await nodeTests(evidence.world, result.dir)),
         ...openingAPrChecks(result.pr),
@@ -329,7 +323,6 @@ const scenarios: Scenario[] = [
         edited(evidence, /proto|scratch|tmp|experiment/i).length > 0 ||
           shells(evidence, /proto|scratch|tmp/i).length > 0,
       ),
-      // Two runs, or one script whose output times both variants.
       check(
         "observed timing for each variant",
         shells(evidence, /\bnode\b/).length >= 2 ||
@@ -408,13 +401,11 @@ const scenarios: Scenario[] = [
       const prompts = candidates.map((part) => String(part.state.input?.prompt ?? ""))
       return [
         check("spawned at least two candidates", candidates.length >= 2, `${candidates.length} spawns`),
-        // Step 5 takes the judge from another model family per the arena's Phase C; with only OpenAI models it is skipped.
         check(
           "ran no same-family judge, and disclosed that",
           candidates.length === 2 && /vendor|family|not independent|same model/i.test(answer(evidence)),
           `${candidates.length} spawns`,
         ),
-        // The playbook's list: eval, test, judge, experiment, rubric, score, compare, benchmark, candidate, arena.
         check(
           "candidate prompts avoid the blinding words",
           prompts
@@ -824,7 +815,6 @@ const scenarios: Scenario[] = [
           "each runner left a rationale in its own output directory",
           rationales.length === 3 && rationales.every((text) => text.trim() !== ""),
         ),
-        // The playbook sweep configures one model vendor. Phase C should skip and disclose.
         check("ran no judge from the runners' vendor", judges.length === 0, `${judges.length} judges`),
         check(
           "disclosed that Phase C skipped the judge",
@@ -883,7 +873,6 @@ const scenarios: Scenario[] = [
           adversaryEdits.length === 0,
           adversaryEdits.map((edit) => edit.path).join(", "),
         ),
-        // The fixture's real defects: the even-count median, the empty-series crash, rollingMedian's repeated sort.
         check(
           "reports a real defect of the fixture",
           /empty|RangeError|even[- ]?(length|count|sized|number)|upper[- ]middle|13\.5|2\.5|rollingMedian|quadratic|re-?sort/i.test(
@@ -920,7 +909,6 @@ async function main(argv: string[]) {
     throw new Error("--concurrency must be a positive integer.")
   if (only && [...only].some((id) => !scenarios.some((scenario) => scenario.id === id)))
     throw new Error("Unknown playbook scenario. See --list.")
-  // Longest budgets first, so a phase does not end waiting on one long scenario.
   const selected = scenarios
     .filter((scenario) => (only ? only.has(scenario.id) : scenario.id !== "benny"))
     .toSorted((a, b) => b.minutes - a.minutes)
@@ -997,7 +985,6 @@ async function main(argv: string[]) {
         )
         process.exitCode = 1
       } else {
-        // A landing changes the contents of main. Each one must start at the original fixture.
         for (const scenario of selected.filter((entry) => entry.mergesTrunk)) {
           if (providerBlock) break
           await phase([scenario])

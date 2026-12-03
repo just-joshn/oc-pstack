@@ -57,7 +57,6 @@ function checkRepoArgs() {
     if (urlMatch && normalizeRepoSpec(urlMatch[1]!) !== repo)
       refuse("GitHub URLs must target the disposable repository")
   }
-  // The trailing --repo decides the target; a different explicit one is refused so the caller learns why.
   if (allFlags(["--repo", "-R", "--branch-repo"]).some((value) => normalizeRepoSpec(value) !== repo))
     refuse("--repo must name the disposable repository")
 }
@@ -127,9 +126,7 @@ function parseApiArgs(apiArgs: readonly string[]) {
   return { endpoint: positionals[0]!, method, fields }
 }
 
-/** The only fields a query may select at its root. */
 const GRAPHQL_ROOT_FIELDS = new Set(["repository", "rateLimit", "__typename"])
-/** Fields that list or open repositories, gists or projects beyond the disposable repository. */
 const GRAPHQL_ESCAPING_FIELDS = new Set([
   "repositories",
   "repositoriesContributedTo",
@@ -171,7 +168,6 @@ function graphqlTokens(query: string) {
   return tokens
 }
 
-/** `repository(owner: …, name: …)` must resolve, through literals or supplied variables, to the disposable repository. */
 function checkRepositoryCall(tokens: readonly string[], at: number, variables: ReadonlyMap<string, string>) {
   if (tokens[at] !== "(") refuse("GraphQL repository() must name owner and name")
   const named = new Map<string, string>()
@@ -225,7 +221,6 @@ function checkGraphql(fields: ReadonlyArray<{ readonly raw: boolean; readonly sp
   }
 }
 
-/** Repository-level endpoints that create or move repositories outside the disposable one. */
 const ESCAPING_REST_PATH = /^repos\/[^/]+\/[^/]+\/(?:forks|generate|transfer)(?:\/|$)/
 
 function normalizeRestPath(endpoint: string) {

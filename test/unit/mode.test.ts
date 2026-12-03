@@ -1,4 +1,3 @@
-/** `/poteto-mode` arguments, and persistent mode's per-prompt skill attachment (spec section 5). */
 import { expect, test } from "bun:test"
 import { Message } from "@opencode/ai"
 import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"

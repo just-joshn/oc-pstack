@@ -63,7 +63,6 @@ export async function admitPlaybookModel(server: Server, model = playbookModel()
   return info
 }
 
-/** One tool-free text request. A fresh nonce avoids treating a cached reply or a provider error as access. */
 export async function probeText(server: Server, model: ModelRef) {
   const { id: sessionID } = await server.client.session.create(
     { ...at(server), title: "Provider probe", model },

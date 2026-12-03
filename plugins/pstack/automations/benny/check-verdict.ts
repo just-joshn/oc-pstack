@@ -1,4 +1,3 @@
-/** Read-only check on a Slack adapter's thread data. It never calls Slack or opens a PR. */
 const timestamp = /^\d{1,20}\.\d{6}$/
 const token = /\[benny:(bug|performance|other)\]/g
 const marker = /^\[benny:(bug|performance|other)\](?: tracker=(https?:\/\/\S+))?$/

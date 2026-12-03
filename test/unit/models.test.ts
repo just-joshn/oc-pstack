@@ -1,7 +1,3 @@
-/**
- * Role values to V2 model references (spec section 7; section 34 row "Model selection"): each role, the three budgets,
- * an older role file, aliases, unsupported variants, the fast tier, vendors and families, and rejected models.
- */
 import { describe, expect, test } from "bun:test"
 import { lstat, mkdtemp, readdir, readFile, mkdir, symlink, writeFile } from "node:fs/promises"
 import os, { tmpdir } from "node:os"
@@ -50,7 +46,6 @@ function info(
   }
 }
 
-/** A catalog with Cursor's default families, a fast speed model, an aggregator copy and entries that must not count. */
 const FULL: CatalogModel[] = catalogFrom([
   info("anthropic", "claude-opus-5-5", LADDER),
   info("anthropic", "claude-opus-5-5-fast", LADDER, {
@@ -193,13 +188,11 @@ describe("resolution", () => {
     for (const level of Object.values(BUDGETS))
       expect(ref("bug-fix", { effort: level }).text).toBe(`anthropic/claude-opus-5-5-fast#${level}`)
     expect(ref("bug-fix", { effort: "low" }).text).toBe("anthropic/claude-opus-5-5-fast#low")
-    // gpt-6.1-sol tops out at high: an xhigh job runs at high and says so.
     const capped = ref("bug-fix", { roleFile: roleFile("bug-fix: openai/gpt-6.1-sol#high\n"), effort: "xhigh" })
     expect(capped.text).toBe("openai/gpt-6.1-sol#high")
     expect(capped.notes.join()).toContain(
       "xhigh is not available, so it runs at high, the highest level at or below it",
     )
-    // Panel seats keep their listed level.
     const panel = ref("arena runners", { seat: 1, effort: "low" })
     expect(panel.text).toBe("anthropic/claude-fable-5-2#high")
     expect(panel.notes).toContain("panel seats keep their listed level, so effort was not applied")

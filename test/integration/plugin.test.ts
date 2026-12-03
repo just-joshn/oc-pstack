@@ -1,8 +1,3 @@
-/**
- * Loads this checkout into a private OpenCode server and checks, through the server's public API, what the plugin
- * registers and how poteto mode behaves (spec sections 3 to 5; section 34 rows "Version lock" and "Mode"). The only
- * model is the scripted endpoint, so every round is deterministic and no model is called.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { readdir, readFile } from "node:fs/promises"
 import path from "node:path"
@@ -65,7 +60,6 @@ async function vendoredSkills() {
 
 const entries = (sessionID: string) => server.client.experimental.session.instructions.entry.list({ sessionID })
 
-/** Everything the scripted model was sent in its latest request for a session's turn, as one string. */
 const lastRequestText = () => {
   const request = server.model.requests.at(-1)
   return request ? request.messages.map((message) => textOf(message.content)).join("\n") : ""
@@ -116,8 +110,6 @@ test("leaves a skill another source defines in place and reports the collision",
   )
   const session = await server.client.session.create({ ...at(server), title: "collisions" })
   const status = await pstackStatus(server, session.id)
-  // The project's skill has no command of its own, so /why is still pstack's, and attaches whichever `why` skill
-  // this location has. Setup reports the skill collision to the user.
   expect(status.collisions).toEqual({ skills: ["why"], agents: [], commands: [] })
   await promptAndWait(server, session.id, call("pstack_models", { action: "detect" }))
   const [detect] = await toolCalls(server, session.id, "pstack_models")
@@ -135,7 +127,6 @@ test("registers the upstream agents as subagent profiles that never ask the oper
   const poteto = agents.find((entry) => entry.id === "poteto-agent")!
   expect(poteto.system).toContain("You are operating as poteto-mode's full agent style.")
   expect(poteto.system).toContain("load the `poteto-mode` skill by its ID with the native `skill` tool")
-  // No role file and no Claude model on this server: the native subagent inherits the parent's model.
   expect(poteto.model).toBeUndefined()
   expect(agents.find((entry) => entry.id === "comment-sicko")?.permissions).toContainEqual({
     action: "subagent",
@@ -150,7 +141,6 @@ test("adds the commands/ directory's same-session commands, next to the native o
   expect(listed).toHaveLength(36)
   for (const name of listed) expect(names.has(name), name).toBe(true)
   for (const name of ["poteto-mode", "setup-pstack", "deslop"]) expect(names.has(name), name).toBe(true)
-  // Principle leaves and the authoring adapter are skills, loaded by ID, not slash commands.
   for (const name of ["principle-prove-it-works", "create-skill", "control-ui"])
     expect(names.has(name), name).toBe(false)
   expect(names.has("goal")).toBe(true)
@@ -281,7 +271,6 @@ test("/poteto-mode --on and --off manage only that session's instruction entries
   expect(await entries(other.id)).toEqual([])
   expect((await pstackStatus(server, session.id)).mode?.mode).toBe("persistent")
 
-  // Plain user prompts carry the native attachment; unrelated sessions lack the mode instruction.
   await promptAndWait(server, session.id, "REPLY under the mode")
   expect(lastRequestText()).toContain("## Non-negotiables")
   await promptAndWait(server, other.id, "REPLY unrelated")
@@ -302,18 +291,15 @@ test("/poteto-mode <task> runs one task under the mode and ends with its run", a
   const session = await server.client.session.create({ ...at(server), title: "one-shot" })
   await server.client.session.command({ sessionID: session.id, name: "poteto-mode", text: "REPLY on it" })
   await server.client.experimental.session.wait({ sessionID: session.id })
-  // The task went in as a prompt with the skill attached, and nothing was added to the session's instructions.
   expect(lastRequestText()).toContain("## Non-negotiables")
   const started = await pstackStatus(server, session.id)
   expect(started.mode?.mode).toBe("one-shot")
   expect(started.run?.status).toBe("active")
   expect((await entries(session.id)).map((entry) => entry.key)).toEqual(["pstack-models"])
 
-  // A follow-up in the same run still has the mode.
   await promptAndWait(server, session.id, "REPLY follow-up")
   expect(lastRequestText()).toContain("## Non-negotiables")
 
-  // Recording the run complete ends the mode at the run boundary.
   await promptAndWait(
     server,
     session.id,
@@ -346,7 +332,6 @@ test("after compaction drops the skill message, a one-shot run still points the 
   )
   expect(text).toContain("Load the `poteto-mode` skill by its ID with the skill tool")
 
-  // Once the run completes, the pointer stops.
   await promptAndWait(server, session.id, call("pstack_run", { action: "complete", reason: "done: test" }))
   await promptAndWait(server, session.id, "REPLY after the run")
   expect(lastRequestText()).not.toContain(`Poteto mode run ${run.id} is still in progress`)

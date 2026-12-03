@@ -1,10 +1,3 @@
-/**
- * The installed package, not the checkout (spec section 34 row "Version lock"): pack it, install the tarball into a
- * private folder with its pinned dependencies and load the
- * installed copy into OpenCode 2.4.3.
- *
- * The install downloads the pinned dependencies from the npm registry into a cache under `.tmp/`, never the user's.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"

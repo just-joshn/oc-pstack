@@ -21,7 +21,6 @@ const row = (output: string, worktree: string) =>
   output.split("\n").find((line) => line.endsWith(`\t${worktree}`)) ?? `no row for ${worktree}\n${output}`
 const refs = () => git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
 
-/** A `gh` that reports these PRs for `gh pr list`, and an `origin` CLI that is unavailable. */
 async function forge(prs: { number: number; state: string; headRefName: string }[]) {
   await writeFile(path.join(bin, "gh"), `#!/bin/sh\necho '${JSON.stringify(prs)}'\n`, { mode: 0o755 })
 }

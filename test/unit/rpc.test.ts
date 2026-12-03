@@ -9,7 +9,6 @@ import { PstackRpc, release, UPSTREAM_REVISION } from "../../plugins/pstack/src/
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "plugins", "pstack")
 
-/** Every module in this package that a fresh Bun process evaluates when it imports `specifier`. */
 async function packageModules(specifier: string) {
   const script = `await import(${JSON.stringify(specifier)}); console.log(JSON.stringify(Object.keys(require.cache)))`
   const child = Bun.spawn(["bun", "-e", script], { cwd: ROOT, stdout: "pipe", stderr: "pipe" })

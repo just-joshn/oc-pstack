@@ -35,11 +35,8 @@ export type Reply =
   | { readonly status: number; readonly message: string; readonly code?: string }
 
 export interface ScriptedModel {
-  /** The base URL to put in the provider's `settings.baseURL`. */
   readonly baseURL: string
-  /** Every chat request received, in order. */
   readonly requests: ChatRequest[]
-  /** Replaces the default script; return undefined to fall back to it. */
   script: ((request: ChatRequest) => Reply | undefined) | undefined
   readonly close: () => Promise<void>
 }
@@ -57,7 +54,6 @@ export const textOf = (content: unknown): string =>
           .join("\n")
       : ""
 
-/** The user messages and tool calls of the turn in progress. */
 export function currentTurn(messages: readonly ChatMessage[]) {
   let start = 0
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -80,7 +76,6 @@ export function currentTurn(messages: readonly ChatMessage[]) {
   }
 }
 
-/** The summary template a compaction request carries, if this is one. */
 function summaryTemplate(request: ChatRequest) {
   for (const message of request.messages.toReversed()) {
     const match = /<template>\n([\s\S]*?)\n<\/template>/.exec(textOf(message.content))
@@ -224,7 +219,6 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
   })
 }
 
-/** The provider block that points OpenCode at the scripted endpoint, with a plain model and a tiered one. */
 export function scriptedProvider(baseURL: string) {
   const capabilities = { tools: true, input: ["text"], output: ["text"] }
   const limit = { context: 200_000, output: 8_192 }

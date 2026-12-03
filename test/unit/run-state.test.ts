@@ -1,4 +1,3 @@
-/** The run store (spec section 9): records, stale-decision fencing, session-to-run lookup, grants and cleanup. */
 import { expect, test } from "bun:test"
 import { boot, keys, RunStore, type WorkerRecord } from "../../plugins/pstack/src/run-state.js"
 import { fakeCtx, MemoryStorage } from "./fakes.js"
@@ -22,7 +21,6 @@ test("a decision made on stale run state is dropped instead of overwriting the n
   const run = await store.createRun("ses_owner", { goal: "g" })
   const paused = await store.updateRun(run.id, (current) => ({ ...current, status: "paused" }))
   expect(paused?.status).toBe("paused")
-  // A loop that read the run before the pause tries to bump its round.
   expect(
     await store.updateRun(run.id, (current) => ({ ...current, wake: { ...current.wake, round: 9 } }), run),
   ).toBeUndefined()
@@ -50,7 +48,6 @@ test("a session's run is found through its mode, its worker record, its metadata
     expect((await store.runForSession(ctx, sessionID))?.id, sessionID).toBe(run.id)
   expect(await store.runForSession(ctx, "ses_stranger")).toBeUndefined()
   expect(await store.runForSession(ctx, "ses_gone")).toBeUndefined()
-  // A new process starts with an empty index and still finds the worker by scanning.
   expect((await new RunStore(storage as never).workerForSession("ses_worker"))?.runID).toBe(run.id)
 })
 
@@ -133,18 +130,15 @@ test("worker lookup finds workers written by another RunStore instance without s
   const storeB = new RunStore(storage)
   const run = await storeA.createRun("ses_owner")
 
-  // An earlier miss on storeB must not suppress finding a worker written afterwards through storeA.
   expect(await storeB.workerForSession("ses_missing")).toBeUndefined()
   await storeA.putWorker(worker(run.id, "ses_cross", "ses_owner"))
   expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id)
 
-  // Subsequent lookups on either store hit the index without scanning storage again.
   const scansBeforeHit = scans
   expect((await storeA.workerForSession("ses_cross"))?.runID).toBe(run.id)
   expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id)
   expect(scans).toBe(scansBeforeHit)
 
-  // Deleting the run on storeA also stops storeB from returning a stale record.
   await storeA.deleteRun(run.id)
   expect(await storeB.workerForSession("ses_cross")).toBeUndefined()
 })
@@ -179,8 +173,6 @@ test("concurrent worker lookups do not return false negatives when scans overlap
   const lookupExisting = storeB.workerForSession("ses_existing")
   await waitFirstScanStarted
 
-  // Concurrent lookup for an already-stored worker shares the in-flight scan, while a worker written
-  // after the first scan already read storage is still found once the in-flight scan finishes.
   const lookupExistingConcurrent = storeB.workerForSession("ses_existing")
   await storeA.putWorker(worker(run.id, "ses_written_mid_scan", "ses_owner"))
   const lookupMidScanWrite = storeB.workerForSession("ses_written_mid_scan")

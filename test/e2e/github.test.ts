@@ -123,7 +123,6 @@ async function mergeability(number: number, wanted: string, timeout = 300_000) {
   throw new Error(`#${number} never became ${wanted}`)
 }
 
-/** Waits until every check on the PR has completed and GitHub has computed mergeability. */
 async function settledChecks(number: number, timeout = 600_000) {
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
@@ -241,7 +240,6 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
   }, 900_000)
 
   test("an upstack conflict outranks the failing CI below it", async () => {
-    // c2 fails its CI; c3, stacked on c2, rewrites the line c2 changes next, so c3 no longer merges into c2.
     const c2 = await stackPr("c2", "main", {
       "notes.txt": "shared line\n",
       "test/broken.test.mjs":
@@ -336,7 +334,6 @@ describe.skipIf(!REPO)("the PR watcher against a live GitHub repository", () => 
     expect(merged.map((entry) => entry.context.number)).toEqual([q1.number, q2.number])
     for (const number of [q1.number, q2.number])
       expect((await pr(number)).mergedAt).toBe(merged.find((entry) => entry.context.number === number)!.mergedAt)
-    // Merged PRs need no cleanup.
     for (const number of [q1.number, q2.number]) opened.splice(opened.indexOf(number), 1)
   }, 1_200_000)
 })

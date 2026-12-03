@@ -1,7 +1,3 @@
-/**
- * Worker placement and lifecycle through `pstack_spawn` (spec section 8; section 34 rows "Worker placement" and
- * "Worker lifecycle"). A second private server plays the provisioned remote host. Both use the scripted model.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { access, mkdir, readFile, realpath, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -111,10 +107,6 @@ const exists = (file: string) =>
   )
 const git = (cwd: string, ...args: string[]) => run("git", args, cwd, server.env)
 
-/**
- * Messages delivered into a session that carry a report containing `token`. The session's own assistant messages are
- * left out: a spawn call's input and result quote the brief and name the report tag.
- */
 async function reports(target: Server, sessionID: string, token: string, tag: string) {
   return (await texts(target, sessionID)).filter(
     (message) => message.type !== "assistant" && message.text.includes(tag) && message.text.includes(token),
@@ -144,7 +136,6 @@ test("a role spawn runs the native subagent on the role's model and reports back
   expect(resultText(spawn)).toContain("Model: scripted/tiered#high (from role file: scripted/tiered#high)")
   const child = await server.client.session.get({ sessionID: worker })
   expect(child.parentID).toBe(owner.id)
-  // The role's native agent variant carries the model; nothing is pinned on the session.
   expect(child.agent).toBe("general-bug-fix")
   expect(child.model).toBeUndefined()
   expect(await ranOn(server, worker)).toBe("scripted/tiered#high")
@@ -181,7 +172,6 @@ test("a follow-up migrates a legacy seat agent without changing its session or m
   expect(spawn?.state.status).toBe("completed")
   const worker = String(spawn?.state.metadata?.sessionID)
   await settle(server, [owner.id, worker])
-  // Legacy builds ran a hidden seat agent and set the selected model on the session.
   await server.client.session.switchAgent({ sessionID: worker, agent: "pstack-poteto-agent-bug-fix-1" })
   await server.client.session.switchModel({
     sessionID: worker,
@@ -241,18 +231,15 @@ test("a worktree spawn places the linked child before its first prompt, closed t
   expect(child.agent).toBe("general-bug-fix")
   expect(await realpath(child.location.directory)).toBe(directory)
 
-  // The child's first productive step already ran in the worktree, at the recorded SHA.
   const [shell, escape, own] = await toolCalls(server, worker)
   expect(shell?.name).toBe("shell")
   const shellText = resultText(shell!)
   expect(shellText).toContain(sha)
   expect(shellText).toContain(path.basename(directory))
-  // It works on its own branch, not the parent's.
   const branch = shellText.trim().split("\n").at(-1)!.trim()
   expect(branch).toBe(await git(directory, "branch", "--show-current"))
   expect(branch).toStartWith("pstack/")
   expect(branch).not.toBe(await git(server.project, "branch", "--show-current"))
-  // An edit in the parent checkout is denied; its own checkout stays writable.
   expect(escape?.state.status).toBe("error")
   expect(resultText(escape!)).toContain("can edit only its own checkout")
   expect(await exists(path.join(server.project, "escape.txt"))).toBe(false)
@@ -260,7 +247,6 @@ test("a worktree spawn places the linked child before its first prompt, closed t
   expect(await exists(path.join(directory, "own.txt"))).toBe(true)
   expect(await git(server.project, "status", "--porcelain")).toBe("")
 
-  // Moving the child before its first prompt sent the parent nothing; only the finished round reports.
   expect(await reports(server, owner.id, token, "<background-result")).toHaveLength(1)
   expect(
     (await texts(server, owner.id)).filter(
@@ -293,7 +279,6 @@ test("a worktree spawn places the linked child before its first prompt, closed t
   const script = path.join(PACKAGE_ROOT, "skills", "poteto-mode", "scripts", "worktree-audit.sh")
   const audit = await run("bash", [script, "-b", "main", "--sessions-json", inventoryFile], server.project, server.env)
   const row = audit.split("\n").find((line) => line.endsWith(`\t${directory}`))
-  // The child wrote an untracked file there: uncommitted data is held for a decision, never bucketed safe.
   expect(row).toContain("\tscratch:1\t")
   expect(row).toContain("\thold-scratch\t")
   await promptAndWait(server, worker, call("shell", { command: "pwd", workdir: server.project }))
@@ -402,9 +387,7 @@ test("a directory spawn checks the prepared checkout and its ref before anything
   expect(both?.state.status).toBe("error")
   expect(resultText(both!)).toContain("Choose one placement")
   await settle(server, [owner.id, String(ok!.state.metadata?.sessionID)])
-  // No role and no agent model: the child inherits the parent's model.
   expect(await ranOn(server, String(ok!.state.metadata?.sessionID))).toBe("scripted/tiered#medium")
-  // Only the started worker has a record; refused spawns left nothing behind.
   const status = await pstackStatus(server, owner.id)
   expect(status.workers.map((entry) => entry.placement)).toEqual(["directory"])
 
@@ -574,7 +557,6 @@ test("a remote host worker uses the same repository under different remote names
   const worker = String(spawn.state.metadata?.sessionID)
   expect(spawn.state.metadata?.host).toBe("box")
 
-  // The session lives on the host, in an independent checkout of the exact pushed SHA.
   const remote = await host.client.session.get({ sessionID: worker })
   const directory = await realpath(remote.location.directory)
   expect(directory).not.toBe(host.project)
@@ -600,7 +582,6 @@ test("a remote host worker uses the same repository under different remote names
   expect(relayed).toHaveLength(1)
   expect(relayed[0]!.text).toContain(`<pstack-worker-result session="${worker}" host="box" state="idle">`)
 
-  // A follow-up reaches the same remote session, and its report is relayed once too.
   const second = "remote-second-d1"
   await promptAndWait(
     server,
@@ -619,7 +600,6 @@ test("a remote host worker uses the same repository under different remote names
   expect(await reports(server, owner.id, second, "<pstack-worker-result")).toHaveLength(1)
   expect(await reports(server, owner.id, token, "<pstack-worker-result")).toHaveLength(1)
 
-  // Only the session that spawned it can send it work.
   const runID = (await pstackStatus(server, owner.id)).run!.id
   const receipt = "refs/heads/main already published at verified SHA"
   await promptAndWait(
@@ -663,7 +643,6 @@ test("a remote host worker uses the same repository under different remote names
   expect(hijack.state.status).toBe("error")
   expect(resultText(hijack)).toContain(`Session ${worker} is not a worker of the current session.`)
 
-  // An unknown host is refused with the configured names.
   await promptAndWait(
     server,
     owner.id,

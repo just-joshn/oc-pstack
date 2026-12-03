@@ -1,15 +1,3 @@
-/**
- * Poteto mode as a session-scoped state (spec section 5).
- *
- *   /poteto-mode <task>   admits the task with the poteto-mode skill attached and opens a run. The plugin keeps
- *                         the mode in force through that run's follow-ups and stops at the run's end.
- *   /poteto-mode --on     attaches the skill to each later prompt, and keeps a durable instruction to load it by ID,
- *                         until --off.
- *   /poteto-mode --off    removes it; OpenCode tells the model at the next step that it no longer applies.
- *
- * The parent keeps its own agent and model. Attachments and the delivery mode pass through. The role
- * lines ride in a second entry (`pstack-models`), the always-applied model rule of spec section 2.
- */
 import { Message } from "@opencode/ai"
 import { isSessionNotFoundError } from "@opencode/client"
 import { Skill } from "@opencode/plugin"
@@ -45,9 +33,7 @@ const hasAttachments = (prompt: Prompt) =>
 
 export interface ModeDeps {
   readonly store: RunStore
-  /** The current role lines, rendered for the `pstack-models` entry. */
   readonly modelsText: () => Promise<string>
-  /** Disarms a run's wakes when a newer run or `--off` closes it. */
   readonly onRunClosed: (run: RunRecord) => Promise<void>
   readonly onRunChanged?: (sessionID: string) => void
 }
@@ -62,7 +48,6 @@ export class ModeController {
     return this.ctx.session.instructions.entry.put({ sessionID, key: MODE_ENTRY, value: MODE_INSTRUCTION })
   }
 
-  /** Replace old entries that embedded a bundled copy rather than using the location's current skill. */
   async restorePersistentEntries() {
     for (const { sessionID, record } of await this.deps.store.allModes()) {
       if (record.mode !== "persistent") continue
@@ -114,7 +99,6 @@ export class ModeController {
     return mode
   }
 
-  /** One task under the mode: a run-scoped record and a durable prompt that carries the skill. */
   private async startRun(input: CommandInput, text: string) {
     const sessionID = input.sessionID
     const mode = await this.supersede(sessionID)
@@ -202,13 +186,11 @@ export class ModeController {
     event.prompt.skills = [...(skills ?? []), { id: MODE_SKILL }]
   }
 
-  /** Puts the role lines in the session's instructions. Unchanged text produces no announcement. */
   async ensureModelsEntry(sessionID: string) {
     await this.ctx.session.instructions.entry.put({ sessionID, key: MODELS_ENTRY, value: await this.deps.modelsText() })
     await this.deps.store.markModelsEntry(sessionID)
   }
 
-  /** After the role file changes, every session with pstack state reads the new lines from its next step. */
   async refreshModelsEntries() {
     const text = await this.deps.modelsText()
     const modes = await this.deps.store.allModes()
@@ -237,7 +219,6 @@ export class ModeController {
     if (failures.length > 1) throw new AggregateError(failures, "Could not refresh role instructions for all sessions.")
   }
 
-  /** The one-shot run boundary: stop applying the mode once its run completes or stops. */
   endRun(run: RunRecord) {
     return this.deps.store.withModeChange(run.sessionID, async () => {
       const mode = await this.deps.store.getMode(run.sessionID)
@@ -283,7 +264,6 @@ export class ModeController {
     )
   }
 
-  /** OpenCode delivered the queued task: from here, its run's pointer survives compaction. */
   private async markDelivered(sessionID: string, runID: string) {
     await this.deps.store.withModeChange(sessionID, async () => {
       const current = await this.deps.store.getMode(sessionID)
@@ -292,7 +272,6 @@ export class ModeController {
     })
   }
 
-  /** A fork is a new run. It keeps a persistent mode, never the source's run, grants or wakes. */
   async forkHook(sessionID: string) {
     const session = await this.ctx.session.get({ sessionID })
     const source = session.fork?.sessionID ?? session.parentID

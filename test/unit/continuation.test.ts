@@ -1,4 +1,3 @@
-/** The idle continuation's decisions (spec section 19), against a context whose transcript the test controls. */
 import { expect, test } from "bun:test"
 import { Message } from "@opencode/ai"
 import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
@@ -46,13 +45,11 @@ test("an armed run gets one continuation per state transition", async () => {
   expect(synthetic[0]!.text).toBe(continuationText({ ...run, wake: { ...run.wake, round: 1 } }))
   expect(synthetic[0]!.metadata).toMatchObject({ source: "pstack", runID: run.id, round: 1 })
 
-  // The round answered with text only: nothing moved, so the next idle stays quiet.
   messages.ses_owner!.push(textRound)
   await continuation.idle("ses_owner", [])
   expect(synthetic).toHaveLength(1)
   expect((await store.getRun(run.id))?.wake.quiet).toContain("made no tool call")
 
-  // A tool call is a transition: the next idle continues.
   messages.ses_owner!.push(toolRound)
   await continuation.idle("ses_owner", [])
   expect(synthetic).toHaveLength(2)
@@ -70,7 +67,6 @@ test("a quiet run continues after new user input or a worker report, even when t
   await continuation.idle("ses_owner", [])
   expect(synthetic).toHaveLength(2)
 
-  // A worker report carries the run's metadata but is not a continuation, so it counts as new input too.
   messages.ses_owner!.push(textRound)
   await continuation.idle("ses_owner", [])
   expect(synthetic).toHaveLength(2)

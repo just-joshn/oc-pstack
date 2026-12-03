@@ -1,8 +1,3 @@
-/**
- * GitHub work the end-to-end runner does itself, outside any model: preparing pull requests a scenario starts from and
- * reading the repository back for its checks. It uses the operator's gh login (keyring when
- * OC_PSTACK_E2E_GH_USE_KEYRING=1) and touches only the disposable repository.
- */
 import { mkdtemp, realpath, rm, writeFile, mkdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -50,7 +45,6 @@ export async function ghJson<T>(...args: string[]) {
   return JSON.parse(await gh(...args)) as T
 }
 
-/** A scratch clone of the disposable repository for preparing branches. */
 export async function scratchClone() {
   const work = await realpath(await mkdtemp(path.join(tmpdir(), "oc-pstack-e2e-gh-")))
   const clone = path.join(work, "repo")
@@ -59,7 +53,6 @@ export async function scratchClone() {
   return {
     clone,
     git,
-    /** Commits files on a new branch off `base`, pushes it, and opens a ready PR into `base`. */
     pr: async (
       branch: string,
       base: string,
@@ -118,7 +111,6 @@ const VIEW =
 export const prView = (number: number) =>
   ghJson<PrView>("pr", "view", String(number), "--repo", E2E_REPO, "--json", VIEW)
 
-/** PRs opened in the repository since `since` (ISO time), newest first. */
 export async function prsSince(since: string) {
   const list = await ghJson<Array<{ number: number; createdAt: string }>>(
     "pr",
@@ -135,11 +127,6 @@ export async function prsSince(since: string) {
   return Promise.all(list.filter((entry) => entry.createdAt >= since).map((entry) => prView(entry.number)))
 }
 
-/**
- * The PRs one world opened since `since`, newest first. Scenarios run concurrently against one repository, so "created
- * since" alone would claim another world's PR. A PR belongs to the world whose own `gh pr create` (or pulls API call)
- * printed its URL, or whose clone has a local branch of the PR's head name containing the PR's head commit.
- */
 export async function worldPrs(
   since: string,
   world: { readonly project: string; readonly env: Record<string, string> },
@@ -170,14 +157,12 @@ export async function worldPrs(
   return prs.filter((_, index) => owned[index])
 }
 
-/** The commit every world starts from: the disposable repository's `e2e-fixture` tag. */
 export const fixtureCommit = async () =>
   (await gh("api", `repos/${E2E_REPO}/git/ref/tags/e2e-fixture`, "--jq", ".object.sha")).trim()
 
 export const trunkCommit = async () =>
   (await gh("api", `repos/${E2E_REPO}/git/ref/heads/main`, "--jq", ".object.sha")).trim()
 
-/** Force-moves main back to `sha`, undoing merges a run made. Returns where main was. */
 export async function resetTrunk(sha: string) {
   const current = await trunkCommit()
   if (current !== sha)
@@ -185,7 +170,6 @@ export async function resetTrunk(sha: string) {
   return current
 }
 
-/** Whether a verifier posted PASS, PASS+NOTES or FAIL on the PR, as a comment or a review. */
 export const hasVerdict = (pr: PrView) =>
   [...pr.comments, ...pr.reviews].some((entry) => /\bPASS(\+NOTES)?\b|\bFAIL\b/.test(entry.body))
 

@@ -1,4 +1,3 @@
-/** Test-only plugin. Record the negotiated effort and speed fields, never headers or prompt content. */
 import { appendFile } from "node:fs/promises"
 import { Plugin } from "@opencode/plugin"
 import { formatRef } from "../../../plugins/pstack/src/models.js"

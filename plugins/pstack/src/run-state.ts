@@ -46,9 +46,7 @@ export const RELEASE_ACTION = "pstack_release"
 
 export interface RunRecord {
   readonly id: string
-  /** The session that owns the playbook, the todo list and every spawn. */
   readonly sessionID: string
-  /** On a worker host the root belongs to another service; only that original root controls the run. */
   readonly mirrored?: true
   readonly status: RunStatus
   readonly stopCleanupPending?: true
@@ -64,7 +62,6 @@ export interface RunRecord {
   readonly wake: {
     readonly idle: boolean
     readonly round: number
-    /** Why the last idle wake stayed quiet, when it did. */
     readonly quiet?: string
     readonly last?: number
   }
@@ -78,16 +75,13 @@ export type Placement = "here" | "worktree" | "directory" | "independent" | "hos
 export type WorkerState = "pending" | "placed" | "running" | "idle" | "failed" | "interrupted" | "lost" | "removed"
 
 export interface WorkerRecord {
-  /** The worker's session ID, on this server or on its host. */
   readonly id: string
   readonly runID: string
-  /** The session that spawned it and receives its reports. */
   readonly parentID: string
   readonly agent: string
   readonly description: string
   readonly role?: string
   readonly seat?: number
-  /** The model the session actually runs on, read back after creation. */
   readonly model?: string
   readonly notes?: readonly string[]
   readonly placement: Placement
@@ -102,20 +96,15 @@ export interface WorkerRecord {
   readonly readOnly?: boolean
   readonly createdWorktree?: boolean
   readonly state: WorkerState
-  /** Why a worker was removed or lost. */
   readonly reason?: string
-  /** The server process that created the record; a pending record from an earlier one is an interrupted spawn. */
   readonly boot?: string
   readonly stuckAfter?: string
   readonly deadline?: number
-  /** What the worker reports into the run: its decision trail, phase and latest checkpoint, such as a head SHA. */
   readonly trail?: string
   readonly phase?: string
   readonly checkpoint?: string
   readonly receipts?: readonly string[]
-  /** Rounds already relayed to the parent, by their idle message ID, so a report is delivered once. */
   readonly relayed?: readonly string[]
-  /** Last event-only result, so reconnect does not relay that execution again when its transcript returns. */
   readonly relayedThrough?: number
   readonly created: number
   readonly updated: number
@@ -212,7 +201,6 @@ export function workerScope(metadata: Record<string, unknown> | undefined) {
 
 type Session = Awaited<ReturnType<Ctx["session"]["get"]>>
 
-/** Native children and independent local placements both inherit the restrictions of their worker ancestors. */
 export async function workerBoundary(ctx: Ctx, store: RunStore, session: Session | undefined) {
   let scope: ReturnType<typeof workerScope>
   let current = session
@@ -255,7 +243,6 @@ function serialize<T>(key: string, operation: () => Promise<T>): Promise<T> {
 }
 
 export class RunStore {
-  /** Worker session ID to its run, so session-scoped hooks find a worker without scanning. */
   private readonly workerIndex = new Map<string, { runID: string; workerID: string }>()
   private workerScan: Promise<void> | undefined
 
@@ -296,7 +283,6 @@ export class RunStore {
     return this.storage.remove(keys.mode(sessionID))
   }
 
-  /** Sessions given the role-model instructions entry, so a role file change refreshes them after a restart too. */
   markModelsEntry(sessionID: string) {
     return this.write(keys.modelsEntry(sessionID), { marked: Date.now() })
   }
@@ -347,7 +333,6 @@ export class RunStore {
     return run
   }
 
-  /** Ordinary slash skills can fan out before /poteto-mode starts a run; all their parallel spawns share this record. */
   ensureRun(sessionID: string) {
     return this.withModeChange(sessionID, async () => {
       const mode = await this.getMode(sessionID)
@@ -380,10 +365,6 @@ export class RunStore {
     })
   }
 
-  /**
-   * Applies `change` to the run as it is now. Returns undefined when the run is gone or `expected` no longer
-   * matches, so a decision made on stale state is dropped instead of overwriting a newer one.
-   */
   updateRun(runID: string, change: (run: RunRecord) => RunRecord, expected?: Pick<RunRecord, "updated" | "status">) {
     return serialize(keys.run(runID), async () => {
       const current = await this.getRun(runID)
@@ -395,7 +376,6 @@ export class RunStore {
     })
   }
 
-  /** The run a session belongs to: its own mode record, its worker record, or the nearest ancestor's run. */
   async runForSession(ctx: Ctx, sessionID: string): Promise<RunRecord | undefined> {
     let current: string | undefined = sessionID
     for (let depth = 0; current !== undefined && depth < 16; depth++) {
@@ -456,7 +436,6 @@ export class RunStore {
     return scan
   }
 
-  /** The worker record of a session, from the index or, after a restart or in another location, a scan. */
   async workerForSession(sessionID: string): Promise<WorkerRecord | undefined> {
     const indexed = this.workerIndex.get(sessionID)
     if (indexed) {
@@ -530,7 +509,6 @@ export class RunStore {
     })
   }
 
-  /** Revokes every live grant of the run. A held, stopped or forked run never keeps an operator's approval. */
   async revokeGrants(runID: string) {
     return serialize(keys.run(runID), async () => {
       const current = await this.getGrants(runID)
@@ -542,7 +520,6 @@ export class RunStore {
     })
   }
 
-  /** Every run and its records, for startup reconciliation. */
   async allRuns() {
     return (await this.scan<RunRecord>("run:"))
       .filter((entry) => /^run:[^:]+$/.test(entry.key))
@@ -642,11 +619,8 @@ export const RunInput = Schema.Struct({
 export type RunInput = typeof RunInput.Type
 
 export interface RunHooks {
-  /** A run opened: the session gets the role lines. */
   readonly opened: (run: RunRecord) => Promise<void>
-  /** A run left `active`: its wakes are disarmed, and a one-shot mode ends with a closed run. */
   readonly closed: (run: RunRecord) => Promise<void>
-  /** A hold or stop: grants are revoked and each live worker gets the zero-writes order. */
   readonly held: (run: RunRecord) => Promise<readonly string[]>
   readonly completed?: (run: RunRecord) => Promise<readonly string[]>
   readonly paused?: (run: RunRecord) => Promise<readonly string[]>
@@ -779,7 +753,6 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
     const session = input.action === "update" ? await ctx.session.get({ sessionID: context.sessionID }) : undefined
     const scope = workerScope(session?.metadata)
     if (session && scope?.remote && scope.runID && (input.run === undefined || scope.runID === input.run)) {
-      // A remote owner runs on a different server. Its native session carries the durable update for the root to read.
       const progress = reportedProgress(session.metadata)
       const receipts = [...new Set([...(progress.receipts ?? []), ...(input.receipt ? [input.receipt] : [])])]
       const update = { ...progress, ...pick(input, WORKER_FIELDS), receipts }

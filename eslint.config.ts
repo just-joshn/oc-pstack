@@ -5,7 +5,6 @@ import { defineConfig, globalIgnores } from "eslint/config"
 import eslintConfigPrettier from "eslint-config-prettier/flat"
 
 export default defineConfig([
-  // Vendored upstream files keep their pinned bytes (scripts/vendor.ts); port-owned files inside them are linted.
   globalIgnores([
     "**/.tmp/",
     "upstream/snapshot/",

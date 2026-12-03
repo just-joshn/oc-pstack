@@ -1,4 +1,3 @@
-/** Credentials enter only the private test server through its client, never the model's shell or a live service. */
 import { readFile } from "node:fs/promises"
 import type { CredentialValue } from "@opencode/client"
 

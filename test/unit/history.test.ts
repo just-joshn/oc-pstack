@@ -1,4 +1,3 @@
-/** Regression tests for `pstack_history` session lookup and worktree inventory error handling. */
 import { expect, test } from "bun:test"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
 import { registerHistoryTool } from "../../plugins/pstack/src/history.js"
