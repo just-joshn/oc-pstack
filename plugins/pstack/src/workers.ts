@@ -1027,7 +1027,7 @@ export class Workers {
       directory: place.directory,
       ...(place.branch ? { branch: place.branch } : {}),
       ...(input.ref ? { ref: input.ref } : {}),
-      ...(place.sha ? { sha: place.sha } : {}),
+      sha: place.sha,
       ...(input.readOnly ? { readOnly: true } : {}),
       createdWorktree: place.created,
       boot: boot(),
@@ -2161,7 +2161,7 @@ export function finishedRound(messages: ReadonlyArray<TranscriptMessage>) {
 async function roundOf(read: () => Promise<ReadonlyArray<TranscriptMessage>>) {
   let messages = await read()
   for (let attempt = 0; attempt < 5 && !finishedRound(messages); attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await delay(200)
     messages = await read()
   }
   return messages
