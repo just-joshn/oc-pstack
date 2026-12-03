@@ -53,7 +53,6 @@ export interface ModeDeps {
 }
 
 export class ModeController {
-  private readonly modelsSessions = new Set<string>()
   constructor(
     private readonly ctx: Ctx,
     private readonly deps: ModeDeps,
@@ -167,7 +166,7 @@ export class ModeController {
     const mode = await this.deps.store.getMode(sessionID)
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODE_ENTRY })
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODELS_ENTRY })
-    this.modelsSessions.delete(sessionID)
+    await this.deps.store.clearModelsEntry(sessionID)
     const run = mode?.runID ? await this.deps.store.getRun(mode.runID) : undefined
     await this.deps.store.putMode(sessionID, { mode: null, ...(run ? { runID: run.id } : {}) })
     if (run?.status === "active") {
@@ -206,18 +205,19 @@ export class ModeController {
   /** Puts the role lines in the session's instructions. Unchanged text produces no announcement. */
   async ensureModelsEntry(sessionID: string) {
     await this.ctx.session.instructions.entry.put({ sessionID, key: MODELS_ENTRY, value: await this.deps.modelsText() })
-    this.modelsSessions.add(sessionID)
+    await this.deps.store.markModelsEntry(sessionID)
   }
 
   /** After the role file changes, every session with pstack state reads the new lines from its next step. */
   async refreshModelsEntries() {
     const text = await this.deps.modelsText()
     const modes = await this.deps.store.allModes()
-    const sessions = new Set([...modes.map(({ sessionID }) => sessionID), ...this.modelsSessions])
+    const marked = new Set(await this.deps.store.modelsEntrySessions())
+    const sessions = new Set([...modes.map(({ sessionID }) => sessionID), ...marked])
     const failures: unknown[] = []
     for (const sessionID of sessions) {
       await this.deps.store.withModeChange(sessionID, async () => {
-        if (!this.modelsSessions.has(sessionID)) {
+        if (!marked.has(sessionID)) {
           const mode = await this.deps.store.getMode(sessionID)
           if (!mode) return
           if (mode.mode === null) {
@@ -228,7 +228,7 @@ export class ModeController {
         try {
           await this.ctx.session.instructions.entry.put({ sessionID, key: MODELS_ENTRY, value: text })
         } catch (error) {
-          if (isSessionNotFoundError(error)) this.modelsSessions.delete(sessionID)
+          if (isSessionNotFoundError(error)) await this.deps.store.clearModelsEntry(sessionID)
           else failures.push(error)
         }
       })
@@ -243,12 +243,12 @@ export class ModeController {
       const mode = await this.deps.store.getMode(run.sessionID)
       if (mode?.runID !== run.id || mode.mode !== "one-shot") return
       await this.deps.store.putMode(run.sessionID, { mode: null, runID: run.id })
-      this.modelsSessions.delete(run.sessionID)
       await this.ctx.session.instructions.entry
         .remove({ sessionID: run.sessionID, key: MODELS_ENTRY })
         .catch((error: unknown) => {
           if (!isSessionNotFoundError(error)) throw error
         })
+      await this.deps.store.clearModelsEntry(run.sessionID)
     })
   }
 
@@ -304,12 +304,12 @@ export class ModeController {
       return
     }
     await this.deps.store.removeMode(sessionID)
-    this.modelsSessions.delete(sessionID)
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODE_ENTRY }).catch((error: unknown) => {
       if (!isSessionNotFoundError(error)) throw error
     })
     await this.ctx.session.instructions.entry.remove({ sessionID, key: MODELS_ENTRY }).catch((error: unknown) => {
       if (!isSessionNotFoundError(error)) throw error
     })
+    await this.deps.store.clearModelsEntry(sessionID)
   }
 }

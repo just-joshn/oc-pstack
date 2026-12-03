@@ -160,6 +160,7 @@ export interface GrantRecord {
 
 export const keys = {
   mode: (sessionID: string) => `session:${sessionID}:mode`,
+  modelsEntry: (sessionID: string) => `session:${sessionID}:models-entry`,
   hold: (sessionID: string) => `session:${sessionID}:worker-hold`,
   run: (runID: string) => `run:${runID}`,
   worker: (runID: string, workerID: string) => `run:${runID}:worker:${workerID}`,
@@ -293,6 +294,21 @@ export class RunStore {
 
   removeMode(sessionID: string) {
     return this.storage.remove(keys.mode(sessionID))
+  }
+
+  /** Sessions given the role-model instructions entry, so a role file change refreshes them after a restart too. */
+  markModelsEntry(sessionID: string) {
+    return this.write(keys.modelsEntry(sessionID), { marked: Date.now() })
+  }
+
+  clearModelsEntry(sessionID: string) {
+    return this.storage.remove(keys.modelsEntry(sessionID))
+  }
+
+  async modelsEntrySessions() {
+    return (await this.scan<unknown>("session:"))
+      .filter((entry) => entry.key.endsWith(":models-entry"))
+      .map((entry) => entry.key.slice("session:".length, -":models-entry".length))
   }
 
   withModeChange<T>(sessionID: string, operation: () => Promise<T>) {

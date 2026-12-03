@@ -31,6 +31,7 @@ function setupMode(onPut: (input: { sessionID: string; key: string; value: strin
     onRunClosed: async () => {},
   })
   return {
+    storage,
     store,
     mode,
     setModels: (next: string) => {
@@ -65,9 +66,9 @@ test("refreshModelsEntries retains enrollment and surfaces actual errors on tran
   puts.length = 0
   setModels("v3 models")
   await mode.refreshModelsEntries()
-  expect(puts).toEqual([
-    { sessionID: "ses_skill", value: "v3 models" },
+  expect(puts.toSorted((a, b) => a.sessionID.localeCompare(b.sessionID))).toEqual([
     { sessionID: "ses_healthy", value: "v3 models" },
+    { sessionID: "ses_skill", value: "v3 models" },
   ])
 })
 
@@ -136,4 +137,33 @@ test("refreshModelsEntries surfaces AggregateError when multiple sessions fail t
   setModels("v3 models")
   await mode.refreshModelsEntries()
   expect(puts).toEqual(["ses_a", "ses_b"])
+})
+
+test("a session given the role entry is still refreshed by the next process after a restart", async () => {
+  const puts: Array<{ sessionID: string; value: string }> = []
+  const before = setupMode(async ({ sessionID, value }) => {
+    puts.push({ sessionID, value })
+  })
+  // A pstack skill without poteto mode: no mode record, only the role entry.
+  await before.mode.ensureModelsEntry("ses_skill_only")
+  expect(await before.store.getMode("ses_skill_only")).toBeUndefined()
+
+  const after = new ModeController(
+    {
+      storage: before.storage,
+      session: {
+        instructions: {
+          entry: {
+            put: async (input: { sessionID: string; value: string }) => {
+              puts.push({ sessionID: input.sessionID, value: input.value })
+            },
+          },
+        },
+      },
+    } as unknown as Ctx,
+    { store: new RunStore(before.storage), modelsText: async () => "v2 models", onRunClosed: async () => {} },
+  )
+  puts.length = 0
+  await after.refreshModelsEntries()
+  expect(puts).toEqual([{ sessionID: "ses_skill_only", value: "v2 models" }])
 })
