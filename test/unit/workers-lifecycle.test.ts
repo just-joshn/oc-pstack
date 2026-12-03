@@ -664,6 +664,141 @@ test("the next process removes a spawn an earlier one cut short before the brief
   expect(await w.store.workerForSession("ses_gone")).toMatchObject({ state: "lost", reason: "its session is gone" })
 })
 
+test("a transient lookup failure keeps an interrupted spawn for the next start instead of orphaning its worktree", async () => {
+  const w = world("apply")
+  const run = await w.store.createRun("ses_parent")
+  w.sessions.set("ses_cut", {
+    id: "ses_cut",
+    projectID: "prj",
+    parentID: "ses_parent",
+    location: { directory: project },
+  })
+  w.transcripts.ses_cut = []
+  await w.store.putWorker({
+    id: "ses_cut",
+    runID: run.id,
+    parentID: "ses_parent",
+    agent: "general",
+    description: "d",
+    placement: "worktree",
+    linked: true,
+    state: "placed",
+    boot: "earlier-process",
+    createdWorktree: true,
+    directory: path.join(root, "cut-wt"),
+    created: 1,
+    updated: 1,
+  })
+  const get = w.ctx.session.get
+  w.ctx.session.get = (async (input: { sessionID: string }) => {
+    if (input.sessionID === "ses_parent") throw new Error("storage busy")
+    return get(input)
+  }) as typeof get
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  try {
+    await w.workers().reconcile([run])
+  } finally {
+    w.ctx.session.get = get
+    warn.mockRestore()
+  }
+  expect((await w.store.workerForSession("ses_cut"))?.state).toBe("placed")
+  expect(w.log.removed).toEqual([])
+  expect(w.log.worktreesRemoved).toEqual([])
+
+  await w.workers().reconcile([run])
+  expect(w.log.removed).toEqual(["ses_cut"])
+  expect(w.log.worktreesRemoved).toEqual([path.join(root, "cut-wt")])
+  expect((await w.store.workerForSession("ses_cut"))?.state).toBe("removed")
+})
+
+test("the next process removes a remote spawn an earlier one cut short, and retries when the host refuses", async () => {
+  const w = world("apply")
+  const removed: string[] = []
+  const worktreesRemoved: string[] = []
+  let hostDown = true
+  const spy = mockRemoteClient(() => ({
+    session: {
+      remove: async ({ sessionID }: { sessionID: string }) => {
+        if (hostDown) throw new Error("host unreachable")
+        removed.push(sessionID)
+      },
+    },
+    worktree: {
+      remove: async ({ directory }: { directory: string }) => {
+        worktreesRemoved.push(directory)
+      },
+    },
+  }))
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  try {
+    const run = await w.store.createRun("ses_parent")
+    await w.store.putWorker({
+      id: "ses_remote_cut",
+      runID: run.id,
+      parentID: "ses_parent",
+      agent: "general",
+      description: "d",
+      placement: "host",
+      linked: false,
+      host: { name: "box", url: "https://box.invalid" },
+      directory: "/srv/box-wt",
+      projectID: "prj_remote",
+      createdWorktree: true,
+      state: "pending",
+      boot: "earlier-process",
+      created: 1,
+      updated: 1,
+    })
+    const workers = new Workers(w.ctx, {
+      store: w.store,
+      options: { hosts: [{ name: "box", url: "https://box.invalid", directory: "/srv/box" }], subagentDepth: 2 },
+      ensureRun: (sessionID) => w.store.createRun(sessionID),
+      location: async (_, agentID) => ({
+        agent: (await w.ctx.agent.get({ agentID })).data,
+        models: await w.ctx.model.list(),
+      }),
+    })
+    await workers.reconcile([run])
+    expect((await w.store.workerForSession("ses_remote_cut"))?.state).toBe("pending")
+
+    hostDown = false
+    await workers.reconcile([run])
+    expect(removed).toEqual(["ses_remote_cut"])
+    expect(worktreesRemoved).toEqual(["/srv/box-wt"])
+    expect(await w.store.workerForSession("ses_remote_cut")).toMatchObject({
+      state: "removed",
+      reason: "its spawn was interrupted before the brief",
+    })
+  } finally {
+    spy.mockRestore()
+    warn.mockRestore()
+  }
+})
+
+test("a native child whose session or transcript cannot be read after spawn is reported as unconfirmed, not silently running", async () => {
+  const w = world("apply")
+  const { context, get } = w.ctx.session
+  const result = (await w.workers().spawn(spawnInput({ readOnly: true }), {
+    ...(w.context as object),
+    tool: {
+      call: (_: string, input: { sessionID: string }) => {
+        w.ctx.session.context = async () => {
+          throw new Error("transcript store offline")
+        }
+        w.ctx.session.get = (async (request: { sessionID: string }) => {
+          if (request.sessionID === input.sessionID) throw new Error("session store offline")
+          return get(request)
+        }) as typeof get
+        return Effect.succeed({ content: "started", metadata: { sessionID: input.sessionID, status: "running" } })
+      },
+    },
+  } as never)) as { content: string }
+  Object.assign(w.ctx.session, { context, get })
+  expect(result.content).toContain("transcript store offline")
+  expect(result.content).toContain("recorded as running")
+  expect(result.content).toContain("confirm its model (session store offline)")
+})
+
 test("a finished round is the first idle after the newest prompt, with the reply before it", () => {
   const moveOnly: TranscriptMessage[] = [
     { id: "m1", type: "location-switched" },
@@ -1143,7 +1278,9 @@ test("spawnOnHost reports cleanup failures for private ref and verification sess
   const sha = await git(repo, "rev-parse", "HEAD")
 
   let mode: "sha-mismatch" | "worktree-fail" | "cleanup-only" = "sha-mismatch"
+  let worktreeRemoveFails = false
   const removedWorktrees: string[] = []
+  const commands: string[] = []
   const w = world("apply")
   w.sessions.set("ses_parent", {
     id: "ses_parent",
@@ -1163,6 +1300,7 @@ test("spawnOnHost reports cleanup failures for private ref and verification sess
       },
       shell: async ({ sessionID, id, command }: { sessionID: string; id: string; command: string }) => {
         const list = shellOutputs.get(sessionID) ?? []
+        commands.push(command)
         if (command.includes("git remote -v")) {
           list.push({
             id,
@@ -1196,6 +1334,7 @@ test("spawnOnHost reports cleanup failures for private ref and verification sess
         return { directory: "/srv/host-wt-1" }
       },
       remove: async ({ directory }: { directory: string }) => {
+        if (worktreeRemoveFails) throw new Error("worktree busy")
         removedWorktrees.push(directory)
       },
     },
@@ -1240,6 +1379,21 @@ test("spawnOnHost reports cleanup failures for private ref and verification sess
     expect(cleanupErr).toContain("refs/pstack/placements/")
     expect(cleanupErr).toContain("locked")
     expect(removedWorktrees).toEqual(["/srv/host-wt-1"])
+
+    // A worktree the host could not remove is part of the error, not dropped.
+    worktreeRemoveFails = true
+    const worktreeErr = await workers.spawn(spawnInput({ host: "box", ref: "main", sha }), w.context).then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    expect(worktreeErr).toContain("worktree busy")
+
+    // A short name the caller's checkout knows only as a tag is fetched as that tag.
+    await git(repo, "tag", "v1.0")
+    mode = "sha-mismatch"
+    commands.length = 0
+    await workers.spawn(spawnInput({ host: "box", ref: "v1.0", sha }), w.context).catch(() => undefined)
+    expect(commands.find((command) => command.includes("git fetch"))).toContain("'refs/tags/v1.0:")
   } finally {
     spy.mockRestore()
   }

@@ -45,6 +45,7 @@ import { PstackRpc, release } from "./rpc.js"
 import {
   boot,
   type Ctx,
+  errorText,
   getSessionIfFound,
   isRecord,
   OPEN_STATUSES,
@@ -235,6 +236,14 @@ function repositoryKey(remoteURL: string) {
   const scp = /^(?:[^@/:]+@)?([^/:]+):(.+)$/.exec(remoteURL)
   if (scp) return `${scp[1]!.toLowerCase()}/${normalize(scp[2]!)}`
   return normalize(remoteURL)
+}
+
+/** A short name is the branch of that name, or the tag when the caller's checkout has only a tag by that name. */
+async function qualifiedRef(directory: string, ref: string, signal: AbortSignal) {
+  if (ref.startsWith("refs/")) return ref
+  const [branch, tag] = [`refs/heads/${ref}`, `refs/tags/${ref}`]
+  const found = (await git(directory, ["for-each-ref", "--format=%(refname)", branch, tag], signal)).split("\n")
+  return !found.includes(branch) && found.includes(tag) ? tag : branch
 }
 
 async function pushRepository(directory: string, ref: string, signal: AbortSignal) {
@@ -736,12 +745,16 @@ export class Workers {
       await this.setState(record, "removed", "the native subagent could not start")
       throw error
     }
-    const effective = await this.readBack(childID, agentModel)
-    const round = finishedRound(
-      await this.ctx.session.context({ sessionID: childID }).catch((error: unknown) => {
-        console.warn(`pstack: could not read worker ${childID} after spawn`, error)
-        return []
-      }),
+    const effective = await this.readBack(childID, agentModel, resolved.notes)
+    // The child already started, so a failed read cannot fail the spawn; the caller learns its state is unconfirmed.
+    const round = await this.ctx.session.context({ sessionID: childID }).then(
+      (messages) => finishedRound(messages),
+      (error: unknown) => {
+        resolved.notes.push(
+          `Could not read ${childID}'s transcript after it started (${errorText(error)}). It is recorded as running; check it with pstack_history before relying on that.`,
+        )
+        return undefined
+      },
     )
     const diagnostic =
       round?.state === "failed"
@@ -773,8 +786,15 @@ export class Workers {
    * The worker's model: the one set on its session, otherwise the one its agent carries (a role variant's). With
    * neither, the child inherits the parent's at run time. A model-resolve hook can still route a request elsewhere.
    */
-  private async readBack(sessionID: string, agentModel?: ModelRef) {
-    const session = await this.ctx.session.get({ sessionID }).catch(() => undefined)
+  private async readBack(sessionID: string, agentModel: ModelRef | undefined, notes: string[]) {
+    let session
+    try {
+      session = await getSessionIfFound(this.ctx, sessionID)
+    } catch (error) {
+      // The child already started, so a failed read cannot fail the spawn; the caller learns the model is unconfirmed.
+      notes.push(`Could not read ${sessionID}'s session to confirm its model (${errorText(error)}).`)
+      return undefined
+    }
     const model = toRef(session?.model) ?? agentModel
     return model ? formatRef(model) : undefined
   }
@@ -1115,7 +1135,7 @@ export class Workers {
       await this.removeWorktree(caller.projectID, place)
       throw error
     }
-    const effective = await this.readBack(childID, agentModel)
+    const effective = await this.readBack(childID, agentModel, resolved.notes)
     if (effective) await this.deps.store.updateWorker(run.id, childID, (worker) => ({ ...worker, model: effective }))
     return {
       metadata: {
@@ -1214,7 +1234,7 @@ export class Workers {
         cause: error,
       })
     }
-    const effective = await this.readBack(sessionID, agentModel)
+    const effective = await this.readBack(sessionID, agentModel, resolved.notes)
     if (effective) await this.deps.store.updateWorker(run.id, sessionID, (worker) => ({ ...worker, model: effective }))
     return {
       metadata: {
@@ -1340,7 +1360,7 @@ export class Workers {
     await this.assertDepth(caller.id)
     if (!input.ref || !input.sha || !FULL_SHA.test(input.sha))
       throw new Error("BLOCKED: A remote worker needs a pushed ref and the full expected commit SHA.")
-    const ref = input.ref.startsWith("refs/") ? input.ref : `refs/heads/${input.ref}`
+    const ref = await qualifiedRef(caller.location.directory, input.ref, signal)
     await git(caller.location.directory, ["check-ref-format", ref], signal).catch(() => {
       signal.throwIfAborted()
       throw new Error("BLOCKED: The requested remote ref is not a valid Git ref.")
@@ -1477,14 +1497,13 @@ export class Workers {
       }
     } catch (error) {
       let failure = error
-      try {
-        await releaseFetchedRef?.()
-      } catch (cleanupError) {
-        failure = appendCleanupError(error, cleanupError)
+      const keep = (cleanupError: unknown) => {
+        failure = appendCleanupError(failure, cleanupError)
       }
+      await releaseFetchedRef?.().catch(keep)
       this.remote.get(sessionID)?.controller.abort()
-      await client.session.remove({ sessionID }).catch(() => undefined)
-      if (place) await client.worktree.remove({ ...place, force: false }).catch(() => undefined)
+      await client.session.remove({ sessionID }).catch(ignoreSessionNotFound).catch(keep)
+      if (place) await client.worktree.remove({ ...place, force: false }).catch(keep)
       await this.setState({ runID: run.id, id: sessionID }, "removed", "the host could not start it")
       throw new Error(`BLOCKED: Host ${host.name} could not start the worker: ${errorText(failure)}`, { cause: error })
     }
@@ -2039,6 +2058,32 @@ export class Workers {
   }
 
   /**
+   * Removes the session and created checkout of a spawn an earlier process cut short before its brief. A failure keeps
+   * the record as it was, so the next start retries instead of marking a half-removed spawn as removed. Each order
+   * leaves a retry able to finish: a local record whose session is gone reads as lost, so its session goes last.
+   */
+  private async removeInterruptedSpawn(run: RunRecord, worker: WorkerRecord) {
+    try {
+      if (worker.host) {
+        const client = this.remoteClient(worker)
+        await client.session.remove({ sessionID: worker.id }).catch(ignoreSessionNotFound)
+        if (worker.createdWorktree && worker.directory && worker.projectID)
+          await client.worktree.remove({ projectID: worker.projectID, directory: worker.directory, force: false })
+      } else {
+        if (worker.createdWorktree && worker.directory) {
+          const owner = await getSessionIfFound(this.ctx, run.sessionID)
+          if (owner) await this.removeWorktree(owner.projectID, { directory: worker.directory, created: true })
+        }
+        await this.ctx.session.remove({ sessionID: worker.id }).catch(ignoreSessionNotFound)
+      }
+    } catch (error) {
+      console.warn(`pstack: could not remove interrupted spawn ${worker.id}; the next start retries`, error)
+      return
+    }
+    await this.setState(worker, "removed", "its spawn was interrupted before the brief")
+  }
+
+  /**
    * Startup: watch remote workers again, settle local ones from their transcripts, relay an unlinked round that
    * finished while no process watched, and remove a placement an earlier process left half done.
    */
@@ -2047,6 +2092,7 @@ export class Workers {
       for (const worker of await this.deps.store.listWorkers(run.id)) {
         if (worker.host) {
           if (worker.state === "running" || worker.state === "idle") await this.watchRemote(worker)
+          else if (worker.state === "pending" && worker.boot !== boot()) await this.removeInterruptedSpawn(run, worker)
           continue
         }
         if (worker.state !== "running" && worker.state !== "pending" && worker.state !== "placed") continue
@@ -2074,13 +2120,7 @@ export class Workers {
         }
         if (worker.state !== "running") {
           // A spawn this process is not running stopped before the brief. Its child never worked, so it goes.
-          if (worker.boot === boot()) continue
-          await this.ctx.session.remove({ sessionID: worker.id }).catch(() => undefined)
-          if (worker.createdWorktree && worker.directory) {
-            const session = await this.ctx.session.get({ sessionID: run.sessionID }).catch(() => undefined)
-            if (session) await this.removeWorktree(session.projectID, { directory: worker.directory, created: true })
-          }
-          await this.setState(worker, "removed", "its spawn was interrupted before the brief")
+          if (worker.boot !== boot()) await this.removeInterruptedSpawn(run, worker)
           continue
         }
         if (!worker.linked) await this.relayFinished(worker, messages)
@@ -2127,12 +2167,9 @@ function stateFor(type: string): WorkerRecord["state"] {
   return "running"
 }
 
-const errorText = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : typeof error === "object" && error !== null && "message" in error
-      ? String(error.message)
-      : String(error)
+const ignoreSessionNotFound = (error: unknown) => {
+  if (!isSessionNotFoundError(error)) throw error
+}
 
 const appendCleanupError = (primary: unknown, cleanupError: unknown) =>
   new Error(`${errorText(primary)} (${errorText(cleanupError)})`, { cause: primary })

@@ -176,6 +176,13 @@ export const newRunID = () => `run_${Date.now().toString(36)}${randomUUID().repl
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
+export const errorText = (error: unknown) =>
+  error instanceof Error
+    ? error.message
+    : typeof error === "object" && error !== null && "message" in error
+      ? String(error.message)
+      : String(error)
+
 export async function getSessionIfFound(ctx: Ctx, sessionID: string) {
   try {
     return await ctx.session.get({ sessionID })
