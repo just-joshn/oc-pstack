@@ -290,10 +290,12 @@ async function setup(ctx: Plugin.Context) {
 
   await refreshAgentModel().catch((error: unknown) => console.warn("pstack: initial agent model refresh failed", error))
 
-  // Reconcile what an earlier process left: gone sessions, missing automations, remote watches
+  // Reconcile what an earlier process left: gone sessions, missing automations, remote watches. Neither part depends
+  // on the other or on the role file, so a failure in one cannot leave the other undone.
+  void mode
+    .restorePersistentEntries()
+    .catch((error: unknown) => console.warn("pstack: reconciliation failed (mode entries)", error))
   void (async () => {
-    await mode.restorePersistentEntries()
-    await refreshAgentModel()
     const runs = await continuation.reconcile()
     await workers.reconcile(runs.filter((run) => OPEN_STATUSES.has(run.status)))
     const collisions = describeCollisions(await collisionsAt())

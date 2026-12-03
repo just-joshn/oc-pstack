@@ -2,6 +2,8 @@
  * The pstack continuation and its native automations (spec section 19; section 34 rows "Loop" and "Native
  * automation"), in a private server with the scripted model. The last test restarts the server on the same data.
  */
+import { mkdir, rm, writeFile } from "node:fs/promises"
+import path from "node:path"
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
 import { Goal } from "@opencode/schema/goal"
 import {
@@ -334,12 +336,17 @@ test("after a restart, persistent mode resumes, earlier grants are flagged and a
   )
   // Deleted behind pstack's back, while the record still says armed.
   await server.client.experimental.automation.delete({ automationID: heartbeat.id })
+  // A broken role file fails the role-model refresh, which must not keep reconciliation from running.
+  const roleFile = path.join(server.env.XDG_CONFIG_HOME!, "opencode", "pstack", "models.json")
+  await mkdir(path.dirname(roleFile), { recursive: true })
+  await writeFile(roleFile, "{ not json")
 
   server = await server.restart()
   const status = await eventually(async () => {
     const current = await pstackStatus(server, session.id)
     return current.automations[0]?.state === "disarmed" ? current : undefined
   })
+  await rm(roleFile)
   expect(status.automations[0]).toMatchObject({ id: heartbeat.id, state: "disarmed", reason: "it no longer exists" })
   expect(status.run?.status).toBe("active")
   expect(status.grants).toMatchObject([{ action: "merge", items: ["#7"] }])
