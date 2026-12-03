@@ -1,12 +1,27 @@
-# oc-pstack
+# opencode-pstack
 
-This repository develops **pstack for OpenCode V2.4.3**. The plugin package, `opencode-pstack` (plugin ID `pstack`),
-lives in [`plugins/pstack/`](./plugins/pstack/README.md). Its specification is
+This repository develops **pstack for OpenCode V2.4.3**. The plugin package, `@justjoshn/opencode-pstack` (plugin ID
+`pstack`), lives in [`plugins/pstack/`](./plugins/pstack/README.md). Its specification is
 [`opencode-v2-native-pstack-flowcharts.md`](./opencode-v2-native-pstack-flowcharts.md).
 
 ## Install
 
-Run `bun install --frozen-lockfile` here, then add the package to your OpenCode config. From this directory:
+### From npm
+
+Add `@justjoshn/opencode-pstack` to your OpenCode config (`~/.config/opencode/opencode.json(c)` or project
+`opencode.json(c)`):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["@justjoshn/opencode-pstack"],
+  "experimental": { "todo": true }
+}
+```
+
+### From a local checkout
+
+Run `bun install --frozen-lockfile` here, then add the package directory to your OpenCode config. From this directory:
 
 ```json
 {
@@ -39,3 +54,11 @@ bun run test:vendored      # upstream's own watch-pr and statechart suites
 ```
 
 [CONFORMANCE.md](./plugins/pstack/CONFORMANCE.md) records what is verified and what is not.
+
+## Releases
+
+Releases are driven by annotated SemVer tags (`vX.Y.Z` or `vX.Y.Z-<preid>.N`) matching the version in `package.json`,
+`plugins/pstack/package.json`, and `plugins/pstack/CHANGELOG.md`. Pushing a `v*` tag runs
+[`.github/workflows/release.yml`](./.github/workflows/release.yml), which verifies the suite, creates a draft GitHub
+Release with the packed tarball and `SHA256SUMS.txt`, publishes `@justjoshn/opencode-pstack` to npm via OIDC Trusted
+Publishing with provenance, and finalizes the GitHub Release.

@@ -56,7 +56,7 @@ wording is still verified separately against `upstream/substitutions.yaml`.
 - Bundled skills keep upstream frontmatter that V2 accepts but does not interpret: `paths` on
   `typescript-best-practices`, and `icon` and `color` on `poteto-mode`. `typescript-best-practices` does not attach
   itself to TypeScript files; it also sets `disable-model-invocation: true`, so it loads only when it is named.
-- Importing `opencode-pstack/rpc` evaluates only the contract and `package.json`, so clients import the contract without
+- Importing `@justjoshn/opencode-pstack/rpc` evaluates only the contract and `package.json`, so clients import the contract without
   the implementation, as [Building plugins][oc-build] describes. `test/unit/rpc.test.ts` checks the modules a fresh
   process loads.
 
@@ -69,7 +69,7 @@ wording is still verified separately against `upstream/substitutions.yaml`.
   It also covered the fixes from the second audit pass: a continuation round's later steps, a refused native
   `subagent` call, cancellation of placement requests, `external_directory` for the role file, persistent mode's
   refusal handling, read-only workers' deny rules, queued `/poteto-mode` tasks, `canonical` vendors, and the modules
-  `opencode-pstack/rpc` loads.
+  `@justjoshn/opencode-pstack/rpc` loads.
 - Separate private-server checks at the earlier revision confirmed that relative plugin paths resolve from the config document, `-oc-pstack`
   disables the earlier entry, and an `ask` skill rule requires approval for both `/poteto-mode --on` and its
   subsequent prompt attachments. They also confirmed that a session-level deny on `opencode_worktree_create`
@@ -123,7 +123,7 @@ is the specification. Where the shipped text and the design differed, the shippe
   `poteto-mode/SKILL.md` (entry, the three routing charts, the non-negotiables and delegation), `setup-pstack`, the 22
   playbooks, the designed skills, the bundled `control-ui`, `control-cli` and `deslop`,
   `poteto-mode/references/watch-pr.md` (both executable watcher charts) and Benny's `FOR_AGENTS.md`.
-- **Layout:** the package is `plugins/pstack/`, named `opencode-pstack`, MIT, with `index.ts`
+- **Layout:** the package is `plugins/pstack/`, named `@justjoshn/opencode-pstack`, MIT, with `index.ts`
   exporting `Plugin.define({ id: "pstack", setup })`, and `skills/`, `agents/`, `commands/`, `automations/` and `src/`.
 - **Skills:** the shipped skills are exactly the 35 indexed skills, the 24 principle leaves and the bundled
   `control-ui`, `control-cli`, `deslop` and `create-skill`. Team Kit's other skills and agents are excluded in
@@ -144,7 +144,7 @@ chart it comes from.
 
 | Design area                  | Implementation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Package / install            | `plugins/pstack/package.json` (`opencode-pstack`, MIT, exports `./index.ts` and `./rpc`), `index.ts` with `Plugin.define({ id: "pstack", setup })`. Both upstream MIT notices ship under `LICENSES/`. The guide and Benny pack use `"plugins": ["./plugins/pstack"]`. No Cursor CLI or plugin cache.                                                                                                                                                                                                                                |
+| Package / install            | `plugins/pstack/package.json` (`@justjoshn/opencode-pstack`, MIT, exports `./index.ts` and `./rpc`), `index.ts` with `Plugin.define({ id: "pstack", setup })`. Both upstream MIT notices ship under `LICENSES/`. The guide and Benny pack use `"plugins": ["./plugins/pstack"]`. No Cursor CLI or plugin cache.                                                                                                                                                                                                                     |
 | Skill catalog / invocation   | `src/resources.ts` registers every skill under its real `SKILL.md` path and keeps upstream's `disable-model-invocation`. `commands/*.md` name the skill each command attaches; the command runs in the parent session. `/poteto-mode` loads the hidden skill in the current session; `@poteto-mode` is the native mention. Persistent opt-in uses a keyed session instruction removed on exit.                                                                                                                                      |
 | Todos                        | `/setup-pstack`, `/figure-it-out`, `/arena` and `/swarm` check `todowrite` first. Every playbook copies its steps into the native todo list before work.                                                                                                                                                                                                                                                                                                                                                                            |
 | Model configuration          | `pstack/models.json` in the directory `opencode debug paths config` reports (`OPENCODE_CONFIG_DIR`, else `XDG_CONFIG_HOME` or `~/.config`, plus `opencode`). Revision 3 defaults, budget ladder, alias semantics and the xhigh ceiling are unchanged. Writes are atomic and reload the role agents.                                                                                                                                                                                                                                 |

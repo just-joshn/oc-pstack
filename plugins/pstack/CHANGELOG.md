@@ -2,6 +2,11 @@
 
 ## 0.2.1 - 2026-12-02
 
+### Changed
+
+- Publish `plugins/pstack` to npm as `@justjoshn/opencode-pstack` with `repository`, `homepage`, `bugs`, and `publishConfig` (`access: "public"`, `provenance: true`).
+- Add `.github/release.yml` for GitHub automatically generated release notes and upgrade `.github/workflows/release.yml` to verify tags/checks, create draft-first Immutable GitHub Releases with `SHA256SUMS.txt`, and publish to npm via OIDC Trusted Publishing with prerelease dist-tag support.
+
 ### Fixed
 
 - Block state-changing tools for held, stopped, or completed workers, including in Code Mode. Read-only judges cannot read other sessions. Worker checkout checks resolve symlinks, reject remote machine paths, and deny protected calls if the session lookup fails.
