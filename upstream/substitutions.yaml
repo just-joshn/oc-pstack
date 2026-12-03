@@ -1,10 +1,3 @@
-# Reviewable mechanical substitutions applied to the pinned upstream files in upstream/snapshot.
-#
-# Each rule replaces an exact upstream string, in one upstream file, the stated number of times. Rules apply in order.
-# The build fails when a count differs, so upstream drift can never pass silently. After all rules, every shipped
-# text file is scanned for the tokens below. A token that stays must be covered by an allow entry that says why.
-#
-# Spec references name the OpenCode port design.
 schema: 1
 
 tokens:
@@ -47,7 +40,6 @@ tokens:
     pattern: 'Project workers?|cloud (sub)?agents?\b'
 
 rules:
-  # ---------------------------------------------------------------- poteto-mode (spec sections 2, 5, 7, 8, 9)
   - id: poteto-mode.kickoff-agents
     file: pstack/skills/poteto-mode/SKILL.md
     count: 1
@@ -148,7 +140,6 @@ rules:
     replace: |-
       Before inspecting the project or acting, copy the playbook steps into the `todowrite` tool, including for read-only work.
 
-  # ---------------------------------------------------------------- agents (spec sections 2, 8)
   - id: poteto-agent.general
     file: pstack/agents/poteto-agent.md
     count: 1
@@ -239,7 +230,6 @@ rules:
 
       # Thermo-Nuclear Code Quality Review
 
-  # ---------------------------------------------------------------- setup-pstack (spec section 7)
   - id: setup-pstack.description
     file: pstack/skills/setup-pstack/SKILL.md
     count: 1
@@ -368,7 +358,6 @@ rules:
     replace: |-
       Tell the user the role file was written and that it applies from the next spawn, in new and running sessions.
 
-  # ---------------------------------------------------------------- arena, swarm, interrogate (spec section 15)
   - id: arena.todowrite
     file: pstack/skills/arena/SKILL.md
     count: 1
@@ -496,7 +485,6 @@ rules:
     replace: |-
       Spawn each adversary as `general`, with `pstack_spawn`, `role: "interrogate reviewers"`, its entry's `seat`, and `directory` set to its worktree.
 
-  # ---------------------------------------------------------------- other routed skills
   - id: no-comments.spawn
     file: pstack/skills/no-comments/SKILL.md
     count: 1
@@ -806,7 +794,6 @@ rules:
 
       OpenCode 2.4.3 has no webhook-triggered automation, routine panel, or secret-request card, so the webhook routine below cannot exist here. Tell the user that, and stop before any other step. Do not substitute a polling loop or another trigger.
 
-  # ---------------------------------------------------------------- playbooks (spec sections 12-26)
   - id: autonomous-run.wake
     file: pstack/skills/poteto-mode/playbooks/autonomous-run.md
     count: 1
@@ -1162,7 +1149,6 @@ rules:
       			last=$(fmt_day "$last_ts" 2>/dev/null); fi
       	fi
     replace: |-
-      	# Most recent OpenCode session located in this worktree.
       	last="-"; last_ts=$(session_ts "$wt")
       	if [ "${last_ts:-0}" -gt 0 ] 2>/dev/null; then last=$(fmt_day "$last_ts" 2>/dev/null)
       	else last_ts=0; fi
@@ -1176,7 +1162,6 @@ rules:
     replace: |-
       {print substr($0, 10)
 
-  # ---------------------------------------------------------------- poteto-help (spec sections 1, 2, 5)
   - id: poteto-help.mode-mention
     file: pstack/skills/poteto-help/SKILL.md
     count: 1
@@ -1364,7 +1349,6 @@ rules:
     replace: |-
       don't ask me before committing. keep going until done.
 
-  # ---------------------------------------------------------------- README (user-facing install and runtime passages)
   - id: readme.port-notice
     file: pstack/README.md
     count: 1
@@ -1616,7 +1600,6 @@ rules:
     replace: |-
       to set it up, point opencode at [`FOR_AGENTS.md`](./automations/benny/FOR_AGENTS.md). setup copies the pack into the target repository at `.opencode/automations/benny/`, enables pstack there for shared skills, and keeps user configuration outside the copied pack. benny runs on opencode's native automations and needs a slack mcp server that pushes new-message events. setup stops and says so when one is missing.
 
-  # ---------------------------------------------------------------- guide pages
   - id: guide-setup.install
     file: pstack/docs/guide/01-setup.md
     count: 1
@@ -1852,7 +1835,6 @@ rules:
     replace: |-
       Run them on remote OpenCode hosts, or say "own worktree per attempt".
 
-  # ---------------------------------------------------------------- Benny (spec section 29)
   - id: benny-intent.automations
     file: pstack/automations/benny/FOR_AGENTS.md
     count: 1
@@ -4621,8 +4603,6 @@ rules:
       esac
       git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1 || { echo "error: base ref not found: $base" >&2; exit 1; }
     replace: |-
-      # Resolve the base without fetching: the audit stays read-only. A remote-tracking
-      # base names the remote used for the REMOTE column.
       resolved_base=$(git rev-parse --symbolic-full-name --verify --quiet --end-of-options "$base" 2>/dev/null || :)
       base_remote=""
       if [[ -z "$resolved_base" || "$resolved_base" == refs/remotes/* ]]; then
@@ -4655,8 +4635,6 @@ rules:
       # Paths compare canonically: OpenCode may report /private/var where Git says /var.
       canonical() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"; }
 
-      # From the scoped inventory: each directory's newest session (epoch seconds), and
-      # the directories an active session or a live (not removed or lost) worker uses.
       recent_dirs=$(mktemp); busy_dirs=$(mktemp)
       if [ -n "$sessions_json" ]; then
       	jq -r '.lastSessionUpdated // {} | to_entries[] | "\(.value / 1000 | floor)\t\(.key)"' "$sessions_json" |
@@ -4724,8 +4702,6 @@ rules:
     find: |2-
       	case "$dirty" in wip:*) bucket=hold-wip ;; *)
     replace: |2-
-      	# Safe means clean, merged and unused. Untracked scratch is uncommitted data, a
-      	# closed-unmerged PR is not merged, and an active session or live worker is use.
       	if [[ "$dirty" == wip:* ]]; then bucket=hold-wip
       	elif [[ "$dirty" == scratch:* ]]; then bucket=hold-scratch
       	elif in_use "$wt_path"; then bucket=hold-in-use

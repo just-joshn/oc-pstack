@@ -55,8 +55,6 @@ if [ -z "$base" ]; then
 	echo "warn: no -b given; MERGED checks against $base" >&2
 fi
 
-# Resolve the base without fetching: the audit stays read-only. A remote-tracking
-# base names the remote used for the REMOTE column.
 resolved_base=$(git rev-parse --symbolic-full-name --verify --quiet --end-of-options "$base" 2>/dev/null || :)
 base_remote=""
 if [[ -z "$resolved_base" || "$resolved_base" == refs/remotes/* ]]; then
@@ -100,8 +98,6 @@ fi
 # Paths compare canonically: OpenCode may report /private/var where Git says /var.
 canonical() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"; }
 
-# From the scoped inventory: each directory's newest session (epoch seconds), and
-# the directories an active session or a live (not removed or lost) worker uses.
 recent_dirs=$(mktemp); busy_dirs=$(mktemp)
 if [ -n "$sessions_json" ]; then
 	jq -r '.lastSessionUpdated // {} | to_entries[] | "\(.value / 1000 | floor)\t\(.key)"' "$sessions_json" |
@@ -160,14 +156,11 @@ git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}' | while
 		'.[] | select(.head==$b) | "#\(.number)/\(.state)"' "$prs" 2>/dev/null | head -1)
 	[ -z "$pr" ] && pr="-"
 
-	# Most recent OpenCode session located in this worktree.
 	last="-"; last_ts=$(session_ts "$wt_path")
 	if [ "${last_ts:-0}" -gt 0 ] 2>/dev/null; then last=$(fmt_day "$last_ts" 2>/dev/null)
 	else last_ts=0; fi
 	recent=$([ "$last_ts" -gt 0 ] 2>/dev/null && [ $(( (now - last_ts) / 86400 )) -le 4 ] && echo yes || echo no)
 
-	# Safe means clean, merged and unused. Untracked scratch is uncommitted data, a
-	# closed-unmerged PR is not merged, and an active session or live worker is use.
 	if [[ "$dirty" == wip:* ]]; then bucket=hold-wip
 	elif [[ "$dirty" == scratch:* ]]; then bucket=hold-scratch
 	elif in_use "$wt_path"; then bucket=hold-in-use
