@@ -1,6 +1,6 @@
 # pstack
 
-> **@justjoshn/opencode-pstack** (plugin ID `pstack`) is the native OpenCode V2.4.3 port of pstack 0.15.50, with Team Kit's control-ui, control-cli and deslop bundled, pinned at cursor/plugins `43fc4fd`. It adheres to the design in [`opencode-v2-native-pstack-flowcharts.md`](../../opencode-v2-native-pstack-flowcharts.md). The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](../../upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
+> **@justjoshn/opencode-pstack** (plugin ID `pstack`) is the native OpenCode V2.4.3 port of pstack 0.15.51, with Team Kit's control-ui, control-cli and deslop bundled, pinned at cursor/plugins `aa9d1df`. It adheres to the design in [`opencode-v2-native-pstack-flowcharts.md`](../../opencode-v2-native-pstack-flowcharts.md). The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](../../upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
 
 i'm [poteto](https://x.com/poteto). i'm not a president or ceo, but i've worked with millions of lines of code at Meta, Netflix, and Cursor. i'm also on the react core team where i help build and maintain react compiler.
 
@@ -16,7 +16,7 @@ fork it. improve it. make it yours. PRs are welcome!
 
 ## install
 
-use OpenCode 2.4.3. the package lives at `plugins/pstack` in this repository. run `bun install --frozen-lockfile` at the repository root, then add the package directory to `plugins` in `opencode.json(c)`. use `~/.config/opencode/opencode.json(c)` for every project, or `opencode.json(c)` or `.opencode/opencode.json(c)` for one project. the playbooks use `todowrite`. from the repository root, the native local configuration is:
+use OpenCode 2.4.3. the package lives at `plugins/pstack` in this repository. run `npm ci` at the repository root, then add the package directory to `plugins` in `opencode.json(c)`. use `~/.config/opencode/opencode.json(c)` for every project, or `opencode.json(c)` or `.opencode/opencode.json(c)` for one project. the playbooks use `todowrite`. from the repository root, the native local configuration is:
 
 ```json
 {
@@ -171,6 +171,7 @@ to keep [`/poteto-mode`](./skills/poteto-mode/SKILL.md) on across turns, run `/p
 | [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | you want to pick which models pstack uses per role. detects your models and writes `pstack/models.json`. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/correct`](./skills/correct/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes, fixes each at the highest level that works (architecture, then types, lint, and ci, then tests, with docs last), and keeps a table pairing each rule with what enforces it. |
+| [`/no-prose`](./skills/no-prose/SKILL.md) | you want to cut agent-facing markdown bloat. inventories docs, rules, and skills, replaces enforceable claims with code, types, lints, or tests, deletes dead prose, and drops surviving text that fails blinded ablation. |
 | [`/teach`](./skills/teach/SKILL.md) | you want to actually understand a change or subsystem, not just have it summarized. runs how + why and weaves one plain explanation, built up diagram by diagram. |
 | [`/tdd`](./skills/tdd/SKILL.md) | you're fixing a bug and there's a cheap local test path. write the failing test first, then the fix. |
 | [`/benchmark-checklist`](./skills/benchmark-checklist/SKILL.md) | you ran a benchmark or measured a speedup or regression. vets the number (limiter, tuning, errors, repeat runs, end-to-end relevance) before you report or act on it. |
@@ -231,6 +232,7 @@ unslop:            can we unslop and tighten the new changes?
 reflect:           /reflect that took too long. capture what we learned so the next run doesn't
                    repeat it.
 correct:           /correct
+no-prose:          /no-prose
 show-me-your-work: /show-me-your-work keep a decision trail i can review when i'm back.
 automate-me:       /automate-me
 help:              /poteto-help which skill should i use to review this branch?

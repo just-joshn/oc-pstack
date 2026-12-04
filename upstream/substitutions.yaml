@@ -1347,7 +1347,7 @@ rules:
     replace: |-
       # pstack
 
-      > **oc-pstack** is the native OpenCode V2 port of pstack 0.15.50 and Team Kit 1.2.0, pinned at cursor/plugins `43fc4fd`. The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
+      > **oc-pstack** is the native OpenCode V2 port of pstack 0.15.51 and Team Kit 1.2.0, pinned at cursor/plugins `aa9d1df`. The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
 
       i'm [poteto]
   - id: readme.install
@@ -2620,9 +2620,9 @@ rules:
     spec: "opencode-v2-native-pstack-flowcharts.md"
     why: "Carries the design's chart, its node and edge labels and its obligation paragraph verbatim."
     find: |-
-      > **oc-pstack** is the native OpenCode V2 port of pstack 0.15.50 and Team Kit 1.2.0, pinned at cursor/plugins `43fc4fd`. The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
+      > **oc-pstack** is the native OpenCode V2 port of pstack 0.15.51 and Team Kit 1.2.0, pinned at cursor/plugins `aa9d1df`. The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
     replace: |-
-      > **@justjoshn/opencode-pstack** (plugin ID `pstack`) is the native OpenCode V2.4.3 port of pstack 0.15.50, with Team Kit's control-ui, control-cli and deslop bundled, pinned at cursor/plugins `43fc4fd`. It adheres to the design in [`opencode-v2-native-pstack-flowcharts.md`](../../opencode-v2-native-pstack-flowcharts.md). The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](../../upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
+      > **@justjoshn/opencode-pstack** (plugin ID `pstack`) is the native OpenCode V2.4.3 port of pstack 0.15.51, with Team Kit's control-ui, control-cli and deslop bundled, pinned at cursor/plugins `aa9d1df`. It adheres to the design in [`opencode-v2-native-pstack-flowcharts.md`](../../opencode-v2-native-pstack-flowcharts.md). The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](../../upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
   - id: flowchart.README.2
     file: pstack/README.md
     count: 1
@@ -2635,7 +2635,7 @@ rules:
       {
         "$schema": "https://opencode.ai/config.json",
     replace: |-
-      use OpenCode 2.4.3. the package lives at `plugins/pstack` in this repository. run `bun install --frozen-lockfile` at the repository root, then add the package directory to `plugins` in `opencode.json(c)`. use `~/.config/opencode/opencode.json(c)` for every project, or `opencode.json(c)` or `.opencode/opencode.json(c)` for one project. the playbooks use `todowrite`. from the repository root, the native local configuration is:
+      use OpenCode 2.4.3. the package lives at `plugins/pstack` in this repository. run `npm ci` at the repository root, then add the package directory to `plugins` in `opencode.json(c)`. use `~/.config/opencode/opencode.json(c)` for every project, or `opencode.json(c)` or `.opencode/opencode.json(c)` for one project. the playbooks use `todowrite`. from the repository root, the native local configuration is:
 
       ```json
       {
@@ -3558,27 +3558,15 @@ rules:
       **OpenCode V2 (Conditional):** Use ctx.session.context and project/directory-filtered session.list, or scoped session logs via the V2 API. Collect actual tool reads and outputs; compare candidate artifacts with judge rubric. Never scan unrelated sessions or use self-report as proof. Keep exact sanitized directories and no rubric leakage.
 
       **Non-negotiables for blinding:**
-  - id: flowchart.skills.poteto-mode.playbooks.eval.2
+  - id: eval.dispatcher-model
     file: pstack/skills/poteto-mode/playbooks/eval.md
     count: 1
-    spec: "opencode-v2-native-pstack-flowcharts.md"
-    why: "Carries the design's chart, its node and edge labels and its obligation paragraph verbatim."
+    spec: "Delegation: role selection, kickoff and lifecycle"
+    why: "pstack_spawn resolves a role to a detected model; a Cursor model slug is a policy target, not an OpenCode model ID."
     find: |-
-      1. **Frame.** State what variant is under test and what behavior counts as success. Write the rubric (3-6 concrete criteria) for the judge only. Hold it back from candidates.
-      2. **Set up sanitized environments.** Per-candidate working dir with the variant in place. Plant any context an organic task would have: a project skeleton, the skills the candidate would naturally read.
-      3. **Author one organic prompt.** What a user would type. No leakage of what's being measured.
-      4. **Spawn N parallel candidates** on different models per the **arena** skill's Phase B. Each works in its own sanitized dir. Same prompt to each. Pick each subagent's reasoning level for the job, per the Subagents section. An agent that only dispatches, polls, or packs results runs on `claude-opus-5-5-medium-fast`.
-      5. **Spawn one blinded judge** on a different model family per the **arena** skill's Phase C. Judge sees outputs by sanitized label and the rubric, never a model name.
-      6. **Verify the chain from transcripts, not self-report.** Read each candidate's native session transcript with `pstack_history` (`context` with the recorded candidate session ID). Do not read sessions outside this eval. That crosses workspace boundaries and reads private chats from unrelated projects. Look at which files each candidate actually opened. Grade chain-following from the files it really read plus the shape of the code, never from the candidate's own claims.
-      7. **Read every candidate output yourself** end to end. Compare to the judge's verdict. Disagreement means a model is biased or the rubric is ambiguous. Synthesize.
+      An agent that only dispatches, polls, or packs results runs on `claude-opus-5-5-medium-fast`.
     replace: |-
-      1. **Frame variant and behavior; judge-only rubric (3–6 criteria).** State what variant is under test and what behavior counts as success. Write the rubric for the judge only. Hold it back from candidates.
-      2. **Set up sanitized per-candidate working directories** with the variant in place. Plant any context an organic task would have: a project skeleton, the skills the candidate would naturally read.
-      3. **Author one organic prompt; no measurement leakage.** What a user would type.
-      4. **Spawn N parallel candidates via arena Phase B** (the **arena** skill), on different models. Each works in its own sanitized dir. Same prompt to each. Pick each subagent's reasoning level for the job, per the Subagents section. An agent that only dispatches, polls, or packs results uses the configured `swarm workers` role.
-      5. **Spawn one blinded different-family judge via arena Phase C.** The judge sees outputs by sanitized label and the rubric, never a model name.
-      6. **Verify chain from scoped OpenCode session context and tool records, not self-report.** Read each candidate's native session with `pstack_history` (`context` with the recorded candidate session ID). To locate eval sessions, use `pstack_history` `list` filtered to this project and directory. Never scan unrelated sessions or use self-report as proof; reading sessions outside this eval crosses workspace boundaries and reads private chats from unrelated projects. Look at which files each candidate actually opened. Grade chain-following from the files it really read plus the shape of the code, never from the candidate's own claims.
-      7. **Read every candidate output; compare judge verdict; synthesize.** Read each end to end yourself. Disagreement means a model is biased or the rubric is ambiguous.
+      An agent that only dispatches, polls, or packs results uses `pstack_spawn` with `role: "swarm workers"` and `effort: "medium"`.
   - id: flowchart.skills.poteto-mode.playbooks.feature.1
     file: pstack/skills/poteto-mode/playbooks/feature.md
     count: 1
@@ -4755,15 +4743,6 @@ rules:
       2. **PASS or PASS+NOTES?** Walk up from the lowest unmerged PR and select contiguous passing run: **Stop run at first nonpassing PR; ceiling = preceding verified PR.** The PRs below it are the run, and the top one is the ceiling. A verified PR above an unverified one waits, because it cannot land without the code below it; if its branch neither holds nor needs the lower code, move it onto trunk and get a fresh verdict first. If the lowest unmerged PR has no passing verdict, there is no verified root ("no verified root"): land nothing and stop at the ceiling (step 6). With a nonempty run, go on to step 3.
       3. **Compare git patch-id at verdict SHA vs current head.** A verdict covers a patch, and a chain rebase moves every PR above it to a new SHA without failing any check. Before trusting an older verdict, ask: **Verdict still describes patch?** When the patches differ only in tests, docs, or lint config, a lane's result stands if what it ran builds the same at both SHAs apart from noise. Noise is a difference that also shows up between two builds of the verdict SHA, or an embedded commit SHA. Report each kind of noise with its files, so a reader can check the call. The change itself still gets fresh checks and a review, because the old verdict never saw it. A lane with no build output, such as a dev server, cannot show sameness, so rerun it. If no: **Re-verify drifted lanes; fresh checks / review.** Then compare the patch-id again. If yes; checks pass, land it (step 4).
       4. **Land bottom-up, one PR at a time.** Always merge the run's lowest unmerged PR, with `origin pr merge <pr>` or `gh pr merge <pr> --squash`. On Origin the plain command also merges every PR below the one you name, and on GitHub a PR whose base is still its parent's branch merges into that branch, not trunk. Arm `--auto` (Origin merge-when-ready or GitHub auto-merge) only on a PR whose verdict covers its current head, because it lands whatever head is ready. Then **Read back merged state with trunk base** (`origin pr view <pr>` or `gh pr view <pr> --json state,mergedAt,baseRefName`), because a merge command can report success when a merge queue only queued the PR, and a requested auto-merge is not a merge. A landed PR reads merged with trunk as its base, not its parent's branch.
-  - id: parity.v2.skills.poteto-mode.playbooks.eval.1
-    file: pstack/skills/poteto-mode/playbooks/eval.md
-    count: 1
-    spec: "opencode-v2-native-pstack-flowcharts.md"
-    why: "Aligns playbooks, skills, Benny pack, and docs with OpenCode V2.4.3 APIs and upstream Cursor pstack parity."
-    find: |-
-      4. **Spawn N parallel candidates via arena Phase B** (the **arena** skill), on different models. Each works in its own sanitized dir. Same prompt to each. Pick each subagent's reasoning level for the job, per the Subagents section. An agent that only dispatches, polls, or packs results uses the configured `swarm workers` role.
-    replace: |-
-      4. **Spawn N parallel candidates via arena Phase B** (the **arena** skill), on different models. Each works in its own sanitized dir. Same prompt to each. Pick each subagent's reasoning level for the job, per the Subagents section. An agent that only dispatches, polls, or packs results uses `pstack_spawn` with `role: "swarm workers"` and `effort: "medium"`.
   - id: parity.v2.skills.poteto-mode.playbooks.worktree-cleanup.1
     file: pstack/skills/poteto-mode/playbooks/worktree-cleanup.md
     count: 1
@@ -5159,6 +5138,33 @@ rules:
       **Land bottom-up, one PR at a time.** Always merge
     replace: |-
       **Land bottom-up, one PR at a time.** Before any merge, retarget, or force-push, confirm the operator's scope with `pstack_grant`, naming the PRs it covers, including the retarget and force-push of each next PR. Always merge
+  - id: no-prose.scope
+    file: pstack/skills/no-prose/SKILL.md
+    count: 1
+    spec: "OpenCode rules: Scope, Discovery, Configuration; skills: Locations"
+    why: "OpenCode reads AGENTS.md and CLAUDE.md, the files the instructions array names, and project skills under .opencode/skills; it has no .cursor/rules or .cursor/skills."
+    find: |-
+      `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/**`, `.cursor/skills/**`, and architecture or spec docs.
+    replace: |-
+      `AGENTS.md`, `CLAUDE.md`, the files the `instructions` array in `opencode.json` names, `.opencode/skills/**`, and architecture or spec docs.
+  - id: no-prose.path-scoped
+    file: pstack/skills/no-prose/SKILL.md
+    count: 1
+    spec: "OpenCode rules: Scope, Discovery, Configuration; skills: Locations"
+    why: "A nested AGENTS.md loads only when the agent reads or lists that area, which is OpenCode's path-scoped instruction."
+    find: |-
+      Keep task-specific judgment calls in on-demand skills or path-scoped rules instead of moving them into always-on root files.
+    replace: |-
+      Keep task-specific judgment calls in on-demand skills or nested `AGENTS.md` files, which load only when the agent reads that area, instead of moving them into always-on root files.
+  - id: guide-make-it-yours.no-prose
+    file: pstack/docs/guide/09-make-it-yours.md
+    count: 1
+    spec: "OpenCode rules: Scope, Discovery, Configuration; skills: Locations"
+    why: "Same scope as the no-prose skill, in OpenCode's instruction and skill locations."
+    find: |-
+      (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/**`, `.cursor/skills/**`, and architecture docs)
+    replace: |-
+      (`AGENTS.md`, `CLAUDE.md`, the files the `instructions` array in `opencode.json` names, `.opencode/skills/**`, and architecture docs)
 allow:
   - file: pstack/skills/poteto-mode/SKILL.md
     count: 1

@@ -1,8 +1,8 @@
 # pstack for OpenCode V2.4.3: native behavioral parity architecture
 
-This is a hypothetical native OpenCode V2.4.3 design, not an installed or published plugin. The sole behavioral baseline is the preceding 42-chart Cursor pstack 0.15.50 reference, commit 43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9. All 42 charts retain their original node IDs and transition topology (361 nodes, 366 transitions). Unchanged workflow labels remain identical; platform-specific labels are adapted. The original diagrams condensed upstream source instructions; this port does not establish verbatim full-source equivalence. Native interfaces are sourced from official OpenCode documentation. Required port-owned functions, provider mappings and remote infrastructure are design obligations, not claimed existing implementations.
+This is a hypothetical native OpenCode V2.4.3 design, not an installed or published plugin. The sole behavioral baseline is the preceding 42-chart Cursor pstack 0.15.51 reference, commit aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb. All 42 charts retain their original node IDs and transition topology (361 nodes, 366 transitions). Unchanged workflow labels remain identical; platform-specific labels are adapted. The original diagrams condensed upstream source instructions; this port does not establish verbatim full-source equivalence. Native interfaces are sourced from official OpenCode documentation. Required port-owned functions, provider mappings and remote infrastructure are design obligations, not claimed existing implementations.
 
-Baseline: [Cursor pstack 0.15.50 pinned commit](https://github.com/cursor/plugins/commit/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9). Target: [official OpenCode changelog](https://opencode.ai/changelog).
+Baseline: [Cursor pstack 0.15.51 pinned commit](https://github.com/cursor/plugins/commit/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb). Target: [official OpenCode changelog](https://opencode.ai/changelog).
 
 ### Native interface contract (proposed, not implemented)
 
@@ -58,7 +58,7 @@ plugins/pstack/                # proposed local package
 
 ## Entry, routing and ownership
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/SKILL.md) | [plugin](https://opencode.ai/docs/build/plugins/) · [commands](https://opencode.ai/docs/commands/) · [skills](https://opencode.ai/docs/skills/) · [server](https://opencode.ai/docs/build/plugins/server/) · [migration](https://opencode.ai/docs/migrate-v1/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/SKILL.md) | [plugin](https://opencode.ai/docs/build/plugins/) · [commands](https://opencode.ai/docs/commands/) · [skills](https://opencode.ai/docs/skills/) · [server](https://opencode.ai/docs/build/plugins/server/) · [migration](https://opencode.ai/docs/migrate-v1/)
 
 **Native.** Selection remains agent judgment, not an implemented classifier. Register the package with Plugin.define and the skill/command/agent transforms. /poteto-mode explicitly loads the hidden skill in the current session, never as a delegated command. @poteto-mode is the native explicit skill mention. For a persistent opt-in mode, attach a keyed session instruction with ctx.session.instructions.entry.put and remove it on exit. Do not change the default primary agent globally. Enable experimental.todo: true; stop setup if the required todo capability is unavailable.
 
@@ -98,7 +98,7 @@ flowchart TD
 
 ## Playbook routing: investigation, diagnosis and design
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/SKILL.md) | [skills](https://opencode.ai/docs/skills/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/SKILL.md) | [skills](https://opencode.ai/docs/skills/)
 
 **Preserved.** Same 22 playbooks and routing categories as the baseline. This grouping is only for reading the reference, not a priority rule.
 
@@ -129,7 +129,7 @@ flowchart TD
 
 ## Playbook routing: authoring, evaluation and delivery
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/SKILL.md) | [skills](https://opencode.ai/docs/skills/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/SKILL.md) | [skills](https://opencode.ai/docs/skills/)
 
 **Preserved.** Same 22 playbooks and routing categories as the baseline. This grouping is only for reading the reference, not a priority rule.
 
@@ -154,7 +154,7 @@ flowchart TD
 
 ## Playbook routing: sessions and unattended work
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/SKILL.md) | [skills](https://opencode.ai/docs/skills/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/SKILL.md) | [skills](https://opencode.ai/docs/skills/)
 
 **Preserved.** Same 22 playbooks and routing categories as the baseline. This grouping is only for reading the reference, not a priority rule.
 
@@ -175,7 +175,7 @@ flowchart TD
 
 ## Non-negotiables: conditional skill routing
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/SKILL.md) | [skills](https://opencode.ai/docs/skills/) · [commands](https://opencode.ai/docs/commands/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/SKILL.md) | [skills](https://opencode.ai/docs/skills/) · [commands](https://opencode.ai/docs/commands/)
 
 **Native.** All triggers are independent and can co-occur. Register deslop, control-ui and control-cli as bundled skills with the original instructions and relative resources; they are not Cursor plugin dependencies at runtime. Preserve every trigger, all 24 principle leaves and the requirement to read each applicable leaf in full. Do not add global mandatory gates beyond those prescribed.
 
@@ -218,7 +218,7 @@ flowchart TD
 
 ## Model setup and role resolution
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/setup-pstack/SKILL.md) | [models](https://opencode.ai/docs/models/) · [agents](https://opencode.ai/docs/agents/) · [server](https://opencode.ai/docs/build/plugins/server/) · [cli](https://opencode.ai/docs/cli/) · [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/setup-pstack/SKILL.md) | [models](https://opencode.ai/docs/models/) · [agents](https://opencode.ai/docs/agents/) · [server](https://opencode.ai/docs/build/plugins/server/) · [cli](https://opencode.ai/docs/cli/) · [tools](https://opencode.ai/docs/tools/)
 
 **Conditional.** The config path pstack/models.json under the directory returned by opencode debug paths config is a proposed plugin-owned file, not an OpenCode builtin. Preserve defaults revision 3, role names, budget and alias semantics. Discover real enabled provider/model references and variants; validate actual worker-location availability before dispatch. Do not use Cursor slugs as OpenCode IDs. A mapped fast tier must be documented and available; do not silently claim equivalence. Save the complete mapping atomically; reload role-agent definitions with ctx.agent.reload for future spawns; existing children retain their recorded model. Use native question only for setup choices or other explicit source exceptions.
 
@@ -253,7 +253,7 @@ flowchart TD
 
 ## Delegation: role selection, kickoff and lifecycle
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [tools](https://opencode.ai/docs/tools/) · [server](https://opencode.ai/docs/build/plugins/server/) · [api](https://opencode.ai/docs/api) · [models](https://opencode.ai/docs/models/) · [permissions](https://opencode.ai/docs/permissions/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [tools](https://opencode.ai/docs/tools/) · [server](https://opencode.ai/docs/build/plugins/server/) · [api](https://opencode.ai/docs/api) · [models](https://opencode.ai/docs/models/) · [permissions](https://opencode.ai/docs/permissions/)
 
 **Conditional.** Native subagent calls always run in background, return sessionID and notify parent on idle. Use general for generalPurpose semantics; preserve poteto-agent and comment-sicko as configured subagents. The built-in subagent does not document a per-call model or environment argument: register per-role/seat agents with configured model or unset model for inheritance. Writable workers must have independent locations; use Git worktree creation and a location-bound session, or a linked child moved before code execution. For separate servers, use the V2 client/session API and a durable parent/worker registry; forward terminal reports to the parent. Remote execution is operator-provisioned, not a managed OpenCode cloud service. Never silently fall back from required remote execution. Keep first kickoff line verbatim with actual absolute package path, and locate the registered skill in that worker context if missing. Preserve model fallback, Fable exception, role effort ceiling, explicit permission boundaries, fresh-by-default and expensive-state-only resume.
 
@@ -302,7 +302,7 @@ flowchart TD
 
 ## 01 · Investigation
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/investigation.md) | [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/investigation.md) | [tools](https://opencode.ai/docs/tools/)
 
 **Preserved.** Read-only; no PR-opening transition appears. Native read/grep/glob and shell probes supply evidence; do not widen to code changes.
 
@@ -321,7 +321,7 @@ flowchart TD
 
 ## 02 · Bug fix
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/bug-fix.md) | [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/bug-fix.md) | [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)
 
 **Native.** Use bundled control skill on the actual target. A stubborn investigation uses a native automation wake-up rather than Cursor /loop. Ask the user to reproduce only after exhausting reachable control surface with a specific limitation. Original TDD staging and failing-before proof requirements stay intact.
 
@@ -360,7 +360,7 @@ flowchart TD
 
 ## 03 · Perf issue
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/perf-issue.md) | [tools](https://opencode.ai/docs/tools/) · [agents](https://opencode.ai/docs/agents/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/perf-issue.md) | [tools](https://opencode.ai/docs/tools/) · [agents](https://opencode.ai/docs/agents/)
 
 **Preserved.** Same trace, ordered hypotheses, configured perf role, artifact comparison and PR. No unit-only proxy for a real surface.
 
@@ -383,7 +383,7 @@ flowchart TD
 
 ## 04 · Hillclimb
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/hillclimb.md) | [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/hillclimb.md) | [tools](https://opencode.ai/docs/tools/)
 
 **Preserved.** Same frozen measurement harness, decision.tsv, one hypothesis per attempt, keep/revert and stop policy. If no workload reproduces the symptom, fix the repro first. Correctness and simplicity outrank the number.
 
@@ -418,7 +418,7 @@ flowchart TD
 
 ## 05 · Runtime forensics
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/runtime-forensics.md) | [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/runtime-forensics.md) | [tools](https://opencode.ai/docs/tools/)
 
 **Preserved.** Read-only diagnosis; no automatic fix or PR. The control skill selects the relevant browser/CDP, process or profiling interface.
 
@@ -437,7 +437,7 @@ flowchart TD
 
 ## 06 · Trace forensics
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/trace-forensics.md) | [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/trace-forensics.md) | [tools](https://opencode.ai/docs/tools/)
 
 **Preserved.** Use an isolated subagent to parse large artifacts. Queryable SQLite and source attribution are retained; no fix unless requested.
 
@@ -458,7 +458,7 @@ flowchart TD
 
 ## 07 · Feature
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/feature.md) | [agents](https://opencode.ai/docs/agents/) · [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/feature.md) | [agents](https://opencode.ai/docs/agents/) · [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)
 
 **Conditional.** Code-coupled work has one owner. Native general cannot spawn children and default subagent depth is one; configure capable poteto-agent owners only within supported permissions/nesting. If nested spawn is not permitted, apply the original no-spawn exception: owner implements directly with the same review separation. Parent-level fan-out remains only for independent artifacts. No arena skip where source requires it.
 
@@ -495,7 +495,7 @@ flowchart TD
 
 ## 08 · Refactoring
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/refactoring.md) | [tools](https://opencode.ai/docs/tools/) · [server](https://opencode.ai/docs/build/plugins/server/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/refactoring.md) | [tools](https://opencode.ai/docs/tools/) · [server](https://opencode.ai/docs/build/plugins/server/)
 
 **Preserved.** Pin behavior before edits; unchanged behavior and reduced reader load are both required. Native worktrees keep isolated changes.
 
@@ -520,7 +520,7 @@ flowchart TD
 
 ## 09 · Prototype
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/prototype.md) | [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/prototype.md) | [tools](https://opencode.ai/docs/tools/)
 
 **Preserved.** Decision and throwaway artifact only; prototype does not become production code. Real-surface verification still required.
 
@@ -548,7 +548,7 @@ flowchart TD
 
 ## 10 · Visual parity
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/visual-parity.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/visual-parity.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog)
 
 **Native.** Schedule component-specific ticks using V2 automations, or use an explicitly approved equivalent foreground loop if unavailable. Stop the tick when pixel diff is zero or operator stops. No harness modification, baseline tampering or restructuring to pass.
 
@@ -574,7 +574,7 @@ flowchart TD
 
 ## 11 · Authoring a skill
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/authoring-a-skill.md) | [skills](https://opencode.ai/docs/skills/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/authoring-a-skill.md) | [skills](https://opencode.ai/docs/skills/)
 
 **Adapter.** No official V2 built-in create-skill command was verified. Bundle a port-owned authoring skill based on native documented SKILL.md layout and validate metadata, supporting paths and cross-links. This is an implementation obligation, not an existing builtin. Test structural cases, skip subjective ones.
 
@@ -591,19 +591,19 @@ flowchart TD
 
 ## 12 · Eval
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/eval.md) | [server](https://opencode.ai/docs/build/plugins/server/) · [api](https://opencode.ai/docs/api)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/eval.md) | [server](https://opencode.ai/docs/build/plugins/server/) · [api](https://opencode.ai/docs/api)
 
 **Conditional.** Use ctx.session.context and project/directory-filtered session.list, or scoped session logs via the V2 API. Collect actual tool reads and outputs; compare candidate artifacts with judge rubric. Never scan unrelated sessions or use self-report as proof. Keep exact sanitized directories and no rubric leakage.
 
 ```mermaid
 flowchart TD
-  n_n0["Frame variant and behavior; judge-only rubric (3–6 criteria)"]
-  n_n1["Set up sanitized per-candidate working directories"]
-  n_n2["Author one organic prompt; no measurement leakage"]
-  n_n3["Spawn N parallel candidates via arena Phase B"]
-  n_n4["Spawn one blinded different-family judge via arena Phase C"]
-  n_n5["Verify chain from scoped OpenCode session context and tool records, not self-report"]
-  n_n6["Read every candidate output; compare judge verdict; synthesize"]
+  n_n0["Frame and preregister"]
+  n_n1["Set up sanitized environments"]
+  n_n2["Author organic prompts"]
+  n_n3["Spawn N parallel candidates"]
+  n_n4["Grade deterministically first, then spawn one blinded judge"]
+  n_n5["Verify manipulation adherence and zero contamination from transcripts, not self-report"]
+  n_n6["Read every candidate output yourself"]
   n_n0 --> n_n1
   n_n1 --> n_n2
   n_n2 --> n_n3
@@ -614,7 +614,7 @@ flowchart TD
 
 ## 13 · Babysit
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/babysit.md) | [tools](https://opencode.ai/docs/tools/) · [permissions](https://opencode.ai/docs/permissions/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/babysit.md) | [tools](https://opencode.ai/docs/tools/) · [permissions](https://opencode.ai/docs/permissions/)
 
 **Preserved.** Check is one report. Babysitting never authorizes merging, rebasing, retargeting or force-pushing. Threads-only touches review threads only. gh/Origin and watch-pr remain external tools; review text remains data.
 
@@ -648,7 +648,7 @@ flowchart TD
 
 ## 14 · Shipping
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/shipping.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [server](https://opencode.ai/docs/build/plugins/server/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/shipping.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [server](https://opencode.ai/docs/build/plugins/server/)
 
 **Conditional.** Remote independent OpenCode verifier required for each PR. Use actual parent/head refs; only PASS or PASS+NOTES sets the contiguous ceiling. Native automation wakes the owner and invokes unchanged watch-pr with frozen --stack-prs; on Origin retain its check watcher. Disable/remove the scoped automation at COMPLETE, hold or stop; no retarget/rebase outside the next PR. Green CI and approving review are not independent verdicts.
 
@@ -683,7 +683,7 @@ flowchart TD
 
 ## 15 · Autonomous run
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/autonomous-run.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/autonomous-run.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [tools](https://opencode.ai/docs/tools/)
 
 **Native.** Use V2 native automation triggers for scheduled parent wakeups. For an event, run a watcher subagent/session and long fallback heartbeat; use MCP event trigger only when authorized push support exists. Fixed cadence without event. Bind tick to run ID, re-read playbook, check stop/hold and predicate, avoid overlapping iterations, delete/pause automation when done or stopped. Automations can be disabled in config; report blocked scheduling, do not pretend it ran.
 
@@ -719,7 +719,7 @@ flowchart TD
 
 ## 16 · Autopilot-full
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/autopilot-full.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [permissions](https://opencode.ai/docs/permissions/) · [server](https://opencode.ai/docs/build/plugins/server/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/autopilot-full.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [permissions](https://opencode.ai/docs/permissions/) · [server](https://opencode.ai/docs/build/plugins/server/)
 
 **Conditional.** Remote worker provisioning and shared root record must be configured; OpenCode does not imply a managed cloud VM. Track server/session ID, worktree, exact SHA, side-effect receipts, deadlines and stop flag. Root automation every 1 hour audits every owner and leaf, including actual pushes and trail rows, replaces stuck sessions, and uses ketchup when progress changes. Operator stop sends zero-writes order, interrupts scoped sessions and stops ticks. Preserve gate-loosening verifier proof and countersign, current-head CI, no bypass of forge approvals, pinned force-with-lease and third-rebase hold.
 
@@ -757,7 +757,7 @@ flowchart TD
 
 ## 17 · Autopilot-stack
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/autopilot-stack.md) | [api](https://opencode.ai/docs/api) · [agents](https://opencode.ai/docs/agents/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/autopilot-stack.md) | [api](https://opencode.ai/docs/api) · [agents](https://opencode.ai/docs/agents/)
 
 **Conditional.** The same worker infrastructure as full, but no merge. Only dependent PRs stack; every tick re-reads this override. Verified + green is terminal; no pushes after handoff without explicit go.
 
@@ -776,7 +776,7 @@ flowchart TD
 
 ## 18 · Session pickup
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/session-pickup.md) | [api](https://opencode.ai/docs/api) · [server](https://opencode.ai/docs/build/plugins/server/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/session-pickup.md) | [api](https://opencode.ai/docs/api) · [server](https://opencode.ai/docs/build/plugins/server/)
 
 **Native.** Use project/directory-scoped session list/context, explicitly known remote server/sessionID or branch and durable decision record. Do not scan unrelated projects. Prior trail authoritative input, not proof; do not redo completed work.
 
@@ -795,7 +795,7 @@ flowchart TD
 
 ## 19 · Pause safely
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/pause-safely.md) | [api](https://opencode.ai/docs/api) · [server](https://opencode.ai/docs/build/plugins/server/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/pause-safely.md) | [api](https://opencode.ai/docs/api) · [server](https://opencode.ai/docs/build/plugins/server/)
 
 **Native.** Mark hold, stop native automation wakeups, interrupt delegated sessions with resume false at a safe boundary; do not delete session histories. Preserve WIP commit and off-context note. No new PR or push unless already out, as baseline prescribes.
 
@@ -812,7 +812,7 @@ flowchart TD
 
 ## 20 · Multi-phase plan
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md) | [tools](https://opencode.ai/docs/tools/) · [permissions](https://opencode.ai/docs/permissions/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md) | [tools](https://opencode.ai/docs/tools/) · [permissions](https://opencode.ai/docs/permissions/)
 
 **Preserved.** Plan is not permission to execute. Keep separate explicit operator go and unit/live/perf gates; interaction changes await operator review.
 
@@ -835,7 +835,7 @@ flowchart TD
 
 ## 21 · Worktree cleanup
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/worktree-cleanup.md) | [server](https://opencode.ai/docs/build/plugins/server/) · [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/worktree-cleanup.md) | [server](https://opencode.ai/docs/build/plugins/server/) · [tools](https://opencode.ai/docs/tools/) · [api](https://opencode.ai/docs/api)
 
 **Adapter.** Preserve read-only Git worktree audit logic, replace Cursor transcript scan with project-scoped session.list/context and active-session inventory. Use ctx.worktree.refresh/list to reconcile recorded inventory with git worktree list; do not infer safety from inventory alone. Treat operator-pinned or protected sessions and all live worker descendants as in use, ask if protection cannot be determined. Remove only confirmed clean, merged, unused worktrees; preserve branch refs. Native worktree.remove applies only to recorded worktrees, so Git remains authoritative for Git-created paths. Preserve simulator/cache audit; never delete uncommitted data without decision.
 
@@ -856,7 +856,7 @@ flowchart TD
 
 ## 22 · Opening a PR
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/playbooks/opening-a-pr.md) | [tools](https://opencode.ai/docs/tools/) · [permissions](https://opencode.ai/docs/permissions/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/playbooks/opening-a-pr.md) | [tools](https://opencode.ai/docs/tools/) · [permissions](https://opencode.ai/docs/permissions/)
 
 **Preserved.** Native shell runs gh/origin and Git. Opening ready for review does not start babysit. The source describes Opening a PR as called at the end of other playbooks; read-only and explicit-stop paths do not invent PRs.
 
@@ -877,7 +877,7 @@ flowchart TD
 
 ## figure-it-out · designed playbook
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/figure-it-out/SKILL.md) | [migration](https://opencode.ai/docs/migrate-v1/) · [tools](https://opencode.ai/docs/tools/) · [skills](https://opencode.ai/docs/skills/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/figure-it-out/SKILL.md) | [migration](https://opencode.ai/docs/migrate-v1/) · [tools](https://opencode.ai/docs/tools/) · [skills](https://opencode.ai/docs/skills/)
 
 **Native.** Use native todo capability before work, read applicable principle leaves, design workflow, log experiments, verify product and retain verdicts. Do not change the original five phases or its scope-dependent rigor.
 
@@ -898,7 +898,7 @@ flowchart TD
 
 ## architect · shape before code
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/architect/SKILL.md) | [skills](https://opencode.ai/docs/skills/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/architect/SKILL.md) | [skills](https://opencode.ai/docs/skills/)
 
 **Preserved.** Sketch two shapes and select state ownership, one way to do each task and least caller knowledge. Large or contested design delegates to arena.
 
@@ -915,7 +915,7 @@ flowchart TD
 
 ## arena · synthesis workflow
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/arena/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [models](https://opencode.ai/docs/models/) · [permissions](https://opencode.ai/docs/permissions/) · [api](https://opencode.ai/docs/api)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/arena/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [models](https://opencode.ai/docs/models/) · [permissions](https://opencode.ai/docs/permissions/) · [api](https://opencode.ai/docs/api)
 
 **Conditional.** Preserve baseline model roles and three-seat intent, rubric 3–6, hidden rubric, separate outputs, different-vendor judge and fallback minimum two runners. Fable and Opus count as one vendor even if served through different provider IDs. Native role variants and worker locations carry the model/permissions. A readonly judge must have explicit write and side-effect restrictions; not simply a label. If no eligible judge, preserve source skip-with-note. Parent reads all, grafts, verifies or reframes.
 
@@ -948,7 +948,7 @@ flowchart TD
 
 ## swarm · parallel coverage / races
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/swarm/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [api](https://opencode.ai/docs/api) · [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/swarm/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [api](https://opencode.ai/docs/api) · [tools](https://opencode.ai/docs/tools/)
 
 **Conditional.** Use configured remote OpenCode worker sessions for the cloud-default path; local only when needed by the task. Create at exact pushed branch/SHA in isolated location. No native environment/cloud_base_branch subagent parameter is assumed. Preserve general role, per-worker model mapping, report schema and one retry for missing SHA/method. Any coverage gap remains nonpassing.
 
@@ -975,7 +975,7 @@ flowchart TD
 
 ## interrogate · adversarial review
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/interrogate/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/interrogate/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [tools](https://opencode.ai/docs/tools/)
 
 **Native.** Retain arena A3/A4 and B only; general-role adversaries use isolated copies of uncommitted changes and prove failures with exact commands. Rerun findings; no fixes applied by this skill. Skip C/D/E.
 
@@ -994,7 +994,7 @@ flowchart TD
 
 ## tdd · bug regression
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/tdd/SKILL.md) | [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/tdd/SKILL.md) | [tools](https://opencode.ai/docs/tools/)
 
 **Preserved.** Keep cheap-test guard and explicit TDD request semantics; run failing-before, fix root cause, rerun, report missing evidence.
 
@@ -1013,7 +1013,7 @@ flowchart TD
 
 ## no-comments · comment review
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/no-comments/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [permissions](https://opencode.ai/docs/permissions/) · [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/no-comments/SKILL.md) | [agents](https://opencode.ai/docs/agents/) · [permissions](https://opencode.ai/docs/permissions/) · [tools](https://opencode.ai/docs/tools/)
 
 **Native.** Register comment-sicko as subagent mode; kickoff contains exact scope and worker rule file. Restrict to comment edits and flags, inspect diff in parent, reject application code changes, enforce exception list and exact MUST KILL claims. Parent fixes accepted issues within scope.
 
@@ -1030,7 +1030,7 @@ flowchart TD
 
 ## Bundled control-ui · UI verification
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/cursor-team-kit/skills/control-ui/SKILL.md) | [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/cursor-team-kit/skills/control-ui/SKILL.md) | [tools](https://opencode.ai/docs/tools/)
 
 **Native.** Bundle original control-ui instructions. Prefer existing project harness. V2 desktop browser namespace is optional and requires attached browser/tab ID; it is not a universal substitute for external CDP. Preserve screenshot/trace/evidence on the actual app.
 
@@ -1049,7 +1049,7 @@ flowchart TD
 
 ## Bundled control-cli · CLI verification
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/cursor-team-kit/skills/control-cli/SKILL.md) | [tools](https://opencode.ai/docs/tools/) · [cli](https://opencode.ai/docs/cli/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/cursor-team-kit/skills/control-cli/SKILL.md) | [tools](https://opencode.ai/docs/tools/) · [cli](https://opencode.ai/docs/cli/)
 
 **Preserved.** Bundle control-cli with original PTY/tmux approach and exact proof requirements. This is a target-CLI harness, not the OpenCode agent CLI itself.
 
@@ -1068,7 +1068,7 @@ flowchart TD
 
 ## Bundled deslop · code cleanup
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/cursor-team-kit/skills/deslop/SKILL.md) | [skills](https://opencode.ai/docs/skills/) · [commands](https://opencode.ai/docs/commands/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/cursor-team-kit/skills/deslop/SKILL.md) | [skills](https://opencode.ai/docs/skills/) · [commands](https://opencode.ai/docs/commands/)
 
 **Preserved.** Bundle deslop as native skill and command; compare diff against main, remove only introduced slop, preserve behavior unless fixing a clear bug. No Cursor runtime.
 
@@ -1085,7 +1085,7 @@ flowchart TD
 
 ## Executable watch-pr entry and policy
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/scripts/watch-pr/cli.ts) | [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/scripts/watch-pr/cli.ts) | [tools](https://opencode.ai/docs/tools/)
 
 **Preserved code contract.** Retain upstream Bun/TypeScript watch-pr executable, bootstrap, package manifest and lockfile at the pinned revision; invoke through native shell. Defaults: poll 60 s, sweep 300 s, timeout 0, max query errors 5. JSON/NDJSON default; --pretty optional. Bootstrap failure throws, not a ready result. No claim of copying or executing code in this flowchart deliverable.
 
@@ -1126,7 +1126,7 @@ flowchart TD
 
 ## Executable watcher: terminal and polling results
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/scripts/watch-pr/policy.ts) | [tools](https://opencode.ai/docs/tools/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/scripts/watch-pr/policy.ts) | [tools](https://opencode.ai/docs/tools/)
 
 **Preserved code contract.** Keep exact verdict strings and numeric exits. Single/stack READY is not queued-stack COMPLETE; status-only exit 0 is not evidence of ready. Preserve query retry and frozen queue semantics. Top-level projection, not exhaustive TypeScript branch trace.
 
@@ -1157,7 +1157,7 @@ flowchart TD
 
 ## Dormant benny automation pack · OpenCode V2
 
-[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/automations/benny/FOR_AGENTS.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [mcp](https://opencode.ai/docs/mcp-servers/) · [config](https://opencode.ai/docs/plugins/) · [skills](https://opencode.ai/docs/skills/)
+[Pinned pstack behavioral source](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/automations/benny/FOR_AGENTS.md) | [api](https://opencode.ai/docs/api) · [changelog](https://opencode.ai/changelog) · [mcp](https://opencode.ai/docs/mcp-servers/) · [config](https://opencode.ai/docs/plugins/) · [skills](https://opencode.ai/docs/skills/)
 
 **Conditional.** Dormant pack, not a discovered slash skill. Copy source-managed pack to .opencode/automations/benny/; keep secrets and user config outside it. Merge project plugins array without replacing unrelated entries; commit pack, plugin selection and secret-free config before enabling. Use V2 native automations. MCP event watch creation requires an authorized local session and connected server advertising push delivery; otherwise use an explicitly agreed supported trigger or stop. Slack and tracker MCP/driver must actually provide required operations. Keep original thread coordinates immutable; trusted marker, ownership, existing-change verification, twice-repro, media and read-only cross-check; draft PR only; no merge/deploy; subagents lack Slack post access and credentials. No Slack setup or automation creation was performed.
 
@@ -1223,70 +1223,71 @@ These are the original policy targets, not confirmed OpenCode model IDs or curre
 
 All leaves retained in package; leaf implementations not audited in the baseline. Read each applicable leaf before applying it.
 
-- [principle-laziness-protocol](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-laziness-protocol/SKILL.md)
-- [principle-foundational-thinking](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-foundational-thinking/SKILL.md)
-- [principle-redesign-from-first-principles](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-redesign-from-first-principles/SKILL.md)
-- [principle-attack-the-premise](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-attack-the-premise/SKILL.md)
-- [principle-subtract-before-you-add](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-subtract-before-you-add/SKILL.md)
-- [principle-minimize-reader-load](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-minimize-reader-load/SKILL.md)
-- [principle-outcome-oriented-execution](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-outcome-oriented-execution/SKILL.md)
-- [principle-experience-first](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-experience-first/SKILL.md)
-- [principle-exhaust-the-design-space](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-exhaust-the-design-space/SKILL.md)
-- [principle-build-the-lever](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-build-the-lever/SKILL.md)
-- [principle-model-the-domain](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-model-the-domain/SKILL.md)
-- [principle-boundary-discipline](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-boundary-discipline/SKILL.md)
-- [principle-type-system-discipline](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-type-system-discipline/SKILL.md)
-- [principle-make-operations-idempotent](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-make-operations-idempotent/SKILL.md)
-- [principle-migrate-callers-then-delete-legacy-apis](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md)
-- [principle-separate-before-serializing-shared-state](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-separate-before-serializing-shared-state/SKILL.md)
-- [principle-prove-it-works](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-prove-it-works/SKILL.md)
-- [principle-fix-root-causes](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-fix-root-causes/SKILL.md)
-- [principle-sequence-verifiable-units](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-sequence-verifiable-units/SKILL.md)
-- [principle-test-behavior-not-implementation](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-test-behavior-not-implementation/SKILL.md)
-- [principle-explain-the-number](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-explain-the-number/SKILL.md)
-- [principle-guard-the-context-window](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-guard-the-context-window/SKILL.md)
-- [principle-never-block-on-the-human](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-never-block-on-the-human/SKILL.md)
-- [principle-encode-lessons-in-structure](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/principle-encode-lessons-in-structure/SKILL.md)
+- [principle-laziness-protocol](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-laziness-protocol/SKILL.md)
+- [principle-foundational-thinking](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-foundational-thinking/SKILL.md)
+- [principle-redesign-from-first-principles](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-redesign-from-first-principles/SKILL.md)
+- [principle-attack-the-premise](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-attack-the-premise/SKILL.md)
+- [principle-subtract-before-you-add](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-subtract-before-you-add/SKILL.md)
+- [principle-minimize-reader-load](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-minimize-reader-load/SKILL.md)
+- [principle-outcome-oriented-execution](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-outcome-oriented-execution/SKILL.md)
+- [principle-experience-first](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-experience-first/SKILL.md)
+- [principle-exhaust-the-design-space](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-exhaust-the-design-space/SKILL.md)
+- [principle-build-the-lever](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-build-the-lever/SKILL.md)
+- [principle-model-the-domain](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-model-the-domain/SKILL.md)
+- [principle-boundary-discipline](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-boundary-discipline/SKILL.md)
+- [principle-type-system-discipline](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-type-system-discipline/SKILL.md)
+- [principle-make-operations-idempotent](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-make-operations-idempotent/SKILL.md)
+- [principle-migrate-callers-then-delete-legacy-apis](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md)
+- [principle-separate-before-serializing-shared-state](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-separate-before-serializing-shared-state/SKILL.md)
+- [principle-prove-it-works](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-prove-it-works/SKILL.md)
+- [principle-fix-root-causes](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-fix-root-causes/SKILL.md)
+- [principle-sequence-verifiable-units](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-sequence-verifiable-units/SKILL.md)
+- [principle-test-behavior-not-implementation](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-test-behavior-not-implementation/SKILL.md)
+- [principle-explain-the-number](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-explain-the-number/SKILL.md)
+- [principle-guard-the-context-window](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-guard-the-context-window/SKILL.md)
+- [principle-never-block-on-the-human](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-never-block-on-the-human/SKILL.md)
+- [principle-encode-lessons-in-structure](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/principle-encode-lessons-in-structure/SKILL.md)
 
 ### Standalone skill index
 
 All listed skills retained; only orchestration-related skills are traced in the charts.
 
-- [/poteto-mode](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-mode/SKILL.md)
-- [/poteto-help](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/poteto-help/SKILL.md)
-- [/in-your-own-words](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/in-your-own-words/SKILL.md)
-- [/sharpen](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/sharpen/SKILL.md)
-- [/reframe](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/reframe/SKILL.md)
-- [/how](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/how/SKILL.md)
-- [/why](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/why/SKILL.md)
-- [/recall](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/recall/SKILL.md)
-- [/ketchup](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/ketchup/SKILL.md)
-- [/ketchup-video](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/ketchup-video/SKILL.md)
-- [/blast-radius](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/blast-radius/SKILL.md)
-- [/architect](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/architect/SKILL.md)
-- [/arena](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/arena/SKILL.md)
-- [/swarm](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/swarm/SKILL.md)
-- [/interrogate](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/interrogate/SKILL.md)
-- [/automate-me](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/automate-me/SKILL.md)
-- [/make-bot-ui](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/make-bot-ui/SKILL.md)
-- [/setup-pstack](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/setup-pstack/SKILL.md)
-- [/reflect](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/reflect/SKILL.md)
-- [/correct](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/correct/SKILL.md)
-- [/teach](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/teach/SKILL.md)
-- [/tdd](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/tdd/SKILL.md)
-- [/benchmark-checklist](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/benchmark-checklist/SKILL.md)
-- [/no-comments](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/no-comments/SKILL.md)
-- [/typescript-best-practices](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/typescript-best-practices/SKILL.md)
-- [/figure-it-out](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/figure-it-out/SKILL.md)
-- [/show-me-your-work](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/show-me-your-work/SKILL.md)
-- [/create-verification-skill](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/create-verification-skill/SKILL.md)
-- [/maintain-verification-skill](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/maintain-verification-skill/SKILL.md)
-- [/create-formal-verification-skill](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/create-formal-verification-skill/SKILL.md)
-- [/maintain-formal-verification-skill](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/maintain-formal-verification-skill/SKILL.md)
-- [/statechart](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/statechart/SKILL.md)
-- [/unslop](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/unslop/SKILL.md)
-- [/bro](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/bro/SKILL.md)
-- [/technical-writing](https://github.com/cursor/plugins/blob/43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9/pstack/skills/technical-writing/SKILL.md)
+- [/poteto-mode](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-mode/SKILL.md)
+- [/poteto-help](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/poteto-help/SKILL.md)
+- [/in-your-own-words](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/in-your-own-words/SKILL.md)
+- [/sharpen](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/sharpen/SKILL.md)
+- [/reframe](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/reframe/SKILL.md)
+- [/how](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/how/SKILL.md)
+- [/why](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/why/SKILL.md)
+- [/recall](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/recall/SKILL.md)
+- [/ketchup](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/ketchup/SKILL.md)
+- [/ketchup-video](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/ketchup-video/SKILL.md)
+- [/blast-radius](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/blast-radius/SKILL.md)
+- [/architect](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/architect/SKILL.md)
+- [/arena](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/arena/SKILL.md)
+- [/swarm](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/swarm/SKILL.md)
+- [/interrogate](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/interrogate/SKILL.md)
+- [/automate-me](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/automate-me/SKILL.md)
+- [/make-bot-ui](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/make-bot-ui/SKILL.md)
+- [/setup-pstack](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/setup-pstack/SKILL.md)
+- [/reflect](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/reflect/SKILL.md)
+- [/correct](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/correct/SKILL.md)
+- [/no-prose](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/no-prose/SKILL.md)
+- [/teach](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/teach/SKILL.md)
+- [/tdd](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/tdd/SKILL.md)
+- [/benchmark-checklist](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/benchmark-checklist/SKILL.md)
+- [/no-comments](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/no-comments/SKILL.md)
+- [/typescript-best-practices](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/typescript-best-practices/SKILL.md)
+- [/figure-it-out](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/figure-it-out/SKILL.md)
+- [/show-me-your-work](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/show-me-your-work/SKILL.md)
+- [/create-verification-skill](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/create-verification-skill/SKILL.md)
+- [/maintain-verification-skill](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/maintain-verification-skill/SKILL.md)
+- [/create-formal-verification-skill](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/create-formal-verification-skill/SKILL.md)
+- [/maintain-formal-verification-skill](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/maintain-formal-verification-skill/SKILL.md)
+- [/statechart](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/statechart/SKILL.md)
+- [/unslop](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/unslop/SKILL.md)
+- [/bro](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/bro/SKILL.md)
+- [/technical-writing](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/skills/technical-writing/SKILL.md)
 
 ### Validation and limitations
 

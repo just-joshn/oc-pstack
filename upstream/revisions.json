@@ -2,11 +2,11 @@
   "schema": 1,
   "upstream": {
     "repository": "https://github.com/cursor/plugins.git",
-    "commit": "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9",
+    "commit": "aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb",
     "components": {
       "pstack": {
         "path": "pstack",
-        "version": "0.15.50",
+        "version": "0.15.51",
         "license": "MIT",
         "copyright": "Lauren Tan"
       },
@@ -392,7 +392,7 @@
     },
     {
       "source": "pstack/.cursor-plugin/plugin.json",
-      "blob": "eb557d805e8ac9ecefe323194dfb3a714951e62f",
+      "blob": "5d0e628fbe7a901cd38ed877c97dd7587e493120",
       "mode": "100644",
       "size": 722,
       "disposition": "excluded",
@@ -416,9 +416,9 @@
     },
     {
       "source": "pstack/README.md",
-      "blob": "cbf5488cea9f3bfd850f9bee6afdfab6eb01ebba",
+      "blob": "487a3e1fcf1c1ff41b028d11dd6e94faa31e70e2",
       "mode": "100644",
-      "size": 28650,
+      "size": 28946,
       "disposition": "adapted",
       "destination": "plugins/pstack/README.md",
       "rules": [
@@ -788,16 +788,17 @@
     },
     {
       "source": "pstack/docs/guide/09-make-it-yours.md",
-      "blob": "92ed39b6ebf9637e70052de035330a890c0d729a",
+      "blob": "b43de185adc5aa5bcd6f3d1ef04bd1755a7471c8",
       "mode": "100644",
-      "size": 7989,
+      "size": 8822,
       "disposition": "adapted",
       "destination": "plugins/pstack/docs/guide/09-make-it-yours.md",
       "rules": [
         "guide-yours.automate-me",
         "guide-yours.authoring",
         "parity.v2.docs.guide.09-make-it-yours.1",
-        "parity.v2.docs.guide.09-make-it-yours.2"
+        "parity.v2.docs.guide.09-make-it-yours.2",
+        "guide-make-it-yours.no-prose"
       ]
     },
     {
@@ -883,7 +884,7 @@
     },
     {
       "source": "pstack/plugin.json",
-      "blob": "1e3a0862740724b485045ece35d7010aac7394bf",
+      "blob": "23a5e844c3d9fd940aacb645c79956f2e6885060",
       "mode": "100644",
       "size": 619,
       "disposition": "excluded",
@@ -1147,10 +1148,19 @@
       ]
     },
     {
-      "source": "pstack/skills/poteto-help/SKILL.md",
-      "blob": "f69ac355506926e2b6a5eeaf1515877be9c40a68",
+      "source": "pstack/skills/no-prose/SKILL.md",
+      "blob": "fb8360ac759260d643a7e66bfb97d9ed2b7d07b4",
       "mode": "100644",
-      "size": 15628,
+      "size": 4332,
+      "disposition": "adapted",
+      "destination": "plugins/pstack/skills/no-prose/SKILL.md",
+      "rules": ["no-prose.scope", "no-prose.path-scoped"]
+    },
+    {
+      "source": "pstack/skills/poteto-help/SKILL.md",
+      "blob": "62d7b73db5306800761025fd969cac52354ac6b6",
+      "mode": "100644",
+      "size": 15960,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-help/SKILL.md",
       "rules": [
@@ -1196,9 +1206,9 @@
     },
     {
       "source": "pstack/skills/poteto-help/references/recipes.md",
-      "blob": "cc7a4e6828f5bfc3bcbf5954876358074718f45c",
+      "blob": "e2cebc3e0fb86c4b56c5590421b2398a614a67df",
       "mode": "100644",
-      "size": 3661,
+      "size": 3860,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-help/references/recipes.md",
       "rules": [
@@ -1331,16 +1341,15 @@
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/eval.md",
-      "blob": "5e5762500dec34b63219c9002161215fb45ec438",
+      "blob": "89d25f58f342bdb36bff2d5921925463b30c22ae",
       "mode": "100644",
-      "size": 2695,
+      "size": 4185,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/eval.md",
       "rules": [
         "eval.transcripts",
         "flowchart.skills.poteto-mode.playbooks.eval.1",
-        "flowchart.skills.poteto-mode.playbooks.eval.2",
-        "parity.v2.skills.poteto-mode.playbooks.eval.1"
+        "eval.dispatcher-model"
       ]
     },
     {

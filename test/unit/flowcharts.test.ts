@@ -3,6 +3,7 @@ import { expect } from "expect";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import manifest from "../../plugins/pstack/package.json" with { type: "json" };
+import revisions from "../../upstream/revisions.json" with { type: "json" };
 import { DEFAULTS } from "../../plugins/pstack/src/models.ts";
 import { PACKAGE_ROOT as PLUGIN, REPO_ROOT } from "../paths.ts";
 
@@ -245,7 +246,7 @@ await test("the package ships exactly the indexed skills, the 24 principle leave
   const leaves = listed("### 24 principle leaves");
   const index = listed("### Standalone skill index");
   expect(leaves).toHaveLength(24);
-  expect(index).toHaveLength(35);
+  expect(index).toHaveLength(36);
   const bundled = ["control-ui", "control-cli", "deslop", "create-skill"];
   const shipped = (
     await readdir(path.join(PLUGIN, "skills"), { withFileTypes: true })
@@ -304,4 +305,18 @@ await test("the default role table is the design's policy table", () => {
     if (!isDefaultRole(role)) throw new Error(`Unknown default role ${role}`);
     expect(DEFAULTS[role]).toEqual(values);
   }
+});
+
+await test("the design cites the pinned upstream commit and pstack version", () => {
+  const cited = new Set(
+    [
+      ...source.matchAll(
+        /github\.com\/cursor\/plugins\/(?:blob|commit)\/([0-9a-f]+)/g,
+      ),
+    ].map((match) => capture(match, 1)),
+  );
+  expect([...cited]).toEqual([revisions.upstream.commit]);
+  expect(source).toContain(
+    `Cursor pstack ${revisions.upstream.components.pstack.version}`,
+  );
 });

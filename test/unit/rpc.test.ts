@@ -7,6 +7,7 @@ import { expect } from "expect";
 import assert from "node:assert/strict";
 import path from "node:path";
 import manifest from "../../plugins/pstack/package.json" with { type: "json" };
+import revisions from "../../upstream/revisions.json" with { type: "json" };
 import {
   PstackRpc,
   release,
@@ -59,7 +60,10 @@ await test("importing the ./rpc export evaluates only the contract and the packa
 await test("the contract reports the package version, the pinned upstream revision and the worker protocol", () => {
   expect(manifest.name).toBe("@justjoshn/opencode-pstack");
   expect(PstackRpc.id).toBe("pstack");
-  expect(UPSTREAM_REVISION).toMatch(/^[0-9a-f]{40}$/);
+  expect(UPSTREAM_REVISION).toBe(revisions.upstream.commit);
+  expect(manifest.description).toContain(
+    `pstack ${revisions.upstream.components.pstack.version}`,
+  );
   expect(release).toEqual({
     version: manifest.version,
     upstream: UPSTREAM_REVISION,

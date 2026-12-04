@@ -11,7 +11,7 @@ import { Rpc } from "@opencode/plugin/rpc";
 import manifest from "../package.json" with { type: "json" };
 
 /** The upstream commit every vendored instruction comes from. */
-export const UPSTREAM_REVISION = "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9";
+export const UPSTREAM_REVISION = "aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb";
 
 export const release = {
   version: manifest.version,
