@@ -2798,13 +2798,19 @@ rules:
       a `/visualize` chart for numbers.
     replace: |-
       a Mermaid `xychart-beta` or `pie` chart for numbers.
+  - id: guide-readme.coordinators
+    file: pstack/docs/guide/README.md
+    count: 1
+    spec: "Cursor Projects"
+    why: "OpenCode has no Projects feature; the overnight guide uses a long-lived coordinator session."
+    find: |-
+      and Projects and automations that scale past one agent.
+    replace: |-
+      and coordinator sessions and automations that scale past one agent.
 allow:
   - file: cursor-team-kit/LICENSE
     everything: true
     why: "Upstream license text; its copyright holder is Cursor."
-  - file: pstack/docs/harness/claude-code.md
-    everything: true
-    why: "Upstream's Claude Code adapter maps Cursor names for another harness. It ships unchanged as upstream documentation; nothing in this runtime reads it."
   - file: pstack/README.md
     count: 1
     why: "The author's biography."

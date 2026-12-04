@@ -30,11 +30,11 @@
   "layout": [
     {
       "source": "pstack/.cursor-plugin/",
-      "exclude": "Cursor marketplace manifest. Replaced by the npm package manifest and Plugin.define (spec section 2, plugin manifest row). Its name, version and author are recorded under upstream.components."
+      "exclude": "Cursor marketplace manifest. Replaced by the npm package manifest and Plugin.define. Its name, version and author are recorded under upstream.components."
     },
     {
       "source": "pstack/plugin.json",
-      "exclude": "agent-plugins manifest for other harnesses. Replaced by the npm package manifest and Plugin.define (spec section 2, plugin manifest row)."
+      "exclude": "agent-plugins manifest for other harnesses. Replaced by the npm package manifest and Plugin.define."
     },
     {
       "source": "pstack/.gitignore",
@@ -51,15 +51,19 @@
       "source": "pstack/automations/",
       "destination": "plugins/pstack/automations/"
     },
+    {
+      "source": "pstack/docs/harness/",
+      "exclude": "Upstream's adapter for running pstack in Claude Code. This package is pstack's OpenCode adapter: its substitutions swap each Cursor mechanism in place, so a Cursor-to-Claude-Code mapping would point an OpenCode agent at tools and paths that do not exist here."
+    },
     { "source": "pstack/docs/", "destination": "plugins/pstack/docs/" },
     { "source": "pstack/skills/", "destination": "plugins/pstack/skills/" },
     {
       "source": "cursor-team-kit/.cursor-plugin/",
-      "exclude": "Cursor marketplace manifest. Replaced by the npm package manifest and Plugin.define (spec section 2, plugin manifest row)."
+      "exclude": "Cursor marketplace manifest. Replaced by the npm package manifest and Plugin.define."
     },
     {
       "source": "cursor-team-kit/rules/",
-      "exclude": "Cursor always-applied rules. The spec maps no general rule mechanism, and registering them as OpenCode instructions would change every session, not only pstack runs."
+      "exclude": "Cursor always-applied rules. Registering them as OpenCode instructions would change every session, not only pstack runs."
     },
     {
       "source": "cursor-team-kit/LICENSE",
@@ -67,75 +71,75 @@
     },
     {
       "source": "cursor-team-kit/README.md",
-      "exclude": "Describes the Cursor Team Kit plugin as a whole; this package bundles only control-ui, control-cli and deslop from it (design: Proof / cleanup dependencies)."
+      "exclude": "Describes the Cursor Team Kit plugin as a whole; this package bundles only control-ui, control-cli and deslop from it."
     },
     {
       "source": "cursor-team-kit/assets/",
-      "exclude": "Describes the Cursor Team Kit plugin as a whole; this package bundles only control-ui, control-cli and deslop from it (design: Proof / cleanup dependencies)."
+      "exclude": "Describes the Cursor Team Kit plugin as a whole; this package bundles only control-ui, control-cli and deslop from it."
     },
     {
       "source": "cursor-team-kit/agents/",
-      "exclude": "Team Kit agents are not part of the pstack OpenCode V2 design; the package registers poteto-agent, comment-sicko and the role variants only."
+      "exclude": "pstack does not use Team Kit's agents. The package registers pstack's poteto-agent and comment-sicko and their role variants."
     },
     {
       "source": "cursor-team-kit/skills/check-compiler-errors/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/fix-ci/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/fix-merge-conflicts/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/get-pr-comments/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/loop-on-ci/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/make-pr-easy-to-review/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/new-branch-and-pr/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/pr-review-canvas/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/review-and-ship/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/run-smoke-tests/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/thermo-nuclear-code-quality-review/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/verify-this/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/weekly-review/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/what-did-i-get-done/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/workflow-from-chats/",
-      "exclude": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "exclude": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/",
@@ -149,7 +153,7 @@
       "mode": "100644",
       "size": 899,
       "disposition": "excluded",
-      "reason": "Cursor marketplace manifest. Replaced by the npm package manifest and Plugin.define (spec section 2, plugin manifest row)."
+      "reason": "Cursor marketplace manifest. Replaced by the npm package manifest and Plugin.define."
     },
     {
       "source": "cursor-team-kit/LICENSE",
@@ -165,7 +169,7 @@
       "mode": "100644",
       "size": 2526,
       "disposition": "excluded",
-      "reason": "Describes the Cursor Team Kit plugin as a whole; this package bundles only control-ui, control-cli and deslop from it (design: Proof / cleanup dependencies)."
+      "reason": "Describes the Cursor Team Kit plugin as a whole; this package bundles only control-ui, control-cli and deslop from it."
     },
     {
       "source": "cursor-team-kit/agents/ci-watcher.md",
@@ -173,7 +177,7 @@
       "mode": "100644",
       "size": 984,
       "disposition": "excluded",
-      "reason": "Team Kit agents are not part of the pstack OpenCode V2 design; the package registers poteto-agent, comment-sicko and the role variants only."
+      "reason": "pstack does not use Team Kit's agents. The package registers pstack's poteto-agent and comment-sicko and their role variants."
     },
     {
       "source": "cursor-team-kit/agents/thermo-nuclear-code-quality-review.md",
@@ -181,7 +185,7 @@
       "mode": "100644",
       "size": 1874,
       "disposition": "excluded",
-      "reason": "Team Kit agents are not part of the pstack OpenCode V2 design; the package registers poteto-agent, comment-sicko and the role variants only."
+      "reason": "pstack does not use Team Kit's agents. The package registers pstack's poteto-agent and comment-sicko and their role variants."
     },
     {
       "source": "cursor-team-kit/assets/avatar.png",
@@ -189,7 +193,7 @@
       "mode": "100644",
       "size": 59641,
       "disposition": "excluded",
-      "reason": "Describes the Cursor Team Kit plugin as a whole; this package bundles only control-ui, control-cli and deslop from it (design: Proof / cleanup dependencies)."
+      "reason": "Describes the Cursor Team Kit plugin as a whole; this package bundles only control-ui, control-cli and deslop from it."
     },
     {
       "source": "cursor-team-kit/rules/no-inline-imports.mdc",
@@ -197,7 +201,7 @@
       "mode": "100644",
       "size": 314,
       "disposition": "excluded",
-      "reason": "Cursor always-applied rules. The spec maps no general rule mechanism, and registering them as OpenCode instructions would change every session, not only pstack runs."
+      "reason": "Cursor always-applied rules. Registering them as OpenCode instructions would change every session, not only pstack runs."
     },
     {
       "source": "cursor-team-kit/rules/typescript-exhaustive-switch.mdc",
@@ -205,7 +209,7 @@
       "mode": "100644",
       "size": 297,
       "disposition": "excluded",
-      "reason": "Cursor always-applied rules. The spec maps no general rule mechanism, and registering them as OpenCode instructions would change every session, not only pstack runs."
+      "reason": "Cursor always-applied rules. Registering them as OpenCode instructions would change every session, not only pstack runs."
     },
     {
       "source": "cursor-team-kit/skills/check-compiler-errors/SKILL.md",
@@ -213,7 +217,7 @@
       "mode": "100644",
       "size": 535,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/control-cli/SKILL.md",
@@ -246,7 +250,7 @@
       "mode": "100644",
       "size": 901,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/fix-merge-conflicts/SKILL.md",
@@ -254,7 +258,7 @@
       "mode": "100644",
       "size": 988,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/get-pr-comments/SKILL.md",
@@ -262,7 +266,7 @@
       "mode": "100644",
       "size": 529,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/loop-on-ci/SKILL.md",
@@ -270,7 +274,7 @@
       "mode": "100644",
       "size": 1611,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/make-pr-easy-to-review/SKILL.md",
@@ -278,7 +282,7 @@
       "mode": "100644",
       "size": 2275,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/new-branch-and-pr/SKILL.md",
@@ -286,7 +290,7 @@
       "mode": "100644",
       "size": 665,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/pr-review-canvas/SKILL.md",
@@ -294,7 +298,7 @@
       "mode": "100644",
       "size": 9088,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/pr-review-canvas/renderer.js",
@@ -302,7 +306,7 @@
       "mode": "100644",
       "size": 6762,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/pr-review-canvas/styles.css",
@@ -310,7 +314,7 @@
       "mode": "100644",
       "size": 5788,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/pr-review-canvas/template.html",
@@ -318,7 +322,7 @@
       "mode": "100644",
       "size": 513,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/review-and-ship/SKILL.md",
@@ -326,7 +330,7 @@
       "mode": "100644",
       "size": 1398,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/run-smoke-tests/SKILL.md",
@@ -334,7 +338,7 @@
       "mode": "100644",
       "size": 967,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/thermo-nuclear-code-quality-review/SKILL.md",
@@ -342,7 +346,7 @@
       "mode": "100644",
       "size": 12437,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/verify-this/SKILL.md",
@@ -350,7 +354,7 @@
       "mode": "100644",
       "size": 2805,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/weekly-review/SKILL.md",
@@ -358,7 +362,7 @@
       "mode": "100644",
       "size": 902,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/what-did-i-get-done/SKILL.md",
@@ -366,7 +370,7 @@
       "mode": "100644",
       "size": 1012,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "cursor-team-kit/skills/workflow-from-chats/SKILL.md",
@@ -374,7 +378,7 @@
       "mode": "100644",
       "size": 2685,
       "disposition": "excluded",
-      "reason": "Not part of the pstack OpenCode V2 design (opencode-v2-native-pstack-flowcharts.md): the package bundles only the Team Kit control-ui, control-cli and deslop skills."
+      "reason": "pstack does not use it. The package bundles only the Team Kit skills pstack names: control-ui, control-cli and deslop."
     },
     {
       "source": "pstack/.cursor-plugin/plugin.json",
@@ -382,7 +386,7 @@
       "mode": "100644",
       "size": 722,
       "disposition": "excluded",
-      "reason": "Cursor marketplace manifest. Replaced by the npm package manifest and Plugin.define (spec section 2, plugin manifest row). Its name, version and author are recorded under upstream.components."
+      "reason": "Cursor marketplace manifest. Replaced by the npm package manifest and Plugin.define. Its name, version and author are recorded under upstream.components."
     },
     {
       "source": "pstack/.gitignore",
@@ -757,8 +761,9 @@
       "blob": "17422b9921f1179b2a2b7137805267225ab271c2",
       "mode": "100644",
       "size": 2649,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/docs/guide/README.md"
+      "disposition": "adapted",
+      "destination": "plugins/pstack/docs/guide/README.md",
+      "rules": ["guide-readme.coordinators"]
     },
     {
       "source": "pstack/docs/guide/images/design.jpg",
@@ -813,8 +818,8 @@
       "blob": "2a59bc80edf61649b22e05cfd07a25bc7f997994",
       "mode": "100644",
       "size": 6020,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/docs/harness/claude-code.md"
+      "disposition": "excluded",
+      "reason": "Upstream's adapter for running pstack in Claude Code. This package is pstack's OpenCode adapter: its substitutions swap each Cursor mechanism in place, so a Cursor-to-Claude-Code mapping would point an OpenCode agent at tools and paths that do not exist here."
     },
     {
       "source": "pstack/plugin.json",
@@ -822,7 +827,7 @@
       "mode": "100644",
       "size": 619,
       "disposition": "excluded",
-      "reason": "agent-plugins manifest for other harnesses. Replaced by the npm package manifest and Plugin.define (spec section 2, plugin manifest row)."
+      "reason": "agent-plugins manifest for other harnesses. Replaced by the npm package manifest and Plugin.define."
     },
     {
       "source": "pstack/skills/architect/SKILL.md",
