@@ -12,6 +12,26 @@ export type ProviderWire =
     }
   | { kind: "response"; ref: string; status: number; speeds: string[] };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringAt(value: unknown, ...keys: string[]): string | undefined {
+  let current = value;
+  for (const key of keys) {
+    if (!isRecord(current)) return undefined;
+    current = current[key];
+  }
+  return typeof current === "string" ? current : undefined;
+}
+
+function speedOf(frame: unknown): string | undefined {
+  const speed =
+    stringAt(frame, "usage", "speed") ??
+    stringAt(frame, "message", "usage", "speed");
+  return speed === "fast" || speed === "standard" ? speed : undefined;
+}
+
 function speeds(payload: string): string[] {
   const events = payload.startsWith("{")
     ? [payload]
@@ -23,9 +43,9 @@ function speeds(payload: string): string[] {
     ...new Set(
       events.flatMap((line) => {
         if (!line.startsWith("{")) return [];
-        const frame = JSON.parse(line);
-        const speed = frame.usage?.speed ?? frame.message?.usage?.speed;
-        return speed === "fast" || speed === "standard" ? [speed] : [];
+        const frame: unknown = JSON.parse(line);
+        const speed = speedOf(frame);
+        return speed === undefined ? [] : [speed];
       }),
     ),
   ];
@@ -35,33 +55,36 @@ export default Plugin.define({
   id: "oc-pstack-provider-probe",
   async setup(ctx) {
     const file = process.env["OC_PSTACK_E2E_PROVIDER_WIRE"];
-    if (!file)
+    if (file === undefined || file === "")
       throw new Error("Provider probe is missing its private wire log path.");
     const save = (entry: ProviderWire) =>
       appendFile(file, `${JSON.stringify(entry)}\n`);
     const generation = await ctx.session.hook("generate", (event) => {
-      for (const name of Object.keys(event.tools)) delete event.tools[name];
+      for (const name of Object.keys(event.tools))
+        Reflect.deleteProperty(event.tools, name);
       event.options.maxTokens = 2_048;
     });
     const request = await ctx.session.hook("http.request", async (event) => {
       if (event.kind !== "generate") return;
-      const body = (await event.request.clone().json()) as {
-        model?: string;
-        speed?: string;
-        output_config?: { effort?: string };
-        generationConfig?: { thinkingConfig?: { thinkingLevel?: string } };
-      };
+      const body: unknown = await event.request.clone().json();
       const pathname = new URL(event.request.url).pathname;
-      const model = body.model ?? /\/models\/([^/:]+):/.exec(pathname)?.[1];
+      const model =
+        stringAt(body, "model") ?? /\/models\/([^/:]+):/.exec(pathname)?.[1];
       const effort =
-        body.output_config?.effort ??
-        body.generationConfig?.thinkingConfig?.thinkingLevel?.toLowerCase();
+        stringAt(body, "output_config", "effort") ??
+        stringAt(
+          body,
+          "generationConfig",
+          "thinkingConfig",
+          "thinkingLevel",
+        )?.toLowerCase();
+      const speed = stringAt(body, "speed");
       await save({
         kind: "request",
         ref: formatRef(event.model),
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
-        ...(body.speed === undefined ? {} : { speed: body.speed }),
+        ...(speed === undefined ? {} : { speed }),
       });
     });
     const response = await ctx.session.hook("http.response", async (event) => {

@@ -18,7 +18,7 @@ import {
 } from "../../plugins/pstack/src/resources.ts";
 import { PACKAGE_ROOT } from "../paths.ts";
 
-test("the frontmatter reader matches direct YAML parsing on every vendored skill and agent", async () => {
+await test("the frontmatter reader matches direct YAML parsing on every vendored skill and agent", async () => {
   const skills = (
     await readdir(path.join(PACKAGE_ROOT, "skills"), { withFileTypes: true })
   )
@@ -41,7 +41,7 @@ test("the frontmatter reader matches direct YAML parsing on every vendored skill
   }
 });
 
-test("folded and literal block scalars keep YAML's chomping", () => {
+await test("folded and literal block scalars keep YAML's chomping", () => {
   const source =
     "---\nfolded: >-\n  one\n  two\n\n  three\nliteral: |\n  keep\n  lines\nquoted: 'it''s'\nlist: [\"a\", \"b\"]\nflag: true\n---\nbody\n";
   const { data, body } = parseFrontmatter(source);
@@ -55,7 +55,7 @@ test("folded and literal block scalars keep YAML's chomping", () => {
   expect(body).toBe("body\n");
 });
 
-test("the loaders return every vendored skill and native agent profile", async () => {
+await test("the loaders return every vendored skill and native agent profile", async () => {
   const [skills, agents] = await Promise.all([
     loadSkills(PACKAGE_ROOT),
     loadAgents(PACKAGE_ROOT),
@@ -79,7 +79,7 @@ test("the loaders return every vendored skill and native agent profile", async (
     "comment-sicko",
     "poteto-agent",
   ]);
-  for (const { id, config } of agents) {
+  for (const { config } of agents) {
     expect(config.mode).toBe("subagent");
     expect(config.model).toBeUndefined();
     expect(config.permissions).toContainEqual({
@@ -90,7 +90,7 @@ test("the loaders return every vendored skill and native agent profile", async (
   }
 });
 
-test("skill IDs use the directory, and native metadata takes precedence over the compatibility flag", async () => {
+await test("skill IDs use the directory, and native metadata takes precedence over the compatibility flag", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "pstack-skills-"));
   const fixtures = {
     hidden:

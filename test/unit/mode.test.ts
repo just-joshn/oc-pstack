@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import { expect } from "expect";
 import { Message } from "@opencode/ai";
+import { Agent, Model, Session, SessionMessage, Skill } from "@opencode/schema";
 import type {
   SessionContext,
   SessionPrompt,
@@ -11,9 +12,16 @@ import {
   parseModeArgs,
 } from "../../plugins/pstack/src/mode.ts";
 import { RunStore } from "../../plugins/pstack/src/run-state.ts";
-import { MemoryStorage } from "./fakes.ts";
+import { fakeCtx, MemoryStorage } from "./fakes.ts";
 
-test("a task, --on with an optional task, --off with an optional message, or nothing", () => {
+const modeSkill = Skill.Info.make({
+  id: MODE_SKILL,
+  name: Skill.Name.make("poteto-mode"),
+  path: Skill.Info.fields.path.make("/workspace/poteto-mode/SKILL.md"),
+  content: "",
+});
+
+await test("a task, --on with an optional task, --off with an optional message, or nothing", () => {
   expect(parseModeArgs("fix the flaky test")).toEqual({
     kind: "task",
     rest: "fix the flaky test",
@@ -31,7 +39,7 @@ test("a task, --on with an optional task, --off with an optional message, or not
   expect(parseModeArgs("   ")).toEqual({ kind: "empty", rest: "" });
 });
 
-test("a flag inside a task is part of the task", () => {
+await test("a flag inside a task is part of the task", () => {
   expect(parseModeArgs("--online docs are stale")).toEqual({
     kind: "task",
     rest: "--online docs are stale",
@@ -45,41 +53,47 @@ test("a flag inside a task is part of the task", () => {
 /** A prompt in a persistent-mode session, whose skill check ends the way OpenCode 2.4.3 reports `outcome`. */
 async function persistentPrompt(outcome: {
   readonly listed?: boolean;
-  readonly list?: unknown;
-  readonly assert?: unknown;
+  readonly list?: Error;
+  readonly assert?: Error;
 }) {
   const storage = new MemoryStorage();
   const store = new RunStore(storage);
   await store.putMode("ses_owner", { mode: "persistent" });
-  const ctx = {
+  const base = fakeCtx({
     storage,
-    session: {
-      get: async () => ({
-        id: "ses_owner",
-        location: { directory: "/workspace" },
-      }),
-    },
+    sessions: [{ id: "ses_owner", location: { directory: "/workspace" } }],
+  });
+  const ctx = Object.assign(base.ctx, {
     skill: {
+      ...base.ctx.skill,
       list: async () => {
-        if (outcome.list) throw outcome.list;
-        return { data: outcome.listed === false ? [] : [{ id: MODE_SKILL }] };
+        if (outcome.list !== undefined) throw outcome.list;
+        const session = await base.ctx.session.get({ sessionID: "ses_owner" });
+        return {
+          location: session.location,
+          data: outcome.listed === false ? [] : [modeSkill],
+        };
       },
     },
     permission: {
-      assert: async () => {
-        if (outcome.assert) throw outcome.assert;
+      ...base.ctx.permission,
+      assert: () => {
+        if (outcome.assert !== undefined) throw outcome.assert;
+        return Promise.resolve();
       },
     },
-  };
-  const mode = new ModeController(ctx as never, {
-    store,
-    modelsText: async () => "",
-    onRunClosed: async () => {},
   });
-  const event = {
-    sessionID: "ses_owner",
+  const mode = new ModeController(ctx, {
+    store,
+    modelsText: () => Promise.resolve(""),
+    onRunClosed: () => Promise.resolve(),
+  });
+  const event: SessionPrompt = {
+    sessionID: Session.ID.make("ses_owner"),
+    messageID: SessionMessage.ID.make("msg_1"),
     prompt: { text: "next task" },
-  } as unknown as SessionPrompt;
+    delivery: "steer",
+  };
   return mode.preparePrompt(event).then(() => event.prompt.skills ?? []);
 }
 
@@ -90,11 +104,11 @@ const toolError = (tag: string) =>
     error: { _tag: tag },
   });
 
-test("persistent mode attaches poteto-mode to each prompt the session's skill permission allows", async () => {
+await test("persistent mode attaches poteto-mode to each prompt the session's skill permission allows", async () => {
   expect(await persistentPrompt({})).toEqual([{ id: MODE_SKILL }]);
 });
 
-test("a denied, rejected or unavailable poteto-mode leaves the prompt admitted without it", async () => {
+await test("a denied, rejected or unavailable poteto-mode leaves the prompt admitted without it", async () => {
   for (const outcome of [
     { assert: toolError("Permission.BlockedError") },
     { assert: toolError("Permission.CorrectedError") },
@@ -108,7 +122,7 @@ test("a denied, rejected or unavailable poteto-mode leaves the prompt admitted w
     expect(await persistentPrompt(outcome)).toEqual([]);
 });
 
-test("a one-shot run whose task is still queued adds no pointer to the work before it", async () => {
+await test("a one-shot run whose task is still queued adds no pointer to the work before it", async () => {
   const storage = new MemoryStorage();
   const store = new RunStore(storage);
   const run = await store.createRun("ses_owner");
@@ -118,27 +132,32 @@ test("a one-shot run whose task is still queued adds no pointer to the work befo
     runID: run.id,
     queued: true,
   });
-  const mode = new ModeController({ storage } as never, {
+  const mode = new ModeController(fakeCtx({ storage }).ctx, {
     store,
-    modelsText: async () => "",
-    onRunClosed: async () => {},
+    modelsText: () => Promise.resolve(""),
+    onRunClosed: () => Promise.resolve(),
   });
-  const turn = (...messages: unknown[]) =>
-    ({
-      sessionID: "ses_owner",
-      messages,
-      tools: {},
-    }) as unknown as SessionContext;
+  const turn = (...messages: SessionContext["messages"]): SessionContext => ({
+    sessionID: Session.ID.make("ses_owner"),
+    model: Model.Ref.make({
+      providerID: Model.Ref.fields.providerID.make("scripted"),
+      id: Model.Ref.fields.id.make("tiered"),
+    }),
+    system: [],
+    messages,
+    options: {},
+    agent: Agent.ID.make("general"),
+    tools: {},
+  });
   const pointer = `Poteto mode run ${run.id} is still in progress`;
 
   const before = turn(Message.user("the earlier task"));
   await mode.contextHook(before);
   expect(JSON.stringify(before.messages)).not.toContain(pointer);
 
-  const task = {
-    ...Message.user("the queued task"),
+  const task = Object.assign(Message.user("the queued task"), {
     metadata: { pstack: { runID: run.id, mode: "one-shot" } },
-  };
+  });
   const delivered = turn(Message.user("the earlier task"), task);
   await mode.contextHook(delivered);
   expect(delivered.messages).toHaveLength(2);
@@ -153,7 +172,7 @@ test("a one-shot run whose task is still queued adds no pointer to the work befo
   expect(JSON.stringify(compacted.messages)).toContain(pointer);
 });
 
-test("any other failure of the skill check blocks admission instead of silently dropping the mode", async () => {
+await test("any other failure of the skill check blocks admission instead of silently dropping the mode", async () => {
   const outage = new Error("The skill registry is unavailable.");
   await expect(persistentPrompt({ list: outage })).rejects.toBe(outage);
 });

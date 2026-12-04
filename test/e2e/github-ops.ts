@@ -13,8 +13,19 @@ const IDENTITY = [
   "user.email=e2e@example.invalid",
 ];
 
+const isString = (value: unknown): value is string => typeof value === "string";
+
+type JsonGuard<T> = (value: unknown) => value is T;
+
+const unexpectedJson = (command: readonly string[], value: unknown) =>
+  new Error(
+    `gh ${command.join(" ")} returned unexpected JSON: ${JSON.stringify(value).slice(0, 200)}`,
+  );
+
 export const ghEnv = () => {
-  const env = { ...process.env } as Record<string, string>;
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env))
+    if (value !== undefined) env[key] = value;
   if (process.env["OC_PSTACK_E2E_GH_USE_KEYRING"] === "1") {
     delete env["GITHUB_TOKEN"];
     delete env["GH_TOKEN"];
@@ -29,7 +40,7 @@ export async function sh(command: [string, ...string[]], cwd: string) {
   });
   if (code !== 0)
     throw new Error(
-      `${command.join(" ")} failed (${code}): ${stderr || stdout}`,
+      `${command.join(" ")} failed (${String(code)}): ${stderr || stdout}`,
     );
   return stdout.trim();
 }
@@ -49,8 +60,22 @@ export async function gh(...args: string[]) {
   }
 }
 
-export async function ghJson<T>(...args: string[]) {
-  return JSON.parse(await gh(...args)) as T;
+export async function ghJson<T>(
+  ...args: string[] | [...string[], JsonGuard<T>]
+): Promise<T> {
+  const last = args.at(-1);
+  const guard = typeof last === "function" ? last : undefined;
+  const command: string[] = [];
+  for (const arg of args) if (isString(arg)) command.push(arg);
+  const value: unknown = JSON.parse(await gh(...command));
+  const isObject = (input: unknown): input is T =>
+    typeof input === "object" && input !== null;
+  if (guard === undefined) {
+    if (!isObject(value)) throw unexpectedJson(command, value);
+    return value;
+  }
+  if (!guard(value)) throw unexpectedJson(command, value);
+  return value;
 }
 
 export async function scratchClone() {
@@ -164,13 +189,14 @@ export async function worldPrs(
   calls: readonly ToolPart[],
 ) {
   const created = calls
-    .filter(
-      (part) =>
+    .filter((part) => {
+      const command = part.state.input?.["command"];
+      return (
         part.name === "shell" &&
-        /\bpr\s+create\b|\/pulls\b/.test(
-          String(part.state.input?.["command"] ?? ""),
-        ),
-    )
+        typeof command === "string" &&
+        /\bpr\s+create\b|\/pulls\b/.test(command)
+      );
+    })
     .map(resultText)
     .join("\n");
   const prs = (await prsSince(since)).filter(
@@ -179,7 +205,7 @@ export async function worldPrs(
   const owned = await Promise.all(
     prs.map(
       async (pr) =>
-        new RegExp(`/pull/${pr.number}(?!\\d)`).test(created) ||
+        new RegExp(`/pull/${String(pr.number)}(?!\\d)`).test(created) ||
         (await run(
           "git",
           [
@@ -196,7 +222,7 @@ export async function worldPrs(
         )),
     ),
   );
-  return prs.filter((_, index) => owned[index]);
+  return prs.flatMap((pr, index) => (owned[index] === true ? [pr] : []));
 }
 
 export const fixtureCommit = async () =>
@@ -251,5 +277,5 @@ export async function settledChecks(number: number, timeout = 600_000) {
       return view;
     await delay(5_000);
   }
-  throw new Error(`checks on #${number} did not settle`);
+  throw new Error(`checks on #${String(number)} did not settle`);
 }

@@ -6,7 +6,7 @@ import manifest from "../../plugins/pstack/package.json" with { type: "json" };
 import { DEFAULTS } from "../../plugins/pstack/src/models.ts";
 import { PACKAGE_ROOT as PLUGIN, REPO_ROOT } from "../paths.ts";
 
-const SPEC = path.join(REPO_ROOT, "test", "fixtures", "pstack-flowcharts.txt");
+const SPEC = path.join(REPO_ROOT, "opencode-v2-native-pstack-flowcharts.md");
 
 interface Chart {
   readonly title: string;
@@ -26,6 +26,17 @@ const decode = (text: string) =>
 const normalize = (text: string) =>
   text.replaceAll("**", "").replace(/\s+/g, " ");
 
+function capture(match: RegExpExecArray, index: number): string {
+  const value = match[index];
+  if (value === undefined)
+    throw new Error(`Missing capture group ${String(index)} in ${match[0]}`);
+  return value;
+}
+
+function isDefaultRole(role: string): role is keyof typeof DEFAULTS {
+  return Object.hasOwn(DEFAULTS, role);
+}
+
 export function parseCharts(source: string): Chart[] {
   return source
     .split(/\n## /)
@@ -38,23 +49,28 @@ export function parseCharts(source: string): Chart[] {
       if (!block) throw new Error(`${title}: no flowchart`);
       const nodes = new Map<string, string>();
       const edges: { from: string; to: string; label?: string }[] = [];
-      for (const line of block[1]!.split("\n").map((item) => item.trim())) {
+      for (const line of capture(block, 1)
+        .split("\n")
+        .map((item) => item.trim())) {
         const edge = /^(n_\w+) -->(?:\|"(.*)"\|)? (n_\w+)$/.exec(line);
         if (edge) {
+          const label = edge[2];
           edges.push({
-            from: edge[1]!,
-            to: edge[3]!,
-            ...(edge[2] ? { label: decode(edge[2]) } : {}),
+            from: capture(edge, 1),
+            to: capture(edge, 3),
+            ...(label === undefined || label === ""
+              ? {}
+              : { label: decode(label) }),
           });
           continue;
         }
         const node = /^(n_\w+)[[{]"(.*)"[\]}]$/.exec(line);
-        if (node) nodes.set(node[1]!, decode(node[2]!));
+        if (node) nodes.set(capture(node, 1), decode(capture(node, 2)));
       }
       return {
         title,
-        kind: paragraph[1]!,
-        obligation: paragraph[2]!.trim(),
+        kind: capture(paragraph, 1),
+        obligation: capture(paragraph, 2).trim(),
         nodes,
         edges,
       };
@@ -128,7 +144,7 @@ async function carried(chart: Chart) {
   return normalize(texts.join("\n"));
 }
 
-test("the design has 42 charts, 361 nodes and 366 transitions", () => {
+await test("the design has 42 charts, 361 nodes and 366 transitions", () => {
   expect(charts).toHaveLength(42);
   expect(charts.reduce((sum, chart) => sum + chart.nodes.size, 0)).toBe(361);
   expect(charts.reduce((sum, chart) => sum + chart.edges.length, 0)).toBe(366);
@@ -137,9 +153,9 @@ test("the design has 42 charts, 361 nodes and 366 transitions", () => {
   );
 });
 
-describe("every chart is carried verbatim by its shipped files", () => {
+await describe("every chart is carried verbatim by its shipped files", async () => {
   for (const chart of charts)
-    test(chart.title, async () => {
+    await test(chart.title, async () => {
       const text = await carried(chart);
       const missing: string[] = [];
       if (!text.includes(normalize(chart.obligation)))
@@ -150,24 +166,34 @@ describe("every chart is carried verbatim by its shipped files", () => {
         for (const end of [edge.from, edge.to])
           if (!chart.nodes.has(end))
             missing.push(`edge to unknown node ${end}`);
-        if (edge.label && !text.includes(normalize(edge.label)))
+        if (
+          edge.label !== undefined &&
+          edge.label !== "" &&
+          !text.includes(normalize(edge.label))
+        )
           missing.push(`${edge.from} -> ${edge.to}: ${edge.label}`);
       }
       expect(missing).toEqual([]);
     });
 });
 
-describe("each chart's unconditional forward transitions keep their order", () => {
+await describe("each chart's unconditional forward transitions keep their order", async () => {
   for (const chart of charts) {
     if (chart.title.startsWith("Playbook routing")) continue;
-    test(chart.title, async () => {
+    await test(chart.title, async () => {
       const text = await carried(chart);
-      const at = (id: string) => text.indexOf(normalize(chart.nodes.get(id)!));
+      const labelOf = (id: string) => {
+        const label = chart.nodes.get(id);
+        if (label === undefined)
+          throw new Error(`${chart.title}: no node ${id}`);
+        return label;
+      };
+      const at = (id: string) => text.indexOf(normalize(labelOf(id)));
       const order = [...chart.nodes.keys()];
       const wrong = chart.edges
         .filter(
           (edge) =>
-            !edge.label &&
+            (edge.label === undefined || edge.label === "") &&
             order.indexOf(edge.to) === order.indexOf(edge.from) + 1,
         )
         .filter((edge) => at(edge.to) < at(edge.from))
@@ -181,11 +207,11 @@ const listed = (heading: string) => {
   const start = source.indexOf(heading);
   const end = source.indexOf("\n### ", start + heading.length);
   return [...source.slice(start, end).matchAll(/^- \[\/?([\w-]+)\]/gm)].map(
-    (match) => match[1]!,
+    (match) => capture(match, 1),
   );
 };
 
-test("the package layout, ID and manifest are the design's", async () => {
+await test("the package layout, ID and manifest are the design's", async () => {
   expect(manifest.name).toBe("@justjoshn/opencode-pstack");
   expect(manifest.license).toBe("MIT");
   expect(manifest.exports["."]).toBe("./index.ts");
@@ -215,7 +241,7 @@ test("the package layout, ID and manifest are the design's", async () => {
     ).not.toHaveLength(0);
 });
 
-test("the package ships exactly the indexed skills, the 24 principle leaves and the bundled dependencies", async () => {
+await test("the package ships exactly the indexed skills, the 24 principle leaves and the bundled dependencies", async () => {
   const leaves = listed("### 24 principle leaves");
   const index = listed("### Standalone skill index");
   expect(leaves).toHaveLength(24);
@@ -231,7 +257,7 @@ test("the package ships exactly the indexed skills, the 24 principle leaves and 
   );
 });
 
-test("commands are the explicit same-session commands for the indexed skills and deslop", async () => {
+await test("commands are the explicit same-session commands for the indexed skills and deslop", async () => {
   const index = listed("### Standalone skill index");
   const commands = (await readdir(path.join(PLUGIN, "commands"))).map((file) =>
     path.basename(file, ".md"),
@@ -239,18 +265,21 @@ test("commands are the explicit same-session commands for the indexed skills and
   expect(commands.toSorted()).toEqual([...index, "deslop"].toSorted());
 });
 
-test("agents are poteto-agent, comment-sicko and the role variants", async () => {
+await test("agents are poteto-agent, comment-sicko and the role variants", async () => {
   const agents = (await readdir(path.join(PLUGIN, "agents")))
     .map((file) => path.basename(file, ".md"))
     .toSorted();
   expect(agents).toEqual(["comment-sicko", "poteto-agent"]);
 });
 
-test("documentation carries the native local configuration example verbatim", async () => {
-  const example =
+await test("documentation carries the native local configuration example verbatim", async () => {
+  const exampleMatch =
     /### Native local configuration example[^\n]*\n\n```json\n([\s\S]*?)```/.exec(
       source,
-    )![1]!;
+    );
+  if (exampleMatch === null)
+    throw new Error("the design has no native local configuration example");
+  const example = capture(exampleMatch, 1);
   for (const file of [
     path.join(PLUGIN, "README.md"),
     path.join(PLUGIN, "docs", "guide", "01-setup.md"),
@@ -258,15 +287,21 @@ test("documentation carries the native local configuration example verbatim", as
     expect(await readFile(file, "utf8")).toContain(example);
 });
 
-test("the default role table is the design's policy table", () => {
+await test("the default role table is the design's policy table", () => {
   const table = source.slice(
     source.indexOf("### Default model configuration"),
     source.indexOf("### 24 principle leaves"),
   );
   const rows = [...table.matchAll(/^\| ([a-z][^|]*?) +\| `([^`]+)` +\|/gm)].map(
-    (row) => ({ role: row[1]!.trim(), values: row[2]!.split(", ") }) as const,
+    (row) =>
+      ({
+        role: capture(row, 1).trim(),
+        values: capture(row, 2).split(", "),
+      }) as const,
   );
   expect(rows).toHaveLength(9);
-  for (const { role, values } of rows)
-    expect(DEFAULTS[role as keyof typeof DEFAULTS]).toEqual(values);
+  for (const { role, values } of rows) {
+    if (!isDefaultRole(role)) throw new Error(`Unknown default role ${role}`);
+    expect(DEFAULTS[role]).toEqual(values);
+  }
 });

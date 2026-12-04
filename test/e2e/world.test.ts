@@ -33,12 +33,12 @@ async function shell(command: string) {
   const shellMessage = messages
     .toReversed()
     .find((message) => message.type === "shell");
-  return shellMessage && shellMessage.type === "shell"
-    ? JSON.stringify(shellMessage)
-    : JSON.stringify(messages.at(-1) ?? {});
+  return shellMessage === undefined
+    ? JSON.stringify(messages.at(-1) ?? {})
+    : JSON.stringify(shellMessage);
 }
 
-describe("the end-to-end world", { skip: !enabled }, () => {
+await describe("the end-to-end world", { skip: !enabled }, async () => {
   beforeAll(
     async () => {
       world = await startWorld();
@@ -47,11 +47,11 @@ describe("the end-to-end world", { skip: !enabled }, () => {
   );
 
   afterAll(async () => {
-    await world?.stop();
+    await world.stop();
     await disposeInstalledPackage();
   });
 
-  test("the project is a clone of the disposable repository, made through the scoped credential helper", async () => {
+  await test("the project is a clone of the disposable repository, made through the scoped credential helper", async () => {
     expect(
       await run(
         "git",
@@ -65,7 +65,7 @@ describe("the end-to-end world", { skip: !enabled }, () => {
     ).not.toBe("");
   });
 
-  test(
+  await test(
     "gh reaches the disposable repository and nothing else",
     { timeout: 120_000 },
     async () => {
@@ -83,7 +83,7 @@ describe("the end-to-end world", { skip: !enabled }, () => {
     },
   );
 
-  test(
+  await test(
     "opencode api in the model's shell reaches this world's own server",
     { timeout: 120_000 },
     async () => {
@@ -94,7 +94,7 @@ describe("the end-to-end world", { skip: !enabled }, () => {
     },
   );
 
-  test(
+  await test(
     "the model answers on the operator's OpenAI access",
     { timeout: 180_000 },
     async () => {

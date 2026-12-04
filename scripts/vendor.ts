@@ -272,12 +272,139 @@ export function scan(
   return problems;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isTextValue = (value: unknown): value is string =>
+  typeof value === "string";
+
+function isFileEntry(value: unknown): value is FileEntry {
+  return (
+    isRecord(value) &&
+    typeof value["source"] === "string" &&
+    typeof value["blob"] === "string" &&
+    (value["mode"] === "100644" || value["mode"] === "100755") &&
+    typeof value["size"] === "number" &&
+    (value["disposition"] === undefined ||
+      value["disposition"] === "verbatim" ||
+      value["disposition"] === "adapted" ||
+      value["disposition"] === "excluded") &&
+    (value["destination"] === undefined ||
+      typeof value["destination"] === "string") &&
+    (value["rules"] === undefined ||
+      (Array.isArray(value["rules"]) && value["rules"].every(isTextValue))) &&
+    (value["reason"] === undefined || typeof value["reason"] === "string")
+  );
+}
+
+function isLayoutRule(value: unknown): value is LayoutRule {
+  return (
+    isRecord(value) &&
+    typeof value["source"] === "string" &&
+    (value["destination"] === undefined ||
+      typeof value["destination"] === "string") &&
+    (value["exclude"] === undefined || typeof value["exclude"] === "string")
+  );
+}
+
+function isRevisionComponent(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value["path"] === "string" &&
+    typeof value["version"] === "string" &&
+    typeof value["license"] === "string" &&
+    typeof value["copyright"] === "string"
+  );
+}
+
+function isRevisions(value: unknown): value is Revisions {
+  if (!isRecord(value) || value["schema"] !== 1) return false;
+  const upstream = value["upstream"];
+  if (
+    !isRecord(upstream) ||
+    typeof upstream["repository"] !== "string" ||
+    typeof upstream["commit"] !== "string" ||
+    !isRecord(upstream["components"]) ||
+    !Object.values(upstream["components"]).every(isRevisionComponent)
+  )
+    return false;
+  const layout = value["layout"];
+  const files = value["files"];
+  return (
+    Array.isArray(layout) &&
+    layout.every(isLayoutRule) &&
+    Array.isArray(files) &&
+    files.every(isFileEntry)
+  );
+}
+
+function isText(value: unknown): value is Text {
+  return (
+    typeof value === "string" ||
+    (Array.isArray(value) && value.every(isTextValue))
+  );
+}
+
+function isToken(value: unknown): value is Token {
+  return (
+    isRecord(value) &&
+    typeof value["label"] === "string" &&
+    typeof value["pattern"] === "string" &&
+    (value["flags"] === undefined || typeof value["flags"] === "string") &&
+    (value["extensions"] === undefined ||
+      (Array.isArray(value["extensions"]) &&
+        value["extensions"].every(isTextValue)))
+  );
+}
+
+function isRule(value: unknown): value is Rule {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["file"] === "string" &&
+    isText(value["find"]) &&
+    isText(value["replace"]) &&
+    typeof value["count"] === "number" &&
+    typeof value["spec"] === "string" &&
+    typeof value["why"] === "string"
+  );
+}
+
+function isAllow(value: unknown): value is Allow {
+  if (!isRecord(value)) return false;
+  if (typeof value["file"] !== "string" || typeof value["why"] !== "string")
+    return false;
+  if (value["everything"] === true) return true;
+  return isText(value["match"]) && typeof value["count"] === "number";
+}
+
+function isSubstitutions(value: unknown): value is Substitutions {
+  if (!isRecord(value) || value["schema"] !== 1) return false;
+  const tokens = value["tokens"];
+  const rules = value["rules"];
+  const allow = value["allow"];
+  return (
+    Array.isArray(tokens) &&
+    tokens.every(isToken) &&
+    Array.isArray(rules) &&
+    rules.every(isRule) &&
+    Array.isArray(allow) &&
+    allow.every(isAllow)
+  );
+}
+
 export async function loadRevisions(): Promise<Revisions> {
-  return JSON.parse(await readFile(REVISIONS, "utf8")) as Revisions;
+  const value: unknown = JSON.parse(await readFile(REVISIONS, "utf8"));
+  if (!isRevisions(value))
+    throw new Error(`${REVISIONS} is not a revisions manifest`);
+  return value;
 }
 
 export async function loadSubstitutions(): Promise<Substitutions> {
-  return parse(await readFile(SUBSTITUTIONS, "utf8")) as Substitutions;
+  const value: unknown = parse(await readFile(SUBSTITUTIONS, "utf8"));
+  if (!isSubstitutions(value))
+    throw new Error(`${SUBSTITUTIONS} is not a substitutions manifest`);
+  return value;
 }
 
 export async function build(
@@ -398,8 +525,12 @@ async function snapshotFrom(checkout: string, revisions: Revisions) {
     .split("\0")
     .filter(Boolean)
     .map((line) => {
-      const [meta, file] = line.split("\t") as [string, string];
-      const [mode, type, blob] = meta.split(" ") as [string, string, string];
+      const [meta, file] = line.split("\t");
+      if (meta === undefined || file === undefined)
+        throw new Error(`Unexpected ls-tree entry ${JSON.stringify(line)}`);
+      const [mode, type, blob] = meta.split(" ");
+      if (mode === undefined || type === undefined || blob === undefined)
+        throw new Error(`Unexpected ls-tree metadata ${JSON.stringify(meta)}`);
       return { mode, type, blob, file };
     });
   await rm(SNAPSHOT, { recursive: true, force: true });
@@ -474,14 +605,22 @@ async function fetchPinned(revisions: Revisions) {
 }
 
 const lstatIfExists = (file: string) =>
-  lstat(file).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ENOENT") throw error;
+  lstat(file).catch((error: unknown) => {
+    if (
+      typeof error !== "object" ||
+      error === null ||
+      !("code" in error) ||
+      error.code !== "ENOENT"
+    )
+      throw error;
   });
 
 async function writeTree(result: BuildResult, previous: readonly FileEntry[]) {
   const owned = new Map(
     previous.flatMap((entry) =>
-      entry.destination ? [[entry.destination, entry] as const] : [],
+      entry.destination === undefined || entry.destination === ""
+        ? []
+        : [[entry.destination, entry] as const],
     ),
   );
   const gitRoot = await run(["git", "rev-parse", "--show-toplevel"]).catch(
@@ -541,19 +680,26 @@ async function writeTree(result: BuildResult, previous: readonly FileEntry[]) {
       conflicts.push(destination);
       continue;
     }
-    const bytes = info ? await readFile(target) : undefined;
+    const bytes = info === undefined ? undefined : await readFile(target);
     const mode = info && info.mode & 0o100 ? "100755" : "100644";
-    if (output && bytes?.equals(output.bytes) && mode === output.mode) continue;
-    if (!output && !info) continue;
+    if (
+      output !== undefined &&
+      bytes?.equals(output.bytes) === true &&
+      mode === output.mode
+    )
+      continue;
+    if (output === undefined && info === undefined) continue;
     const matchesVerbatim =
-      !gitRoot &&
+      gitRoot === "" &&
       prior?.disposition === "verbatim" &&
-      bytes &&
+      bytes !== undefined &&
       blobSha(bytes) === prior.blob &&
       mode === prior.mode;
     if (
       changed.has(destination) ||
-      (info && (!prior || (!cleanTracked.has(destination) && !matchesVerbatim)))
+      (info !== undefined &&
+        (prior === undefined ||
+          (!cleanTracked.has(destination) && !matchesVerbatim)))
     ) {
       conflicts.push(destination);
       continue;
@@ -597,7 +743,12 @@ async function main(argv: string[]) {
     process.exit(1);
   }
   const counts = { verbatim: 0, adapted: 0, excluded: 0 };
-  for (const file of result.files) counts[file.disposition!]++;
+  for (const file of result.files) {
+    const disposition = file.disposition;
+    if (disposition === undefined)
+      throw new Error(`${file.source} has no disposition`);
+    counts[disposition]++;
+  }
   const removed = await writeTree(result, previous);
   const settings = await resolveConfig(REVISIONS, { editorconfig: true });
   const updated = await format(JSON.stringify(revisions), {

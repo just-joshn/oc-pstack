@@ -190,6 +190,66 @@ export const newRunID = () =>
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/**
+ * Storage holds JSON written by earlier versions of this plugin, so values are narrowed to the record shapes this
+ * module reads instead of being asserted. The checks only require the fields the readers below rely on.
+ */
+const isModeRecord = (value: unknown): value is ModeRecord =>
+  isRecord(value) &&
+  (value["mode"] === null ||
+    value["mode"] === "one-shot" ||
+    value["mode"] === "persistent") &&
+  typeof value["revision"] === "string" &&
+  typeof value["updated"] === "number";
+
+const isRunRecord = (value: unknown): value is RunRecord =>
+  isRecord(value) &&
+  typeof value["id"] === "string" &&
+  typeof value["sessionID"] === "string" &&
+  typeof value["status"] === "string" &&
+  isRecord(value["wake"]) &&
+  typeof value["boot"] === "string" &&
+  typeof value["created"] === "number" &&
+  typeof value["updated"] === "number";
+
+export const isWorkerRecord = (value: unknown): value is WorkerRecord =>
+  isRecord(value) &&
+  typeof value["id"] === "string" &&
+  typeof value["runID"] === "string" &&
+  typeof value["parentID"] === "string" &&
+  typeof value["agent"] === "string" &&
+  typeof value["description"] === "string" &&
+  typeof value["placement"] === "string" &&
+  typeof value["linked"] === "boolean" &&
+  typeof value["state"] === "string" &&
+  typeof value["created"] === "number" &&
+  typeof value["updated"] === "number";
+
+const isVerdictRecord = (value: unknown): value is VerdictRecord =>
+  isRecord(value) &&
+  typeof value["id"] === "string" &&
+  typeof value["patch"] === "string" &&
+  typeof value["head"] === "string" &&
+  typeof value["verifier"] === "string" &&
+  typeof value["result"] === "string" &&
+  typeof value["evidence"] === "string" &&
+  typeof value["sessionID"] === "string" &&
+  typeof value["created"] === "number";
+
+const isAutomationRecord = (value: unknown): value is AutomationRecord =>
+  isRecord(value) &&
+  typeof value["id"] === "string" &&
+  typeof value["purpose"] === "string" &&
+  typeof value["state"] === "string" &&
+  typeof value["created"] === "number" &&
+  typeof value["updated"] === "number";
+
+const isGrantRecord = (value: unknown): value is GrantRecord =>
+  isRecord(value) && Array.isArray(value["grants"]);
+
+const isHoldRecord = (value: unknown): value is { held: boolean } =>
+  isRecord(value) && typeof value["held"] === "boolean";
+
 export const errorText = (error: unknown) =>
   error instanceof Error
     ? error.message
@@ -278,8 +338,12 @@ export async function workerBoundary(
 type Storage = Ctx["storage"];
 type JsonValue = Parameters<Storage["set"]>[1];
 
-const toJson = (value: object) =>
-  JSON.parse(JSON.stringify(value)) as JsonValue;
+const toJson = (value: object): JsonValue => {
+  const parsed: unknown = JSON.parse(JSON.stringify(value));
+  if (!Schema.is(Schema.Json)(parsed))
+    throw new Error("Run state is not JSON-serializable.");
+  return parsed;
+};
 const pendingWrites = new Map<string, Promise<unknown>>();
 
 function serialize<T>(key: string, operation: () => Promise<T>): Promise<T> {
@@ -304,16 +368,22 @@ export class RunStore {
     this.storage = storage;
   }
 
-  private async read<T>(key: string): Promise<T | undefined> {
+  private async read<T>(
+    key: string,
+    is: (value: unknown) => value is T,
+  ): Promise<T | undefined> {
     const value = await this.storage.get(key);
-    return isRecord(value) ? (value as T) : undefined;
+    return is(value) ? value : undefined;
   }
 
   private write(key: string, value: object) {
     return this.storage.set(key, toJson(value));
   }
 
-  async scan<T>(prefix: string): Promise<{ key: string; value: T }[]> {
+  async scan<T>(
+    prefix: string,
+    is: (value: unknown) => value is T,
+  ): Promise<{ key: string; value: T }[]> {
     const entries: { key: string; value: T }[] = [];
     let after: string | undefined;
     do {
@@ -323,15 +393,15 @@ export class RunStore {
         ...(typeof after === "string" && after !== "" ? { after } : {}),
       });
       for (const entry of page.entries)
-        if (isRecord(entry.value))
-          entries.push({ key: entry.key, value: entry.value as T });
+        if (is(entry.value))
+          entries.push({ key: entry.key, value: entry.value });
       after = page.next;
     } while (after !== undefined);
     return entries;
   }
 
   getMode(sessionID: string) {
-    return this.read<ModeRecord>(keys.mode(sessionID));
+    return this.read(keys.mode(sessionID), isModeRecord);
   }
 
   async putMode(
@@ -361,7 +431,7 @@ export class RunStore {
   }
 
   async modelsEntrySessions() {
-    return (await this.scan<unknown>("session:"))
+    return (await this.scan("session:", isRecord))
       .filter((entry) => entry.key.endsWith(":models-entry"))
       .map((entry) =>
         entry.key.slice("session:".length, -":models-entry".length),
@@ -373,7 +443,7 @@ export class RunStore {
   }
 
   workerHold(sessionID: string) {
-    return this.read<{ held: boolean }>(keys.hold(sessionID));
+    return this.read(keys.hold(sessionID), isHoldRecord);
   }
 
   putWorkerHold(sessionID: string, held: boolean) {
@@ -381,7 +451,7 @@ export class RunStore {
   }
 
   getRun(runID: string) {
-    return this.read<RunRecord>(keys.run(runID));
+    return this.read(keys.run(runID), isRunRecord);
   }
 
   async createRun(
@@ -410,7 +480,7 @@ export class RunStore {
     return this.withModeChange(sessionID, async () => {
       const mode = await this.getMode(sessionID);
       const existing =
-        typeof mode?.runID === "string" && mode?.runID !== ""
+        typeof mode?.runID === "string" && mode.runID !== ""
           ? await this.getRun(mode.runID)
           : undefined;
       if (existing && OPEN_STATUSES.has(existing.status)) return existing;
@@ -475,7 +545,7 @@ export class RunStore {
     let current: string | undefined = sessionID;
     for (let depth = 0; current !== undefined && depth < 16; depth++) {
       const mode = await this.getMode(current);
-      if (typeof mode?.runID === "string" && mode?.runID !== "") {
+      if (typeof mode?.runID === "string" && mode.runID !== "") {
         const run = await this.getRun(mode.runID);
         if (run) return run;
       }
@@ -504,7 +574,7 @@ export class RunStore {
   }
 
   getWorker(runID: string, workerID: string) {
-    return this.read<WorkerRecord>(keys.worker(runID, workerID));
+    return this.read(keys.worker(runID, workerID), isWorkerRecord);
   }
 
   updateWorker(
@@ -529,7 +599,7 @@ export class RunStore {
   }
 
   async listWorkers(runID: string) {
-    return (await this.scan<WorkerRecord>(keys.workers(runID))).map(
+    return (await this.scan(keys.workers(runID), isWorkerRecord)).map(
       (entry) => entry.value,
     );
   }
@@ -537,7 +607,7 @@ export class RunStore {
   private scanWorkers(): Promise<void> {
     if (this.workerScan) return this.workerScan;
     const scan = (async () => {
-      for (const entry of await this.scan<WorkerRecord>("run:")) {
+      for (const entry of await this.scan("run:", isWorkerRecord)) {
         if (!entry.key.includes(":worker:")) continue;
         this.workerIndex.set(entry.value.id, {
           runID: entry.value.runID,
@@ -586,7 +656,7 @@ export class RunStore {
   }
 
   async listVerdicts(runID: string) {
-    return (await this.scan<VerdictRecord>(keys.verdicts(runID))).map(
+    return (await this.scan(keys.verdicts(runID), isVerdictRecord)).map(
       (entry) => entry.value,
     );
   }
@@ -622,13 +692,15 @@ export class RunStore {
   }
 
   async listAutomations(runID: string) {
-    return (await this.scan<AutomationRecord>(keys.automations(runID))).map(
+    return (await this.scan(keys.automations(runID), isAutomationRecord)).map(
       (entry) => entry.value,
     );
   }
 
   async getGrants(runID: string): Promise<GrantRecord> {
-    return (await this.read<GrantRecord>(keys.grant(runID))) ?? { grants: [] };
+    return (
+      (await this.read(keys.grant(runID), isGrantRecord)) ?? { grants: [] }
+    );
   }
 
   async addGrant(runID: string, grant: Grant) {
@@ -658,13 +730,13 @@ export class RunStore {
   }
 
   async allRuns() {
-    return (await this.scan<RunRecord>("run:"))
+    return (await this.scan("run:", isRunRecord))
       .filter((entry) => /^run:[^:]+$/.test(entry.key))
       .map((entry) => entry.value);
   }
 
   async allModes() {
-    return (await this.scan<ModeRecord>("session:"))
+    return (await this.scan("session:", isModeRecord))
       .filter((entry) => entry.key.endsWith(":mode"))
       .map((entry) => ({
         sessionID: entry.key.slice("session:".length, -":mode".length),
@@ -673,7 +745,7 @@ export class RunStore {
   }
 
   async deleteRun(runID: string) {
-    for (const entry of await this.scan<unknown>(`run:${runID}:`))
+    for (const entry of await this.scan(`run:${runID}:`, isRecord))
       await this.storage.remove(entry.key);
     await this.storage.remove(keys.run(runID));
     for (const [sessionID, indexed] of this.workerIndex)
@@ -1026,7 +1098,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           }));
           return { content: describeRun(next ?? run) };
         }
-        if (!worker || worker.runID !== run.id)
+        if (worker?.runID !== run.id)
           throw new Error(
             `Session ${context.sessionID} is neither the owner nor a recorded worker of run ${run.id}.`,
           );
@@ -1061,7 +1133,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           `workers: ${allWorkers.length === 0 ? "none" : ""}`,
           ...allWorkers.map(
             (entry) =>
-              `- ${entry.id} ${entry.agent} "${entry.description}" ${entry.state}${typeof entry.reason === "string" && entry.reason !== "" ? ` (${entry.reason})` : ""}, ${entry.placement}${entry.host ? ` on ${entry.host.name}` : ""}, parent ${entry.parentID}${typeof entry.model === "string" && entry.model !== "" ? `, ${entry.model}` : ""}${typeof entry.role === "string" && entry.role !== "" ? `, role ${entry.role}` : ""}${typeof entry.directory === "string" && entry.directory !== "" ? `, ${entry.directory}` : ""}${typeof entry.branch === "string" && entry.branch !== "" ? `, branch ${entry.branch}` : ""}${typeof entry.sha === "string" && entry.sha !== "" ? ` at ${entry.sha}` : ""}${entry.deadline ? `, deadline ${new Date(entry.deadline).toISOString()}` : ""}${typeof entry.phase === "string" && entry.phase !== "" ? `, phase ${entry.phase}` : ""}${typeof entry.checkpoint === "string" && entry.checkpoint !== "" ? `, checkpoint ${entry.checkpoint}` : ""}${typeof entry.trail === "string" && entry.trail !== "" ? `, trail ${entry.trail}` : ""}, updated ${new Date(entry.updated).toISOString()}`,
+              `- ${entry.id} ${entry.agent} "${entry.description}" ${entry.state}${typeof entry.reason === "string" && entry.reason !== "" ? ` (${entry.reason})` : ""}, ${entry.placement}${entry.host ? ` on ${entry.host.name}` : ""}, parent ${entry.parentID}${typeof entry.model === "string" && entry.model !== "" ? `, ${entry.model}` : ""}${typeof entry.role === "string" && entry.role !== "" ? `, role ${entry.role}` : ""}${typeof entry.directory === "string" && entry.directory !== "" ? `, ${entry.directory}` : ""}${typeof entry.branch === "string" && entry.branch !== "" ? `, branch ${entry.branch}` : ""}${typeof entry.sha === "string" && entry.sha !== "" ? ` at ${entry.sha}` : ""}${typeof entry.deadline === "number" ? `, deadline ${new Date(entry.deadline).toISOString()}` : ""}${typeof entry.phase === "string" && entry.phase !== "" ? `, phase ${entry.phase}` : ""}${typeof entry.checkpoint === "string" && entry.checkpoint !== "" ? `, checkpoint ${entry.checkpoint}` : ""}${typeof entry.trail === "string" && entry.trail !== "" ? `, trail ${entry.trail}` : ""}, updated ${new Date(entry.updated).toISOString()}`,
           ),
           ...allWorkers.flatMap((entry) =>
             (entry.receipts ?? []).map(
@@ -1086,7 +1158,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           `grants: ${grants.grants.length === 0 ? "none" : ""}`,
           ...grants.grants.map(
             (grant) =>
-              `- ${grant.action}: ${grant.items.join(", ")}${grant.revoked ? " (revoked)" : grant.boot !== boot() ? " (recorded before the server restarted; reconfirm with the operator before relying on it)" : ""}`,
+              `- ${grant.action}: ${grant.items.join(", ")}${grant.revoked !== undefined ? " (revoked)" : grant.boot !== boot() ? " (recorded before the server restarted; reconfirm with the operator before relying on it)" : ""}`,
           ),
         ];
         return { content: lines.join("\n"), metadata: { runID: run.id } };

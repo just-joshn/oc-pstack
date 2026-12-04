@@ -22,10 +22,13 @@ const IDENTITY = [
   "user.email=e2e@example.invalid",
 ];
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 async function main(argv: string[]) {
   const repo = process.env["OC_PSTACK_E2E_GITHUB_REPO"] ?? "";
   const remote = argv.includes("--remote")
-    ? argv[argv.indexOf("--remote") + 1]!
+    ? (argv[argv.indexOf("--remote") + 1] ?? "")
     : repo
       ? `https://github.com/${repo}.git`
       : "";
@@ -33,12 +36,19 @@ async function main(argv: string[]) {
     throw new Error(
       "Set OC_PSTACK_E2E_GITHUB_REPO to the disposable repository (owner/name), or pass --remote <url>.",
     );
-  const files = JSON.parse(
+  const parsed: unknown = JSON.parse(
     await readFile(
       path.join(import.meta.dirname, "..", "fixtures", "e2e-repo.json"),
       "utf8",
     ),
-  ) as Record<string, string>;
+  );
+  if (!isRecord(parsed)) throw new Error("The fixture is not a JSON object.");
+  const files: Record<string, string> = {};
+  for (const [file, content] of Object.entries(parsed)) {
+    if (typeof content !== "string")
+      throw new Error(`The fixture file ${file} is not text.`);
+    files[file] = content;
+  }
   const work = await mkdtemp(path.join(tmpdir(), "oc-pstack-e2e-seed-"));
   try {
     const existing = await sh(
@@ -51,7 +61,7 @@ async function main(argv: string[]) {
     });
     if (existing && !argv.includes("--yes"))
       throw new Error(
-        `${remote} already has a main (${existing.split(/\s/)[0]}). Pass --yes to replace it with the fixture.`,
+        `${remote} already has a main (${existing.split(/\s/, 1).join("")}). Pass --yes to replace it with the fixture.`,
       );
     const git = (...args: string[]) => sh(["git", ...IDENTITY, ...args], work);
     await git("init", "-q", "-b", "main");
@@ -65,7 +75,7 @@ async function main(argv: string[]) {
     await git("push", "-q", "--force", remote, "main", "refs/tags/e2e-fixture");
     const head = await git("rev-parse", "HEAD");
     console.log(
-      `seeded ${remote}: main and e2e-fixture at ${head} (${Object.keys(files).length} files)`,
+      `seeded ${remote}: main and e2e-fixture at ${head} (${String(Object.keys(files).length)} files)`,
     );
   } finally {
     await rm(work, { recursive: true, force: true });

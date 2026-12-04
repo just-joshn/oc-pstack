@@ -70,7 +70,7 @@ async function decide(
   return { effect: event.effect, message: event.message };
 }
 
-test("a grant always asks the operator, whatever the rules say, and a worker cannot ask for one", async () => {
+await test("a grant always asks the operator, whatever the rules say, and a worker cannot ask for one", async () => {
   const { authorization } = await setup();
   expect(
     (await decide(authorization, "ses_owner", GRANT_ACTION, "allow")).effect,
@@ -90,7 +90,7 @@ test("a grant always asks the operator, whatever the rules say, and a worker can
   }
 });
 
-test("a worker never shows the operator a question; the owner and unrelated sessions keep their rules", async () => {
+await test("a worker never shows the operator a question; the owner and unrelated sessions keep their rules", async () => {
   const { authorization } = await setup();
   expect(
     await decide(authorization, "ses_worker", "question", "ask"),
@@ -107,7 +107,7 @@ test("a worker never shows the operator a question; the owner and unrelated sess
 });
 
 for (const status of ["held", "stopped"] as const)
-  test(`a ${status} run's workers may only read and report; its owner is unrestricted`, async () => {
+  await test(`a ${status} run's workers may only read and report; its owner is unrestricted`, async () => {
     const { authorization, run } = await setup(status);
     for (const action of [
       "edit",
@@ -141,7 +141,7 @@ for (const status of ["held", "stopped"] as const)
       );
   });
 
-test("an active or paused run leaves every worker rule alone, and a session outside any run is untouched", async () => {
+await test("an active or paused run leaves every worker rule alone, and a session outside any run is untouched", async () => {
   for (const status of ["active", "paused", "blocked"] as const) {
     const { authorization } = await setup(status);
     expect((await decide(authorization, "ses_worker", "edit")).effect).toBe(
@@ -157,7 +157,7 @@ test("an active or paused run leaves every worker rule alone, and a session outs
   );
 });
 
-test("a hold reaches a worker whose run was cached as active", async () => {
+await test("a hold reaches a worker whose run was cached as active", async () => {
   const { authorization, store, run } = await setup("active");
   expect((await decide(authorization, "ses_worker", "edit")).effect).toBe(
     "allow",
@@ -168,7 +168,7 @@ test("a hold reaches a worker whose run was cached as active", async () => {
   );
 });
 
-test("held workers cannot use unchecked write tools and read-only judges cannot read other sessions", async () => {
+await test("held workers cannot use unchecked write tools and read-only judges cannot read other sessions", async () => {
   const held = await setup("held");
   for (const tool of UNCHECKED_WRITE_ACTIONS)
     await expect(
@@ -198,10 +198,10 @@ test("held workers cannot use unchecked write tools and read-only judges cannot 
     );
 });
 
-test("tools requiring a worker boundary fail closed when the session lookup fails", async () => {
+await test("tools requiring a worker boundary fail closed when the session lookup fails", async () => {
   const { ctx } = fakeCtx({});
   const failure = new Error("session service unavailable");
-  ctx.session.get = async () => {
+  ctx.session.get = () => {
     throw failure;
   };
   const authorization = new Authorization(ctx, new RunStore(ctx.storage));
@@ -219,7 +219,7 @@ test("tools requiring a worker boundary fail closed when the session lookup fail
   ).resolves.toBeUndefined();
 });
 
-test("checkout fence blocks symlink edit escapes, remote machine paths, and cd outside the worker worktree", async () => {
+await test("checkout fence blocks symlink edit escapes, remote machine paths, and cd outside the worker worktree", async () => {
   const root = await realpath(
     await mkdtemp(path.join(tmpdir(), "pstack-auth-")),
   );
@@ -284,10 +284,10 @@ test("checkout fence blocks symlink edit escapes, remote machine paths, and cd o
   }
 });
 
-test("evaluate and isWorker fail closed when session lookup fails with a transient error", async () => {
+await test("evaluate and isWorker fail closed when session lookup fails with a transient error", async () => {
   const { ctx } = fakeCtx({});
   const failure = new Error("session service unavailable");
-  ctx.session.get = async () => {
+  ctx.session.get = () => {
     throw failure;
   };
   const auth = new Authorization(ctx, new RunStore(ctx.storage));

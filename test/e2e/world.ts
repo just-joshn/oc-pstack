@@ -69,10 +69,12 @@ export function installedPackage() {
       PACKAGE_ROOT,
       env,
     );
-    const tarball = path.join(
-      work,
-      (await readdir(work)).find((name) => name.endsWith(".tgz"))!,
+    const tarballName = (await readdir(work)).find((name) =>
+      name.endsWith(".tgz"),
     );
+    if (tarballName === undefined)
+      throw new Error("npm pack did not produce a tarball.");
+    const tarball = path.join(work, tarballName);
     const app = path.join(work, "app");
     await mkdir(app);
     await writeFile(
@@ -93,7 +95,8 @@ export function installedPackage() {
 }
 
 export async function disposeInstalledPackage() {
-  if (installFolder) await rm(installFolder, { recursive: true, force: true });
+  if (installFolder !== undefined)
+    await rm(installFolder, { recursive: true, force: true });
   installFolder = undefined;
   installed = undefined;
 }
@@ -259,7 +262,7 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
   let host: Server | undefined;
   let server: Server | undefined;
   try {
-    if (options.remote) {
+    if (options.remote === true) {
       host = await start({ package: plugin, options: { subagent_depth: 2 } });
       await configureRoles(host);
     }

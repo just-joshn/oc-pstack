@@ -49,25 +49,45 @@ export interface ScriptedModel {
   readonly close: () => Promise<void>;
 }
 
+const textPart = (part: unknown): string | undefined => {
+  if (typeof part !== "object" || part === null || !("type" in part))
+    return undefined;
+  if (part.type !== "text") return "";
+  return "text" in part && typeof part.text === "string" ? part.text : "";
+};
+
 export const textOf = (content: unknown): string =>
   typeof content === "string"
     ? content
     : Array.isArray(content)
       ? content
-          .map((part: unknown) =>
-            typeof part === "object" &&
-            part !== null &&
-            (part as { type?: unknown }).type === "text"
-              ? String((part as { text?: unknown }).text ?? "")
-              : "",
-          )
+          .map(textPart)
+          .filter((part): part is string => part !== undefined)
           .join("\n")
       : "";
+
+const isChatMessage = (value: unknown): value is ChatMessage =>
+  typeof value === "object" &&
+  value !== null &&
+  "role" in value &&
+  typeof value.role === "string";
+
+const isChatRequest = (value: unknown): value is ChatRequest =>
+  typeof value === "object" &&
+  value !== null &&
+  "model" in value &&
+  typeof value.model === "string" &&
+  "messages" in value &&
+  Array.isArray(value.messages) &&
+  value.messages.every(isChatMessage) &&
+  (!("tools" in value) || Array.isArray(value.tools)) &&
+  (!("stream" in value) || typeof value.stream === "boolean");
 
 export function currentTurn(messages: readonly ChatMessage[]) {
   let start = 0;
   for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]!;
+    const message = messages[index];
+    if (message === undefined) break;
     if (
       message.role === "assistant" &&
       (message.tool_calls?.length ?? 0) === 0
@@ -96,7 +116,7 @@ function summaryTemplate(request: ChatRequest) {
     const match = /<template>\n([\s\S]*?)\n<\/template>/.exec(
       textOf(message.content),
     );
-    if (match) return match[1]!;
+    if (match) return match[1] ?? "";
   }
   return undefined;
 }
@@ -108,25 +128,34 @@ export function defaultReply(request: ChatRequest): Reply {
   // Compaction asks for its template's sections; answer with each placeholder filled in as "(none)".
   if (/structured summary|summary template/.test(turn.text)) {
     const template = summaryTemplate(request);
-    if (template) return { text: template.replace(/\[[^\]\n]*\]/g, "(none)") };
+    if (template !== undefined)
+      return { text: template.replace(/\[[^\]\n]*\]/g, "(none)") };
   }
   const directives = turn.text.split("\n").flatMap((line) => {
     const match = /^CALL (\S+) (.*)$/.exec(line.trim());
-    return match
-      ? [{ name: match[1]!, input: JSON.parse(match[2]!) as unknown }]
-      : [];
+    if (!match) return [];
+    const [, name, input] = match;
+    return [
+      {
+        name: name ?? "",
+        input: JSON.parse(input ?? "null") as unknown,
+      },
+    ];
   });
   const next = directives[turn.calls];
   if (next) return { call: next };
   if (turn.text.includes("SCRIPTED-ERROR"))
     return { status: 400, message: "scripted failure" };
   const reply = /^REPLY (.*)$/m.exec(turn.text);
-  return { text: reply ? reply[1]! : "Scripted reply." };
+  return { text: reply?.[1] ?? "Scripted reply." };
 }
 
 async function body(request: IncomingMessage) {
   const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk as Buffer);
+  for await (const chunk of request) {
+    if (typeof chunk === "string") chunks.push(Buffer.from(chunk));
+    else if (chunk instanceof Uint8Array) chunks.push(Buffer.from(chunk));
+  }
   return Buffer.concat(chunks).toString("utf8");
 }
 
@@ -137,7 +166,7 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
     baseURL: "",
     requests,
     script: undefined,
-    close: async () => {},
+    close: () => Promise.resolve(),
   };
 
   const respond = (
@@ -158,13 +187,13 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
       );
       return;
     }
-    const id = `chatcmpl-${++counter}`;
+    const id = `chatcmpl-${String(++counter)}`;
     const created = Math.floor(Date.now() / 1000);
     const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
     const call =
       "call" in reply
         ? {
-            id: `call_${counter}`,
+            id: `call_${String(counter)}`,
             type: "function",
             function: {
               name: reply.call.name,
@@ -173,7 +202,8 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
           }
         : undefined;
     const finish = call ? "tool_calls" : "stop";
-    if (!chat.stream) {
+    const text = "call" in reply ? undefined : reply.text;
+    if (chat.stream !== true) {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(
         JSON.stringify({
@@ -186,7 +216,7 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
               index: 0,
               message: {
                 role: "assistant",
-                content: call ? null : (reply as { text: string }).text,
+                content: call ? null : text,
                 ...(call ? { tool_calls: [call] } : {}),
               },
               finish_reason: finish,
@@ -211,7 +241,7 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
         index: 0,
         delta: call
           ? { role: "assistant", tool_calls: [{ index: 0, ...call }] }
-          : { role: "assistant", content: (reply as { text: string }).text },
+          : { role: "assistant", content: text },
         finish_reason: null,
       },
     ]);
@@ -241,7 +271,10 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
         response.end("{}");
         return;
       }
-      const chat = JSON.parse(await body(request)) as ChatRequest;
+      const parsed: unknown = JSON.parse(await body(request));
+      if (!isChatRequest(parsed))
+        throw new Error("The scripted model received a malformed request.");
+      const chat = parsed;
       requests.push(chat);
       respond(response, chat, model.script?.(chat) ?? defaultReply(chat));
     })().catch((error: unknown) => {
@@ -262,7 +295,7 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
     });
   });
   return Object.assign(model, {
-    baseURL: `http://127.0.0.1:${port}/v1`,
+    baseURL: `http://127.0.0.1:${String(port)}/v1`,
     close: () =>
       new Promise<void>((resolve) =>
         server.close(() => {

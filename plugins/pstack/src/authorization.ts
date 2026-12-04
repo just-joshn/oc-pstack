@@ -218,7 +218,7 @@ export class Authorization {
       const run = await this.frozenWorkerRun(sessionID);
       if (run) throw new Error(frozenMessage(run));
     }
-    if (typeof boundary?.directory === "string" && boundary?.directory !== "")
+    if (typeof boundary?.directory === "string" && boundary.directory !== "")
       await this.checkStartingDirectory(
         boundary.directory,
         session.location.directory,

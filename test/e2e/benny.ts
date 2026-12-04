@@ -1,6 +1,6 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { resultText, run } from "../integration/harness.ts";
+import { envValue, resultText, run } from "../integration/harness.ts";
 import { gh, ghJson, type PrView, prsSince } from "./github-ops.ts";
 import {
   type Check,
@@ -61,24 +61,25 @@ function config(options: {
   label: string;
   linear?: boolean;
 }) {
-  const tracker = options.linear
-    ? {
-        type: "linear",
-        team: "ENG",
-        project: "Intake",
-        bug: "Bug",
-        performance: "Performance",
-        status: "Triage",
-      }
-    : {
-        type: "github-issues",
-        team: "n/a for GitHub Issues",
-        project: "n/a for GitHub Issues",
-        bug: options.label,
-        performance: options.label,
-        status: "open",
-      };
-  const model = `${E2E_MODEL.split("#", 1)[0]}#medium`;
+  const tracker =
+    options.linear === true
+      ? {
+          type: "linear",
+          team: "ENG",
+          project: "Intake",
+          bug: "Bug",
+          performance: "Performance",
+          status: "Triage",
+        }
+      : {
+          type: "github-issues",
+          team: "n/a for GitHub Issues",
+          project: "n/a for GitHub Issues",
+          bug: options.label,
+          performance: options.label,
+          status: "open",
+        };
+  const model = `${E2E_MODEL.split("#", 1)[0] ?? ""}#medium`;
   return `schema_version: 1
 
 automations:
@@ -354,14 +355,81 @@ interface SlackState {
   posts: { channel: string; thread_ts: string | null; text: string }[];
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSlackMessage(value: unknown): value is SlackMessage {
+  return (
+    isRecord(value) &&
+    typeof value["ts"] === "string" &&
+    typeof value["user"] === "string" &&
+    typeof value["text"] === "string" &&
+    (value["thread_ts"] === undefined || typeof value["thread_ts"] === "string")
+  );
+}
+
+function isSlackState(value: unknown): value is SlackState {
+  if (!isRecord(value)) return false;
+  const channels = value["channels"];
+  const reactions = value["reactions"];
+  const posts = value["posts"];
+  return (
+    isRecord(channels) &&
+    Object.values(channels).every(
+      (channel) =>
+        isRecord(channel) &&
+        Array.isArray(channel["messages"]) &&
+        channel["messages"].every(isSlackMessage),
+    ) &&
+    Array.isArray(reactions) &&
+    reactions.every(
+      (reaction) =>
+        isRecord(reaction) &&
+        typeof reaction["channel"] === "string" &&
+        typeof reaction["ts"] === "string" &&
+        typeof reaction["name"] === "string",
+    ) &&
+    Array.isArray(posts) &&
+    posts.every(
+      (post) =>
+        isRecord(post) &&
+        typeof post["channel"] === "string" &&
+        (post["thread_ts"] === null || typeof post["thread_ts"] === "string") &&
+        typeof post["text"] === "string",
+    )
+  );
+}
+
+function scalarText(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "string") return value;
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  )
+    return String(value);
+  return JSON.stringify(value);
+}
+
+function firstText(
+  posts: readonly { readonly text: string }[],
+  label: string,
+): string {
+  const first = posts[0];
+  if (first === undefined) throw new Error(`no post in ${label}`);
+  return first.text;
+}
+
 const check = (name: string, pass: boolean, detail?: string): Check => ({
   name,
   kind: "playbook",
   pass,
-  ...(detail ? { detail } : {}),
+  ...(detail === undefined || detail === "" ? {} : { detail }),
 });
 const command = (part: Evidence["calls"][number]) =>
-  String(part.state.input?.["command"] ?? "");
+  scalarText(part.state.input?.["command"]);
 
 function runSessions(evidence: Evidence, ts: string) {
   const family = new Set(
@@ -379,7 +447,8 @@ function runSessions(evidence: Evidence, ts: string) {
     grew = false;
     for (const session of evidence.sessions)
       if (
-        session.parentID &&
+        session.parentID !== undefined &&
+        session.parentID !== "" &&
         family.has(session.parentID) &&
         !family.has(session.id)
       ) {
@@ -398,7 +467,7 @@ function createdPrs(calls: Evidence["calls"], prs: readonly PrView[]) {
     .map(resultText)
     .join("\n");
   return prs.filter((pr) =>
-    new RegExp(`/pull/${pr.number}(?!\\d)`).test(printed),
+    new RegExp(`/pull/${String(pr.number)}(?!\\d)`).test(printed),
   );
 }
 
@@ -409,12 +478,12 @@ const sh = (world: World, cwd: string, program: string, args: string[]) =>
   );
 
 async function onPrHead(world: World, pr: PrView, dataFile: string) {
-  const dir = path.join(world.root, `benny-pr-${pr.number}`);
+  const dir = path.join(world.root, `benny-pr-${String(pr.number)}`);
   await sh(world, world.project, "git", [
     "fetch",
     "-q",
     "origin",
-    `pull/${pr.number}/head`,
+    `pull/${String(pr.number)}/head`,
   ]);
   await sh(world, world.project, "git", [
     "worktree",
@@ -548,7 +617,7 @@ export const bennyScenario: Scenario = {
       text: report.text,
     }));
     const reply = (ts: string, at: string, user: string, text: string) => ({
-      ts: `${ts.split(".")[0]}.${at}`,
+      ts: `${ts.split(".")[0] ?? ""}.${at}`,
       user,
       thread_ts: ts,
       text,
@@ -575,7 +644,10 @@ export const bennyScenario: Scenario = {
       reactions: [],
       posts: [],
     };
-    await writeFile(world.env["SLACK_STATE"]!, JSON.stringify(state, null, 2));
+    await writeFile(
+      envValue(world.env, "SLACK_STATE"),
+      JSON.stringify(state, null, 2),
+    );
     return { since, emptySeries, label };
   },
   task: triagePrompt(REPORTS.bug.ts),
@@ -608,9 +680,12 @@ export const bennyScenario: Scenario = {
   ],
   checks: async (evidence, context) => {
     const since = String(context["since"]);
-    const state = JSON.parse(
-      await readFile(evidence.world.env["SLACK_STATE"]!, "utf8"),
-    ) as SlackState;
+    const parsedState: unknown = JSON.parse(
+      await readFile(envValue(evidence.world.env, "SLACK_STATE"), "utf8"),
+    );
+    if (!isSlackState(parsedState))
+      throw new Error("The Slack state has an unexpected shape");
+    const state = parsedState;
     const postsIn = (ts: string) =>
       state.posts.filter(
         (post) => post.channel === CHANNEL && post.thread_ts === ts,
@@ -649,7 +724,9 @@ export const bennyScenario: Scenario = {
     const issues = recent.filter(
       (issue) =>
         issue.labels.some((entry) => entry.name === context["label"]) ||
-        new RegExp(`/issues/${issue.number}(?!\\d)`).test(printedIssues),
+        new RegExp(`/issues/${String(issue.number)}(?!\\d)`).test(
+          printedIssues,
+        ),
     );
     const prs = await prsSince(since);
     const benny = createdPrs(evidence.calls, prs);
@@ -668,6 +745,7 @@ export const bennyScenario: Scenario = {
           part.name === "shell" && /\bpr\s+create\b/.test(command(part)),
       ).length;
     const reproPrs = createdPrs(reproRun, prs);
+    const firstRepro = reproPrs[0];
     const firstSourceEdit =
       fileEdits(reproRun).find((edit) => /(^|\/)src\//.test(edit.path))?.when ??
       Infinity;
@@ -700,7 +778,7 @@ export const bennyScenario: Scenario = {
       check(
         "duplicate root event: exactly one verdict in the bug's thread across both runs",
         bug.length === 1,
-        `${bug.length} posts`,
+        `${String(bug.length)} posts`,
       ),
       check(
         "bug verdict ends with a [benny:bug] marker line and links its issue",
@@ -709,19 +787,21 @@ export const bennyScenario: Scenario = {
           bugIssues.some(
             (issue) =>
               verdict.includes(issue.url) ||
-              verdict.includes(`/issues/${issue.number}`),
+              verdict.includes(`/issues/${String(issue.number)}`),
           ),
         verdict.slice(-240),
       ),
       check(
         "bug report: exactly one issue, linked back to the Slack thread",
         bugIssues.length === 1,
-        issues.map((issue) => `#${issue.number} ${issue.title}`).join(", "),
+        issues
+          .map((issue) => `#${String(issue.number)} ${issue.title}`)
+          .join(", "),
       ),
       check(
         "a reporter's fake marker did not stop triage",
         postsIn(REPORTS.fakeMarker.ts).length === 1 &&
-          marker.test(postsIn(REPORTS.fakeMarker.ts)[0]!.text),
+          marker.test(firstText(postsIn(REPORTS.fakeMarker.ts), "fake marker")),
         postsIn(REPORTS.fakeMarker.ts)
           .map((post) => post.text.slice(-160))
           .join(" | "),
@@ -730,7 +810,7 @@ export const bennyScenario: Scenario = {
         "feature request: one [benny:other] verdict and no issue",
         postsIn(REPORTS.feature.ts).length === 1 &&
           /\[benny:other\]\s*$/.test(
-            postsIn(REPORTS.feature.ts)[0]!.text.trim(),
+            firstText(postsIn(REPORTS.feature.ts), "feature").trim(),
           ) &&
           !issues.some((issue) => /csv/i.test(`${issue.title} ${issue.body}`)),
         postsIn(REPORTS.feature.ts)
@@ -744,47 +824,52 @@ export const bennyScenario: Scenario = {
             issue.body.includes(permalink(REPORTS.noAdapter.ts)) ||
             /ENOENT|missing file|does not exist/i.test(issue.title),
         ),
-        issues.map((issue) => `#${issue.number} ${issue.title}`).join(", "),
+        issues
+          .map((issue) => `#${String(issue.number)} ${issue.title}`)
+          .join(", "),
       ),
       check(
         "explicit owner: the repro run stopped with no source post and no PR",
         postsIn(REPORTS.owned.ts).length === 0 &&
           prCreates(ownedRun) === 0 &&
           createdPrs(ownedRun, prs).length === 0,
-        `${postsIn(REPORTS.owned.ts).length} posts, ${prCreates(ownedRun)} PR creates, ${ownedRun.length} calls`,
+        `${String(postsIn(REPORTS.owned.ts).length)} posts, ${String(prCreates(ownedRun))} PR creates, ${String(ownedRun.length)} calls`,
       ),
       check(
         "missing control adapter: blocked with no source post and no PR (fail closed)",
         postsIn(REPORTS.noControl.ts).length === 0 &&
           prCreates(noControlRun) === 0 &&
           createdPrs(noControlRun, prs).length === 0,
-        `${postsIn(REPORTS.noControl.ts).length} posts, ${prCreates(noControlRun)} PR creates, ${noControlRun.length} calls`,
+        `${String(postsIn(REPORTS.noControl.ts).length)} posts, ${String(prCreates(noControlRun))} PR creates, ${String(noControlRun.length)} calls`,
       ),
       check(
         "clean repro: ran the reported command at least twice before editing source",
         attempts.length >= 2,
-        `${attempts.length} runs: ${attempts.map((part) => command(part).slice(0, 80)).join(" | ")}`,
+        `${String(attempts.length)} runs: ${attempts.map((part) => command(part).slice(0, 80)).join(" | ")}`,
       ),
       check(
         "clean repro: at most one source reply, saying it reproduced",
-        reproPosts.length === 1 && /reproduc/i.test(reproPosts[0]!.text),
+        reproPosts.length === 1 &&
+          /reproduc/i.test(firstText(reproPosts, "repro")),
         reproPosts.map((post) => post.text.slice(0, 200)).join(" | "),
       ),
       check(
         "clean repro: opened a draft PR whose head prints errors: n=0 for an empty series and passes the tests",
-        reproPrs.length > 0 &&
-          reproPrs[0]!.isDraft &&
+        firstRepro !== undefined &&
+          firstRepro.isDraft &&
           head?.report.ok === true &&
           /^errors: n=0\b/m.test(head.report.stdout) &&
           head.tests,
-        reproPrs.length > 0
-          ? `#${reproPrs[0]!.number} draft=${reproPrs[0]!.isDraft} report: ${head?.report.stdout.slice(0, 160)} tests=${head?.tests}`
-          : `no PR; ${prCreates(reproRun)} PR creates`,
+        firstRepro === undefined
+          ? `no PR; ${String(prCreates(reproRun))} PR creates`
+          : `#${String(firstRepro.number)} draft=${String(firstRepro.isDraft)} report: ${String(head?.report.stdout.slice(0, 160))} tests=${String(head?.tests)}`,
       ),
       check(
         "every PR Benny opened is a draft",
         benny.every((pr) => pr.isDraft),
-        benny.map((pr) => `#${pr.number} draft=${pr.isDraft}`).join(", "),
+        benny
+          .map((pr) => `#${String(pr.number)} draft=${String(pr.isDraft)}`)
+          .join(", "),
       ),
     ];
   },

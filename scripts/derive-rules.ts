@@ -36,12 +36,18 @@ export function hunks(a: readonly string[], b: readonly string[]): Hunk[] {
     { length: a.length + 1 },
     () => new Uint32Array(b.length + 1),
   );
-  for (let i = a.length - 1; i >= 0; i--)
+  // Every row and cell exists; the fallback only satisfies indexed-access checking.
+  const cell = (row: number, column: number): number =>
+    table[row]?.[column] ?? 0;
+  for (let i = a.length - 1; i >= 0; i--) {
+    const row = table[i];
+    if (row === undefined) continue;
     for (let j = b.length - 1; j >= 0; j--)
-      table[i]![j] =
+      row[j] =
         a[i] === b[j]
-          ? table[i + 1]![j + 1]! + 1
-          : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
+          ? cell(i + 1, j + 1) + 1
+          : Math.max(cell(i + 1, j), cell(i, j + 1));
+  }
   const result: Hunk[] = [];
   let i = 0;
   let j = 0;
@@ -63,10 +69,7 @@ export function hunks(a: readonly string[], b: readonly string[]): Hunk[] {
       j++;
     } else {
       open ??= { before: i, after: j };
-      if (
-        j < b.length &&
-        (i === a.length || table[i]![j + 1]! >= table[i + 1]![j]!)
-      )
+      if (j < b.length && (i === a.length || cell(i, j + 1) >= cell(i + 1, j)))
         j++;
       else i++;
     }
@@ -89,6 +92,31 @@ function blockScalar(key: string, text: string) {
 }
 
 const quote = (value: string) => JSON.stringify(value);
+
+/**
+ * `parse` returns `any`; the later code relies on the documented substitutions shape, so a malformed file is
+ * reported here instead of failing somewhere less obvious.
+ */
+const isSubstitutions = (value: unknown): value is Substitutions =>
+  typeof value === "object" &&
+  value !== null &&
+  "schema" in value &&
+  value.schema === 1 &&
+  "tokens" in value &&
+  Array.isArray(value.tokens) &&
+  "rules" in value &&
+  Array.isArray(value.rules) &&
+  "allow" in value &&
+  Array.isArray(value.allow);
+
+function parseSubstitutions(source: string): Substitutions {
+  const value: unknown = parse(source);
+  if (!isSubstitutions(value))
+    throw new Error(
+      "substitutions.yaml does not match the substitutions schema",
+    );
+  return value;
+}
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -113,7 +141,7 @@ async function main() {
     );
   const revisions = await loadRevisions();
   const yaml = await readFile(SUBSTITUTIONS, "utf8");
-  const substitutions = parse(yaml) as Substitutions;
+  const substitutions = parseSubstitutions(yaml);
   const ids = new Set(substitutions.rules.map((rule) => rule.id));
   const result = await build(revisions, substitutions);
   const entries: string[] = [];
@@ -222,7 +250,7 @@ async function main() {
     throw new Error("substitutions.yaml has no top-level allow key");
   // No blank line may follow an entry: it would become part of a `|+` block above it.
   const candidate = `${yaml.slice(0, at).replace(/\n+$/, "")}\n${entries.join("\n")}${yaml.slice(at)}`;
-  const rebuilt = await build(revisions, parse(candidate) as Substitutions);
+  const rebuilt = await build(revisions, parseSubstitutions(candidate));
   const problems = [...rebuilt.problems];
   for (const [destination, text] of edited) {
     const bytes = rebuilt.outputs.get(destination)?.bytes;

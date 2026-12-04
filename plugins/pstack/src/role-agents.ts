@@ -120,7 +120,7 @@ export class RoleAgents {
           Object.assign(info, settings);
           info.mode = "subagent";
           info.hidden = true;
-          info.description = `${base.description ?? variant.base} (pstack ${variant.role}${variant.seat ? ` seat ${String(variant.seat)}` : ""}${variant.effort ? ` at ${variant.effort}` : ""})`;
+          info.description = `${base.description ?? variant.base} (pstack ${variant.role}${typeof variant.seat === "number" ? ` seat ${String(variant.seat)}` : ""}${variant.effort ? ` at ${variant.effort}` : ""})`;
           if (variant.model)
             info.model = Model.Ref.parse(formatRef(variant.model));
           else delete info.model;

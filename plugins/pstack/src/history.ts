@@ -73,7 +73,7 @@ export function registerHistoryTool(
               })),
             );
             cursor = page.cursor.next ?? undefined;
-          } while (cursor);
+          } while (cursor !== undefined && cursor !== "");
           const sessionIDs = new Set(sessions.map((session) => session.id));
           const allRuns = await store.allRuns();
           const runs = [];

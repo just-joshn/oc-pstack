@@ -24,7 +24,20 @@
     "skipLibCheck": false,
     "noEmit": true
   },
-  "files": ["plugins/pstack/src/node-webcrypto.d.ts"],
   "include": ["**/*"],
-  "exclude": ["node_modules", "dist", ".test-dist", "coverage", ".git"]
+  "files": [
+    "plugins/pstack/src/node-webcrypto.d.ts",
+    "plugins/pstack/skills/create-skill/validate.ts",
+    "plugins/pstack/automations/benny/check-verdict.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    ".test-dist",
+    "coverage",
+    ".git",
+    "upstream/snapshot",
+    "plugins/pstack/skills",
+    "plugins/pstack/automations"
+  ]
 }

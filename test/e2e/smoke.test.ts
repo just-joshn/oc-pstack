@@ -16,7 +16,7 @@ import { admitPlaybookModel, E2E_MODEL } from "./model.ts";
 const enabled = process.env["OC_PSTACK_E2E_OPENAI"] === "1";
 let server: Server;
 
-describe("real model smoke", { skip: !enabled }, () => {
+await describe("real model smoke", { skip: !enabled }, async () => {
   beforeAll(
     async () => {
       server = await startServer({
@@ -32,31 +32,35 @@ describe("real model smoke", { skip: !enabled }, () => {
   );
 
   afterAll(async () => {
-    await server?.stop();
+    await server.stop();
   });
 
-  test("the model answers a plain prompt", { timeout: 180_000 }, async () => {
-    const session = await server.client.session.create({
-      ...at(server),
-      title: "smoke",
-    });
-    await server.client.session.prompt({
-      sessionID: session.id,
-      text: "Reply with exactly the word: ready",
-    });
-    await server.client.experimental.session.wait({ sessionID: session.id });
-    const messages = await server.client.session.context({
-      sessionID: session.id,
-    });
-    const reply = messages
-      .filter((message) => message.type === "assistant")
-      .map((message) => JSON.stringify(message.content))
-      .join(" ");
-    console.log("SMOKE REPLY", reply.slice(0, 300));
-    expect(reply.toLowerCase()).toContain("ready");
-  });
+  await test(
+    "the model answers a plain prompt",
+    { timeout: 180_000 },
+    async () => {
+      const session = await server.client.session.create({
+        ...at(server),
+        title: "smoke",
+      });
+      await server.client.session.prompt({
+        sessionID: session.id,
+        text: "Reply with exactly the word: ready",
+      });
+      await server.client.experimental.session.wait({ sessionID: session.id });
+      const messages = await server.client.session.context({
+        sessionID: session.id,
+      });
+      const reply = messages
+        .filter((message) => message.type === "assistant")
+        .map((message) => JSON.stringify(message.content))
+        .join(" ");
+      console.log("SMOKE REPLY", reply.slice(0, 300));
+      expect(reply.toLowerCase()).toContain("ready");
+    },
+  );
 
-  test(
+  await test(
     "a read-only /poteto-mode task runs on the real model",
     { timeout: 600_000 },
     async () => {

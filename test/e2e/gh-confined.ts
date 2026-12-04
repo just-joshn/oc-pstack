@@ -31,11 +31,15 @@ function refuse(reason: string): never {
 function allFlags(names: readonly string[]) {
   const values: string[] = [];
   for (let index = 0; index < args.length; index++) {
-    const arg = args[index]!;
+    const arg = args[index];
+    if (arg === undefined) continue;
     for (const name of names) {
       if (arg === name) {
         if (index + 1 >= args.length) refuse(`flag ${name} requires a value`);
-        values.push(args[++index]!);
+        index++;
+        const value = args[index];
+        if (value === undefined) refuse(`flag ${name} requires a value`);
+        values.push(value);
       } else if (arg.startsWith(`${name}=`)) {
         values.push(arg.slice(name.length + 1));
       }
@@ -56,7 +60,8 @@ function checkRepoArgs() {
   if (allFlags(["--hostname"]).length > 0) refuse("--hostname is not allowed");
   for (const arg of args) {
     const urlMatch = /github\.com[/:]([^/\s]+\/[^/\s?#]+)/i.exec(arg);
-    if (urlMatch && normalizeRepoSpec(urlMatch[1]!) !== repo)
+    const spec = urlMatch?.[1];
+    if (spec !== undefined && normalizeRepoSpec(spec) !== repo)
       refuse("GitHub URLs must target the disposable repository");
   }
   if (
@@ -103,28 +108,33 @@ function parseApiArgs(apiArgs: readonly string[]) {
   const fields: { readonly raw: boolean; readonly spec: string }[] = [];
   let method = "GET";
   for (let index = 0; index < apiArgs.length; index++) {
-    const arg = apiArgs[index]!;
+    const arg = apiArgs[index];
+    if (arg === undefined) continue;
     if (arg === "--") {
       positionals.push(...apiArgs.slice(index + 1));
       break;
     }
     const short = arg.startsWith("--") ? null : SHORT_API_FLAG.exec(arg);
+    const shortFlag = short?.[1];
     const eq = arg.indexOf("=");
-    const flagName = short
-      ? `-${short[1]}`
-      : eq === -1
-        ? arg
-        : arg.slice(0, eq);
+    const flagName =
+      shortFlag !== undefined
+        ? `-${shortFlag}`
+        : eq === -1
+          ? arg
+          : arg.slice(0, eq);
     if (flagName === "--hostname" || flagName === "--input")
       refuse(`${flagName} is not allowed with gh api`);
     if (API_VALUE_FLAGS.has(flagName)) {
-      const inline = short
-        ? short[2]
-          ? short[2].replace(/^=/, "")
-          : undefined
-        : eq === -1
-          ? undefined
-          : arg.slice(eq + 1);
+      const shortValue = short?.[2];
+      const inline =
+        short !== null
+          ? shortValue !== undefined && shortValue !== ""
+            ? shortValue.replace(/^=/, "")
+            : undefined
+          : eq === -1
+            ? undefined
+            : arg.slice(eq + 1);
       const value = inline ?? apiArgs[++index];
       if (value === undefined) refuse(`flag ${flagName} requires a value`);
       if (flagName === "-X" || flagName === "--method")
@@ -140,7 +150,10 @@ function parseApiArgs(apiArgs: readonly string[]) {
   }
   if (positionals.length !== 1)
     refuse("gh api requires exactly one endpoint argument");
-  return { endpoint: positionals[0]!, method, fields };
+  const endpoint = positionals[0];
+  if (endpoint === undefined)
+    refuse("gh api requires exactly one endpoint argument");
+  return { endpoint, method, fields };
 }
 
 const GRAPHQL_ROOT_FIELDS = new Set(["repository", "rateLimit", "__typename"]);
@@ -179,9 +192,9 @@ function graphqlTokens(query: string) {
   while (GRAPHQL_TOKEN.lastIndex < query.length) {
     const at = GRAPHQL_TOKEN.lastIndex;
     const match = GRAPHQL_TOKEN.exec(query);
-    if (!match || match.index !== at)
-      refuse("GraphQL query has unsupported syntax");
-    if (match[1]) tokens.push(match[1]);
+    if (match?.index !== at) refuse("GraphQL query has unsupported syntax");
+    const token = match[1];
+    if (token !== undefined && token !== "") tokens.push(token);
   }
   return tokens;
 }
@@ -201,13 +214,20 @@ function checkRepositoryCall(
       tokens[index + 1],
       tokens[index + 2],
     ];
-    if (!key || colon !== ":" || !value)
+    if (
+      key === undefined ||
+      key === "" ||
+      colon !== ":" ||
+      value === undefined ||
+      value === ""
+    )
       refuse("GraphQL repository() arguments must be owner and name");
-    const resolved = value.startsWith("$")
-      ? variables.get(value.slice(1))
-      : value.startsWith('"')
-        ? (JSON.parse(value) as string)
-        : undefined;
+    let resolved: string | undefined;
+    if (value.startsWith("$")) resolved = variables.get(value.slice(1));
+    else if (value.startsWith('"')) {
+      const parsed: unknown = JSON.parse(value);
+      resolved = typeof parsed === "string" ? parsed : undefined;
+    } else resolved = undefined;
     if (resolved === undefined)
       refuse(
         "GraphQL repository() arguments must be strings or supplied variables",
@@ -215,7 +235,14 @@ function checkRepositoryCall(
     named.set(key, resolved.toLowerCase());
     index += 3;
   }
-  if (named.size !== 2 || `${named.get("owner")}/${named.get("name")}` !== repo)
+  const owner = named.get("owner");
+  const name = named.get("name");
+  if (
+    named.size !== 2 ||
+    owner === undefined ||
+    name === undefined ||
+    `${owner}/${name}` !== repo
+  )
     refuse(
       "GraphQL repository() must name the disposable repository as owner and name",
     );
@@ -271,7 +298,7 @@ const ESCAPING_REST_PATH =
 function normalizeRestPath(endpoint: string) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(endpoint) || endpoint.includes("\\"))
     refuse("REST endpoint must be a relative API path");
-  const bare = endpoint.split(/[?#]/, 1)[0]!;
+  const bare = endpoint.split(/[?#]/, 1)[0] ?? "";
   let decoded: string;
   try {
     decoded = decodeURIComponent(bare);
@@ -330,6 +357,7 @@ switch (command) {
       );
     break;
   }
+  case undefined:
   default:
     refuse(`gh ${command ?? ""} is not available here`);
 }
@@ -349,6 +377,6 @@ for (const name of [
   "GH_ENTERPRISE_TOKEN",
   "GITHUB_ENTERPRISE_TOKEN",
 ])
-  delete env[name];
+  Reflect.deleteProperty(env, name);
 const result = spawnSync(realGh, forwarded, { stdio: "inherit", env });
 process.exit(result.status ?? 1);

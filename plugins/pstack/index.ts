@@ -250,8 +250,8 @@ async function setup(ctx: Plugin.Context) {
     const attachedMode = event.prompt.skills?.some(
       (skill) => skill.id === MODE_SKILL,
     );
-    if (attachedMode === true && !Boolean(event.metadata?.["pstack"]))
-      await requireTodo(ctx);
+    const attachedPstack = Boolean(event.metadata?.["pstack"]);
+    if (attachedMode === true && !attachedPstack) await requireTodo(ctx);
     if (
       event.prompt.skills?.some((skill) => pstackSkills.has(skill.id)) === true
     )

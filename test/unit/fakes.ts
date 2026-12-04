@@ -2,23 +2,44 @@ import type { Ctx } from "../../plugins/pstack/src/run-state.ts";
 
 type Json = Parameters<Ctx["storage"]["set"]>[1];
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isCtx(value: unknown): value is Ctx {
+  return (
+    isRecord(value) &&
+    isRecord(value["storage"]) &&
+    isRecord(value["session"]) &&
+    typeof value["rpc"] === "function" &&
+    isRecord(value["experimental"])
+  );
+}
+
 export class MemoryStorage {
   readonly data = new Map<string, Json>();
-  async get(key: string) {
+  get(key: string): Promise<Json | undefined> {
     const value = this.data.get(key);
-    return value === undefined ? undefined : (structuredClone(value) as Json);
+    return Promise.resolve(
+      value === undefined ? undefined : structuredClone(value),
+    );
   }
-  async set(key: string, value: Json) {
-    this.data.set(key, structuredClone(value) as Json);
+  set(key: string, value: Json): Promise<void> {
+    this.data.set(key, structuredClone(value));
+    return Promise.resolve();
   }
-  async remove(key: string) {
+  remove(key: string): Promise<void> {
     this.data.delete(key);
+    return Promise.resolve();
   }
-  async scan(options: {
+  scan(options: {
     readonly prefix: string;
     readonly after?: string;
     readonly limit?: number;
-  }) {
+  }): Promise<{
+    entries: { key: string; value: Json }[];
+    next?: string;
+  }> {
     const limit = options.limit ?? 100;
     const keys = [...this.data.keys()]
       .filter(
@@ -28,13 +49,16 @@ export class MemoryStorage {
       )
       .toSorted();
     const page = keys.slice(0, limit);
-    return {
-      entries: page.map((key) => ({
-        key,
-        value: structuredClone(this.data.get(key)) as Json,
-      })),
-      ...(keys.length > limit ? { next: page.at(-1)! } : {}),
-    };
+    const next = page.at(-1);
+    return Promise.resolve({
+      entries: page.flatMap((key) => {
+        const value = this.data.get(key);
+        return value === undefined
+          ? []
+          : [{ key, value: structuredClone(value) }];
+      }),
+      ...(keys.length > limit && next !== undefined ? { next } : {}),
+    });
   }
 }
 
@@ -86,18 +110,20 @@ export function fakeCtx(options: {
   const ctx = {
     storage: options.storage ?? new MemoryStorage(),
     session: {
-      get: async ({ sessionID }: { sessionID: string }) => {
+      get: ({ sessionID }: { sessionID: string }) => {
         const session = sessions.get(sessionID);
         if (!session)
-          throw Object.assign(new Error(`Session not found: ${sessionID}`), {
-            _tag: "SessionNotFoundError",
-            sessionID,
-          });
-        return session;
+          return Promise.reject(
+            Object.assign(new Error(`Session not found: ${sessionID}`), {
+              _tag: "SessionNotFoundError",
+              sessionID,
+            }),
+          );
+        return Promise.resolve(session);
       },
-      context: async ({ sessionID }: { sessionID: string }) =>
-        messages[sessionID] ?? [],
-      synthetic: async (input: {
+      context: ({ sessionID }: { sessionID: string }) =>
+        Promise.resolve(messages[sessionID] ?? []),
+      synthetic: (input: {
         sessionID: string;
         text: string;
         metadata?: Record<string, unknown>;
@@ -108,31 +134,36 @@ export function fakeCtx(options: {
           text: input.text,
           ...(input.metadata ? { metadata: input.metadata } : {}),
         });
+        return Promise.resolve();
       },
     },
     rpc: () => ({
-      get: async ({ sessionID }: { sessionID: string }) =>
-        options.goals?.[sessionID] ?? null,
+      get: ({ sessionID }: { sessionID: string }) =>
+        Promise.resolve(options.goals?.[sessionID] ?? null),
     }),
     experimental: {
       automation: {
-        list: async ({ sessionID }: { sessionID?: string }) =>
-          automations.filter(
-            (automation) =>
-              sessionID === undefined || automation.sessionID === sessionID,
+        list: ({ sessionID }: { sessionID?: string }) =>
+          Promise.resolve(
+            automations.filter(
+              (automation) =>
+                sessionID === undefined || automation.sessionID === sessionID,
+            ),
           ),
-        delete: async ({ automationID }: { automationID: string }) => {
+        delete: ({ automationID }: { automationID: string }) => {
           deleted.push(automationID);
           const index = automations.findIndex(
             (automation) => automation.id === automationID,
           );
           if (index !== -1) automations.splice(index, 1);
+          return Promise.resolve();
         },
       },
     },
   };
+  if (!isCtx(ctx)) throw new Error("fakeCtx did not build a context");
   return {
-    ctx: ctx as unknown as Ctx,
+    ctx,
     sessions,
     messages,
     synthetic,

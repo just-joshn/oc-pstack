@@ -7,13 +7,13 @@ import {
   relayMessageID,
 } from "../../plugins/pstack/src/workers.ts";
 
-test("a pre-recorded session ID has OpenCode's descending layout, so a retry adopts the same session", () => {
+await test("a pre-recorded session ID has OpenCode's descending layout, so a retry adopts the same session", () => {
   const first = newSessionID();
   expect(first).toMatch(/^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/);
   expect(newSessionID()).not.toBe(first);
 });
 
-test("a relayed report's message ID is derived from its event, so every observer computes the same one", () => {
+await test("a relayed report's message ID is derived from its event, so every observer computes the same one", () => {
   const id = relayMessageID(1_796_000_000_000, "run_a:ses_w:evt_1");
   expect(id).toMatch(/^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$/);
   expect(relayMessageID(1_796_000_000_000, "run_a:ses_w:evt_1")).toBe(id);
@@ -23,7 +23,7 @@ test("a relayed report's message ID is derived from its event, so every observer
   );
 });
 
-test("options keep only well-formed hosts, and the depth defaults to OpenCode's own default of one", () => {
+await test("options keep only well-formed hosts, and the depth defaults to OpenCode's own default of one", () => {
   expect(parseWorkerOptions({})).toEqual({ hosts: [], subagentDepth: 1 });
   expect(
     parseWorkerOptions({
@@ -54,7 +54,7 @@ test("options keep only well-formed hosts, and the depth defaults to OpenCode's 
     expect(parseWorkerOptions({ subagent_depth: depth }).subagentDepth).toBe(1);
 });
 
-test("a worker's report is its last assistant text", () => {
+await test("a worker's report is its last assistant text", () => {
   expect(
     lastReply([
       { type: "assistant", content: [{ type: "text", text: "first" }] },

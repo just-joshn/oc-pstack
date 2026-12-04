@@ -14,6 +14,11 @@ const outbox = process.env["MCP_EVENTS_OUTBOX"] ?? "";
 const logFile = process.env["MCP_EVENTS_LOG"] ?? "";
 const SUBSCRIPTION = "io.modelcontextprotocol/subscriptionId";
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isId = (value: unknown): value is Id =>
+  typeof value === "string" || typeof value === "number";
+
 type Id = string | number;
 interface Message {
   readonly jsonrpc: "2.0";
@@ -87,17 +92,19 @@ setInterval(() => {
   if (!outbox || !existsSync(outbox)) return;
   const lines = readFileSync(outbox, "utf8").split("\n").filter(Boolean);
   for (const line of lines.slice(consumed)) {
-    const entry = JSON.parse(line) as {
-      name: string;
-      eventId: string;
-      data?: unknown;
-    };
+    const entry: unknown = JSON.parse(line);
+    if (
+      !isRecord(entry) ||
+      typeof entry["name"] !== "string" ||
+      typeof entry["eventId"] !== "string"
+    )
+      throw new Error(`The outbox line is not an event: ${line}`);
     const event = {
-      name: entry.name,
-      eventId: entry.eventId,
+      name: entry["name"],
+      eventId: entry["eventId"],
       timestamp: new Date().toISOString(),
-      data: entry.data ?? {},
-      cursor: `c${emitted.length + 1}`,
+      data: entry["data"] ?? {},
+      cursor: `c${String(emitted.length + 1)}`,
     };
     emitted.push(event);
     log({ emitted: event.eventId });
@@ -110,7 +117,7 @@ setInterval(() => {
 setInterval(() => {
   for (const id of streams.keys())
     notify("notifications/events/heartbeat", id, {
-      cursor: `c${emitted.length}`,
+      cursor: `c${String(emitted.length)}`,
     });
 }, 5_000);
 
@@ -123,7 +130,7 @@ function handle(message: Message) {
     params,
   });
   if (message.method === "notifications/cancelled") {
-    streams.delete(params["requestId"] as Id);
+    if (isId(params["requestId"])) streams.delete(params["requestId"]);
     return;
   }
   if (message.id === undefined || message.method === undefined) return;
@@ -170,7 +177,10 @@ function handle(message: Message) {
           ? Number(params["cursor"].slice(1))
           : emitted.length;
       notify("notifications/events/active", id, {
-        cursor: params["cursor"] ?? `c${emitted.length}`,
+        cursor:
+          typeof params["cursor"] === "string"
+            ? params["cursor"]
+            : `c${String(emitted.length)}`,
         truncated: false,
         heartbeatMs: 30_000,
       });
@@ -192,7 +202,20 @@ process.stdin.on("data", (chunk: string) => {
   while (newline !== -1) {
     const line = buffer.slice(0, newline).trim();
     buffer = buffer.slice(newline + 1);
-    if (line) handle(JSON.parse(line) as Message);
+    if (line) {
+      const value: unknown = JSON.parse(line);
+      if (!isRecord(value) || value["jsonrpc"] !== "2.0")
+        throw new Error(`The request is not a JSON-RPC message: ${line}`);
+      const id = value["id"];
+      const method = value["method"];
+      const params = value["params"];
+      handle({
+        jsonrpc: "2.0",
+        ...(isId(id) ? { id } : {}),
+        ...(typeof method === "string" ? { method } : {}),
+        ...(isRecord(params) ? { params } : {}),
+      });
+    }
     newline = buffer.indexOf("\n");
   }
 });

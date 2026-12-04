@@ -5,7 +5,11 @@ import type {
   SessionContext,
   SessionPrompt,
 } from "@opencode/plugin/promise/session";
-import type { ToolContext } from "@opencode/plugin/promise/tool";
+import { CallID, type ToolContext } from "@opencode/plugin/promise/tool";
+import { Agent } from "@opencode/schema/agent";
+import { Model } from "@opencode/schema/model";
+import { Session } from "@opencode/schema/session";
+import { SessionMessage } from "@opencode/schema/session-message";
 import { Effect } from "effect";
 import {
   Continuation,
@@ -13,6 +17,61 @@ import {
 } from "../../plugins/pstack/src/continuation.ts";
 import { RunStore } from "../../plugins/pstack/src/run-state.ts";
 import { type FakeMessage, fakeCtx, MemoryStorage } from "./fakes.ts";
+
+function item<T>(items: readonly T[], index: number): T {
+  const value = items[index];
+  if (value === undefined) throw new Error(`Missing item ${String(index)}`);
+  return value;
+}
+
+function sessionMessages(
+  messages: Record<string, FakeMessage[]>,
+  sessionID: string,
+): FakeMessage[] {
+  const list = messages[sessionID];
+  if (list === undefined)
+    throw new Error(`No messages recorded for ${sessionID}`);
+  return list;
+}
+
+type ContextMessage = SessionContext["messages"][number];
+
+/** `SessionRequestMessage` adds read-only metadata to a message class instance. */
+function userMessage(
+  text: string,
+  metadata?: Record<string, unknown>,
+): ContextMessage {
+  const message = Message.user(text);
+  return metadata === undefined
+    ? message
+    : Object.assign(message, { metadata });
+}
+
+function sessionContext(fields: {
+  readonly sessionID: SessionContext["sessionID"];
+  readonly messages: SessionContext["messages"];
+  readonly tools: SessionContext["tools"];
+}): SessionContext {
+  return {
+    ...fields,
+    agent: Agent.ID.make("build"),
+    model: Model.Ref.parse("openai/test"),
+    system: [],
+    options: {},
+  };
+}
+
+function toolContext(call: ToolContext["tool"]["call"]): ToolContext {
+  return {
+    sessionID: Session.ID.make("ses_owner"),
+    agent: Agent.ID.make("build"),
+    messageID: SessionMessage.ID.make("msg_tool"),
+    id: CallID.make("call_tool"),
+    signal: new AbortController().signal,
+    progress: () => Promise.resolve(),
+    tool: { call },
+  };
+}
 
 async function setup(
   options: {
@@ -29,15 +88,19 @@ async function setup(
     phase: "verify",
   });
   await store.putMode("ses_owner", { mode: "one-shot", runID: created.id });
-  const run = (await store.updateRun(created.id, (current) => ({
+  const updated = await store.updateRun(created.id, (current) => ({
     ...current,
     wake: { ...current.wake, idle: options.armed ?? true },
-  })))!;
+  }));
+  if (updated === undefined) throw new Error("The run was not created.");
+  const run = updated;
   const fake = fakeCtx({
     storage,
     sessions: [{ id: "ses_owner" }],
     messages: { ses_owner: options.messages ?? [] },
-    ...(options.goal ? { goals: { ses_owner: { status: options.goal } } } : {}),
+    ...(options.goal !== undefined
+      ? { goals: { ses_owner: { status: options.goal } } }
+      : {}),
     automations: [
       {
         id: "aut_a",
@@ -64,52 +127,55 @@ const textRound: FakeMessage = {
   content: [{ type: "text" }],
 };
 
-test("an armed run gets one continuation per state transition", async () => {
+await test("an armed run gets one continuation per state transition", async () => {
   const { continuation, synthetic, store, run, messages } = await setup();
   await Promise.all([
     continuation.idle("ses_owner", []),
     continuation.idle("ses_owner", []),
   ]);
   expect(synthetic).toHaveLength(1);
-  expect(synthetic[0]!.text).toBe(
+  expect(item(synthetic, 0).text).toBe(
     continuationText({ ...run, wake: { ...run.wake, round: 1 } }),
   );
-  expect(synthetic[0]!.metadata).toMatchObject({
+  expect(item(synthetic, 0).metadata).toMatchObject({
     source: "pstack",
     runID: run.id,
     round: 1,
   });
 
-  messages["ses_owner"]!.push(textRound);
+  sessionMessages(messages, "ses_owner").push(textRound);
   await continuation.idle("ses_owner", []);
   expect(synthetic).toHaveLength(1);
   expect((await store.getRun(run.id))?.wake.quiet).toContain(
     "made no tool call",
   );
 
-  messages["ses_owner"]!.push(toolRound);
+  sessionMessages(messages, "ses_owner").push(toolRound);
   await continuation.idle("ses_owner", []);
   expect(synthetic).toHaveLength(2);
   expect((await store.getRun(run.id))?.wake.round).toBe(2);
 });
 
-test("a quiet run continues after new user input or a worker report, even when the reply is text only", async () => {
+await test("a quiet run continues after new user input or a worker report, even when the reply is text only", async () => {
   const { continuation, synthetic, store, run, messages } = await setup();
   await continuation.idle("ses_owner", []);
-  messages["ses_owner"]!.push(textRound);
+  sessionMessages(messages, "ses_owner").push(textRound);
   await continuation.idle("ses_owner", []);
   expect((await store.getRun(run.id))?.wake.quiet).toContain(
     "made no tool call",
   );
 
-  messages["ses_owner"]!.push({ type: "user", text: "keep going" }, textRound);
+  sessionMessages(messages, "ses_owner").push(
+    { type: "user", text: "keep going" },
+    textRound,
+  );
   await continuation.idle("ses_owner", []);
   expect(synthetic).toHaveLength(2);
 
-  messages["ses_owner"]!.push(textRound);
+  sessionMessages(messages, "ses_owner").push(textRound);
   await continuation.idle("ses_owner", []);
   expect(synthetic).toHaveLength(2);
-  messages["ses_owner"]!.push(
+  sessionMessages(messages, "ses_owner").push(
     {
       type: "synthetic",
       text: "<pstack-worker-result>",
@@ -122,7 +188,7 @@ test("a quiet run continues after new user input or a worker report, even when t
   expect((await store.getRun(run.id))?.wake.round).toBe(3);
 });
 
-test("nothing is admitted while the session's own work will wake it, or an unlinked worker will report", async () => {
+await test("nothing is admitted while the session's own work will wake it, or an unlinked worker will report", async () => {
   const own = await setup();
   await own.continuation.idle("ses_owner", [
     { kind: "shell", sessionID: "ses_owner" },
@@ -152,7 +218,7 @@ test("nothing is admitted while the session's own work will wake it, or an unlin
   expect(unlinked.synthetic).toHaveLength(0);
 });
 
-test("an unarmed, closed or foreign run is never continued, and an active /goal takes precedence", async () => {
+await test("an unarmed, closed or foreign run is never continued, and an active /goal takes precedence", async () => {
   const unarmed = await setup({ armed: false });
   await unarmed.continuation.idle("ses_owner", []);
   expect(unarmed.synthetic).toHaveLength(0);
@@ -177,13 +243,15 @@ test("an unarmed, closed or foreign run is never continued, and an active /goal 
   expect(pausedGoal.synthetic).toHaveLength(1);
 });
 
-test("closing a run deletes its recorded automations and disarms its idle wake", async () => {
+await test("closing a run deletes its recorded automations and disarms its idle wake", async () => {
   const { continuation, store, run, deleted, automations } = await setup();
   await continuation.record(run, "aut_a", "heartbeat");
   await expect(
     continuation.record(run, "aut_missing", "ghost"),
   ).rejects.toThrow("No automation aut_missing owned by this session");
-  await continuation.disarm((await store.getRun(run.id))!, "run complete");
+  const stored = await store.getRun(run.id);
+  if (stored === undefined) throw new Error("The run is missing.");
+  await continuation.disarm(stored, "run complete");
   expect(deleted).toEqual(["aut_a"]);
   expect(automations).toEqual([]);
   expect(await store.listAutomations(run.id)).toMatchObject([
@@ -192,15 +260,15 @@ test("closing a run deletes its recorded automations and disarms its idle wake",
   expect((await store.getRun(run.id))?.wake.idle).toBe(false);
 });
 
-test(
+await test(
   "a native wake already queued before a hold cannot cause a tool call",
   { timeout: 10_000 },
   async () => {
     const { continuation, store, run } = await setup();
     await continuation.record(run, "aut_a", "heartbeat");
     const native = (): SessionPrompt => ({
-      sessionID: "ses_owner" as SessionPrompt["sessionID"],
-      messageID: "msg_native" as SessionPrompt["messageID"],
+      sessionID: Session.ID.make("ses_owner"),
+      messageID: SessionMessage.ID.make("msg_native"),
       delivery: "steer",
       metadata: { automation: { id: "aut_a" } },
       prompt: { text: "Check CI." },
@@ -215,18 +283,13 @@ test(
       automationID: "aut_a",
     });
     const turn = () =>
-      ({
-        sessionID: "ses_owner",
-        messages: [
-          {
-            ...Message.user("Work forward from this tick."),
-            metadata,
-          },
-        ],
+      sessionContext({
+        sessionID: Session.ID.make("ses_owner"),
+        messages: [userMessage("Work forward from this tick.", metadata)],
         tools: {
           shell: { description: "Run shell", input: { type: "object" } },
         },
-      }) as unknown as SessionContext;
+      });
     const active = turn();
     await continuation.checkQueuedWake(active);
     expect(Object.keys(active.tools)).toEqual(["shell"]);
@@ -247,24 +310,19 @@ test(
   },
 );
 
-test("a native timer deleted outside pstack does not block a replacement", async () => {
+await test("a native timer deleted outside pstack does not block a replacement", async () => {
   const { continuation, ctx, store, run, automations } = await setup();
   await continuation.record(run, "aut_a", "old timer");
   await ctx.experimental.automation.delete({ automationID: "aut_a" });
-  const context = {
-    signal: new AbortController().signal,
-    tool: {
-      call: () => {
-        automations.push({
-          id: "aut_replacement",
-          sessionID: "ses_owner",
-          trigger: { type: "every" },
-          action: { type: "prompt", to: { session: "ses_owner" } },
-        });
-        return Effect.succeed({ output: { id: "aut_replacement" } });
-      },
-    },
-  } as unknown as ToolContext;
+  const context = toolContext(() => {
+    automations.push({
+      id: "aut_replacement",
+      sessionID: "ses_owner",
+      trigger: { type: "every" },
+      action: { type: "prompt", to: { session: "ses_owner" } },
+    });
+    return Effect.succeed({ output: { id: "aut_replacement" } });
+  });
   await continuation.schedule(
     run,
     {
@@ -293,38 +351,33 @@ test("a native timer deleted outside pstack does not block a replacement", async
   ]);
 });
 
-test("a wake that cannot be recorded is deleted, and a failed delete is reported with the original error", async () => {
+await test("a wake that cannot be recorded is deleted, and a failed delete is reported with the original error", async () => {
   const { continuation, ctx, run, automations } = await setup();
-  const context = {
-    signal: new AbortController().signal,
-    tool: {
-      call: () => {
-        automations.push({
-          id: "aut_stray",
-          sessionID: "ses_owner",
-          trigger: { type: "every" },
-          action: { type: "prompt", to: { session: "ses_elsewhere" } },
-        });
-        return Effect.succeed({ output: { id: "aut_stray" } });
-      },
-    },
-  } as unknown as ToolContext;
+  const context = toolContext(() => {
+    automations.push({
+      id: "aut_stray",
+      sessionID: "ses_owner",
+      trigger: { type: "every" },
+      action: { type: "prompt", to: { session: "ses_elsewhere" } },
+    });
+    return Effect.succeed({ output: { id: "aut_stray" } });
+  });
   const input = {
     action: "schedule",
     trigger: { type: "every", every: "1 hour" },
     purpose: "stray",
   } as const;
   const deleteAutomation = ctx.experimental.automation.delete;
-  ctx.experimental.automation.delete = async () => {
-    throw new Error("backend unavailable");
-  };
+  ctx.experimental.automation.delete = () =>
+    Promise.reject(new Error("backend unavailable"));
   const failure = await continuation.schedule(run, input, context).then(
     () => undefined,
     (error: unknown) => error,
   );
   expect(failure).toBeInstanceOf(AggregateError);
-  expect((failure as Error).message).toContain("original owner session");
-  expect((failure as Error).message).toContain(
+  if (!(failure instanceof Error)) throw new Error("Expected an Error.");
+  expect(failure.message).toContain("original owner session");
+  expect(failure.message).toContain(
     "aut_stray could not be deleted either (backend unavailable)",
   );
 
@@ -334,13 +387,12 @@ test("a wake that cannot be recorded is deleted, and a failed delete is reported
   );
 });
 
-test("deletion stops the run and its workers even when deleting a wake fails", async () => {
+await test("deletion stops the run and its workers even when deleting a wake fails", async () => {
   const { continuation, ctx, store, run } = await setup();
   await continuation.record(run, "aut_a", "heartbeat");
   const deleteAutomation = ctx.experimental.automation.delete;
-  ctx.experimental.automation.delete = async () => {
-    throw new Error("backend unavailable");
-  };
+  ctx.experimental.automation.delete = () =>
+    Promise.reject(new Error("backend unavailable"));
   const stopped: string[] = [];
   const cleanup = new Continuation(ctx, store, async (record) => {
     expect((await store.getRun(record.id))?.status).toBe("stopped");
@@ -369,7 +421,7 @@ test("deletion stops the run and its workers even when deleting a wake fails", a
   ).toBeUndefined();
 });
 
-test(
+await test(
   "a continuation round that has started keeps its steps and tools after its run closes or its wake turns off",
   { timeout: 10_000 },
   async () => {
@@ -390,16 +442,13 @@ test(
       }),
     ];
     const round = (wake: Record<string, unknown>) =>
-      ({
-        sessionID: "ses_owner",
-        messages: [
-          { ...Message.user("Work forward from this tick."), metadata: wake },
-          ...steps,
-        ],
+      sessionContext({
+        sessionID: Session.ID.make("ses_owner"),
+        messages: [userMessage("Work forward from this tick.", wake), ...steps],
         tools: {
           shell: { description: "Run shell", input: { type: "object" } },
         },
-      }) as unknown as SessionContext;
+      });
 
     const timer = await setup();
     await timer.continuation.record(timer.run, "aut_a", "heartbeat");
@@ -410,7 +459,8 @@ test(
       ...current,
       status: "complete",
     }));
-    await timer.continuation.disarm(completed!, "run complete");
+    if (completed === undefined) throw new Error("The run is missing.");
+    await timer.continuation.disarm(completed, "run complete");
     const before = JSON.stringify(ticked.messages);
     await timer.continuation.checkQueuedWake(ticked);
     expect(JSON.stringify(ticked.messages)).toBe(before);
@@ -428,7 +478,7 @@ test(
   },
 );
 
-test("the continuation names the run, its goal, predicate and phase, and pstack's own stop rules", () => {
+await test("the continuation names the run, its goal, predicate and phase, and pstack's own stop rules", () => {
   const text = continuationText({
     id: "run_x",
     sessionID: "ses_owner",
@@ -462,12 +512,12 @@ test("the continuation names the run, its goal, predicate and phase, and pstack'
   expect(text.endsWith("</pstack-continuation>")).toBe(true);
 });
 
-test("only an admitted timer tick blocks overlap, until that tick's execution settles", async () => {
+await test("only an admitted timer tick blocks overlap, until that tick's execution settles", async () => {
   const { continuation, run } = await setup();
   await continuation.record(run, "aut_a", "heartbeat");
   const wake = (id: string): SessionPrompt => ({
-    sessionID: "ses_owner" as SessionPrompt["sessionID"],
-    messageID: id as SessionPrompt["messageID"],
+    sessionID: Session.ID.make("ses_owner"),
+    messageID: SessionMessage.ID.make(id),
     delivery: "steer",
     metadata: { automation: { id: "aut_a" } },
     prompt: { text: `pstack wake ${run.id}\nCheck status.` },
@@ -498,12 +548,12 @@ test("only an admitted timer tick blocks overlap, until that tick's execution se
   ).resolves.toBeUndefined();
 });
 
-test("a racing duplicate that reached the native inbox cannot act after the original tick settles", async () => {
+await test("a racing duplicate that reached the native inbox cannot act after the original tick settles", async () => {
   const { continuation, run } = await setup();
   await continuation.record(run, "aut_a", "heartbeat");
   const tick = (id: string): SessionPrompt => ({
-    sessionID: "ses_owner" as SessionPrompt["sessionID"],
-    messageID: id as SessionPrompt["messageID"],
+    sessionID: Session.ID.make("ses_owner"),
+    messageID: SessionMessage.ID.make(id),
     delivery: "queue",
     metadata: { automation: { id: "aut_a" } },
     prompt: { text: "Check CI." },
@@ -522,31 +572,30 @@ test("a racing duplicate that reached the native inbox cannot act after the orig
   );
   continuation.wakeDelivered(first.sessionID, first.messageID);
   continuation.sessionSettled(first.sessionID);
-  const turn = {
+  const turn = sessionContext({
     sessionID: overlap.sessionID,
-    messages: [{ ...Message.user("Check CI."), metadata: overlap.metadata }],
+    messages: [userMessage("Check CI.", overlap.metadata)],
     tools: { shell: { description: "Run shell", input: { type: "object" } } },
-  } as unknown as SessionContext;
+  });
   await continuation.checkQueuedWake(turn);
   expect(turn.tools).toEqual({});
   expect(JSON.stringify(turn.messages)).not.toContain("Check CI.");
 });
 
-test("a cancelled wake does not disable an operator request in the same model turn", async () => {
+await test("a cancelled wake does not disable an operator request in the same model turn", async () => {
   const { continuation, store, run } = await setup();
   await continuation.record(run, "aut_a", "heartbeat");
   await store.updateRun(run.id, (current) => ({ ...current, status: "held" }));
-  const turn = {
-    sessionID: "ses_owner",
+  const turn = sessionContext({
+    sessionID: Session.ID.make("ses_owner"),
     messages: [
-      {
-        ...Message.user("Queued timer tick"),
-        metadata: { "pstack-wake": { runID: run.id, automationID: "aut_a" } },
-      },
+      userMessage("Queued timer tick", {
+        "pstack-wake": { runID: run.id, automationID: "aut_a" },
+      }),
       Message.user("Run the check requested by the operator."),
     ],
     tools: { shell: { description: "Run shell", input: { type: "object" } } },
-  } as unknown as SessionContext;
+  });
   await continuation.checkQueuedWake(turn);
   expect(Object.keys(turn.tools)).toEqual(["shell"]);
   expect(turn.messages).toEqual([
@@ -554,19 +603,20 @@ test("a cancelled wake does not disable an operator request in the same model tu
   ]);
 });
 
-test("reconcile leaves active runs intact on transient session lookup errors and goalActive propagates unexpected RPC errors", async () => {
+await test("reconcile leaves active runs intact on transient session lookup errors and goalActive propagates unexpected RPC errors", async () => {
   const { ctx, continuation, store, run } = await setup({ armed: true });
-  ctx.session.get = async () => {
-    throw new Error("temporary storage outage");
-  };
+  ctx.session.get = () => Promise.reject(new Error("temporary storage outage"));
   await continuation.reconcile();
   expect((await store.getRun(run.id))?.status).toBe("active");
 
   Object.assign(ctx, {
     rpc: () => ({
-      get: async () => {
-        throw { type: "rpc.unavailable", message: "RPC is unavailable" };
-      },
+      get: () =>
+        Promise.reject(
+          Object.assign(new Error("RPC is unavailable"), {
+            type: "rpc.unavailable",
+          }),
+        ),
     }),
   });
   await continuation.idle("ses_owner", []);
@@ -575,9 +625,7 @@ test("reconcile leaves active runs intact on transient session lookup errors and
   const rpcFailure = new Error("unexpected RPC transport failure");
   Object.assign(ctx, {
     rpc: () => ({
-      get: async () => {
-        throw rpcFailure;
-      },
+      get: () => Promise.reject(rpcFailure),
     }),
   });
   await expect(continuation.idle("ses_owner", [])).rejects.toBe(rpcFailure);

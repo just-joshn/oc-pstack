@@ -1,14 +1,20 @@
 import { test } from "node:test";
 import { expect } from "expect";
-import type { ToolContext } from "@opencode/plugin/promise/tool";
+import { Agent, Session, SessionMessage, Worktree } from "@opencode/schema";
+import {
+  CallID,
+  Error as ToolError,
+  type ToolContext,
+  type ToolEditor,
+} from "@opencode/plugin/promise/tool";
+import { DateTime, Effect } from "effect";
 import { registerHistoryTool } from "../../plugins/pstack/src/history.ts";
 import {
   RunStore,
-  type Ctx,
   type WorkerRecord,
 } from "../../plugins/pstack/src/run-state.ts";
-import type { Workers } from "../../plugins/pstack/src/workers.ts";
-import { MemoryStorage } from "./fakes.ts";
+import { Workers } from "../../plugins/pstack/src/workers.ts";
+import { fakeCtx, type FakeSession, MemoryStorage } from "./fakes.ts";
 
 type HistoryExecute = (
   input: {
@@ -20,20 +26,62 @@ type HistoryExecute = (
   context: ToolContext,
 ) => Promise<{ content: string }>;
 
-const sessionNotFound = (sessionID: string) =>
-  Object.assign(new Error(`Session not found: ${sessionID}`), {
-    _tag: "SessionNotFoundError",
-    sessionID,
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const toolContext = (sessionID: string): ToolContext => ({
+  sessionID: Session.ID.make(sessionID),
+  agent: Agent.ID.make("general"),
+  messageID: SessionMessage.ID.make("msg_1"),
+  id: CallID.make("call_1"),
+  signal: new AbortController().signal,
+  progress: () => Promise.resolve(),
+  tool: {
+    call: () => Effect.fail(new ToolError({ message: "not used" })),
+  },
+});
+
+interface SessionRecord {
+  readonly id: string;
+  readonly projectID: string;
+  readonly directory: string;
+  readonly parentID?: string;
+}
+
+const sessionInfo = (session: SessionRecord): Session.Info =>
+  Session.Info.make({
+    id: Session.ID.make(session.id),
+    projectID: Session.Info.fields.projectID.make(session.projectID),
+    ...(session.parentID === undefined
+      ? {}
+      : { parentID: Session.ID.make(session.parentID) }),
+    title: session.id,
+    cost: Session.Info.fields.cost.make(0),
+    tokens: Session.Info.fields.tokens.make({
+      input: 0,
+      output: 0,
+      reasoning: 0,
+      cache: { read: 0, write: 0 },
+    }),
+    time: Session.Info.fields.time.make({
+      created: DateTime.makeUnsafe(1),
+      updated: DateTime.makeUnsafe(1),
+    }),
+    location: Session.Info.fields.location.make({
+      directory: Session.Info.fields.location.fields.directory.make(
+        session.directory,
+      ),
+    }),
   });
 
-const toolContext = (sessionID: string): ToolContext =>
-  ({
-    sessionID,
-    agent: "general",
-    messageID: "msg_1",
-    id: "call_1",
-    abort: new AbortController().signal,
-  }) as unknown as ToolContext;
+const worktreeInfo = (directory: string): Worktree.Info =>
+  Worktree.Info.make({
+    directory: Worktree.Info.fields.directory.make(directory),
+  });
+
+type RegisteredTool = ReturnType<ToolEditor["list"]>[number];
+const isRegisteredTool = (value: unknown): value is RegisteredTool =>
+  isRecord(value) && typeof value["execute"] === "function";
 
 const workerRecord = (
   runID: string,
@@ -56,85 +104,100 @@ const workerRecord = (
 });
 
 async function setupHistory(options: {
-  readonly sessions: Record<
-    string,
-    { id: string; projectID: string; directory: string; parentID?: string }
-  >;
-  readonly onSessionGet?: (sessionID: string) => Promise<never> | undefined;
-  readonly remoteContext?: (worker: WorkerRecord) => Promise<unknown>;
+  readonly sessions: Record<string, SessionRecord>;
+  readonly onSessionGet?: (sessionID: string) => Promise<unknown> | undefined;
 }) {
   const storage = new MemoryStorage();
   const store = new RunStore(storage);
-  let execute!: HistoryExecute;
-  const ctx = {
+  let registered: unknown;
+  const base = fakeCtx({
     storage,
-    permission: { assert: async () => {} },
+    sessions: Object.values(options.sessions).map(
+      (session): FakeSession & { readonly projectID: string } => ({
+        id: session.id,
+        projectID: session.projectID,
+        ...(session.parentID === undefined
+          ? {}
+          : { parentID: session.parentID }),
+        location: { directory: session.directory },
+      }),
+    ),
+  });
+  const baseSession = base.ctx.session;
+  const ctx = Object.assign(base.ctx, {
+    permission: {
+      ...base.ctx.permission,
+      assert: () => Promise.resolve(),
+    },
     worktree: {
-      refresh: async () => {},
-      list: async () => [{ directory: "/repo" }, { directory: "/repo/wt" }],
+      ...base.ctx.worktree,
+      refresh: () => Promise.resolve(),
+      list: () =>
+        Promise.resolve(
+          ["/repo", "/repo/wt"].map((directory) => worktreeInfo(directory)),
+        ),
     },
     session: {
-      list: async () => ({
-        data: Object.values(options.sessions).map((session) => ({
-          id: session.id,
-          title: session.id,
-          projectID: session.projectID,
-          parentID: session.parentID,
-          location: { directory: session.directory },
-          time: { created: 1, updated: 1 },
-        })),
-        cursor: { next: null },
-      }),
+      ...baseSession,
+      list: () =>
+        Promise.resolve({
+          data: Object.values(options.sessions).map(sessionInfo),
+          cursor: { next: null },
+        }),
       get: async ({ sessionID }: { sessionID: string }) => {
         const override = options.onSessionGet?.(sessionID);
-        if (override) return override;
-        const session = options.sessions[sessionID];
-        if (!session) throw sessionNotFound(sessionID);
-        return {
-          id: session.id,
-          projectID: session.projectID,
-          parentID: session.parentID,
-          location: { directory: session.directory },
-        };
+        if (override !== undefined) await override;
+        return baseSession.get({ sessionID });
       },
-      context: async () => [{ type: "user", text: "hi" }],
+      context: () => Promise.resolve([]),
     },
     tool: {
-      transform: async (
-        cb: (editor: {
-          add: (tool: { execute: HistoryExecute }) => void;
-        }) => void,
-      ) => {
+      ...base.ctx.tool,
+      transform: (cb: (editor: ToolEditor) => void) => {
         cb({
+          list: () => [],
+          get: () => undefined,
+          namespace: () => undefined,
           add: (tool) => {
-            execute = tool.execute;
+            registered = tool;
           },
+          update: () => undefined,
+          remove: () => undefined,
         });
+        return Promise.resolve({ dispose: () => Promise.resolve() });
       },
     },
+  });
+  const workers = new Workers(ctx, {
+    store,
+    options: { hosts: [], subagentDepth: 1 },
+    ensureRun: () => Promise.reject(new Error("not used")),
+    location: () => Promise.reject(new Error("not used")),
+  });
+  await registerHistoryTool(ctx, store, workers);
+  const execute: HistoryExecute = async (input, context) => {
+    if (!isRegisteredTool(registered))
+      throw new Error("The history tool did not register.");
+    const result = await registered.execute(input, context);
+    return {
+      content:
+        typeof result.content === "string"
+          ? result.content
+          : JSON.stringify(result.content ?? ""),
+    };
   };
-  const workers = {
-    remoteContext:
-      options.remoteContext ?? (async () => [{ type: "user", text: "remote" }]),
-  } as unknown as Workers;
-  await registerHistoryTool(ctx as unknown as Ctx, store, workers);
   return { store, execute };
 }
 
-test("worktrees skips runs whose owner is confirmed SessionNotFoundError and includes project runs", async () => {
+await test("worktrees skips runs whose owner is confirmed SessionNotFoundError and includes project runs", async () => {
   const { store, execute } = await setupHistory({
     sessions: {
       ses_caller: { id: "ses_caller", projectID: "proj_1", directory: "/repo" },
-    },
-    onSessionGet: (sessionID) => {
-      if (sessionID === "ses_archived") {
-        return Promise.resolve({
-          id: "ses_archived",
-          projectID: "proj_1",
-          location: { directory: "/repo" },
-        }) as unknown as Promise<never>;
-      }
-      return undefined;
+      ses_archived: {
+        id: "ses_archived",
+        projectID: "proj_1",
+        directory: "/repo",
+      },
     },
   });
   const archivedRun = await store.createRun("ses_archived");
@@ -150,11 +213,19 @@ test("worktrees skips runs whose owner is confirmed SessionNotFoundError and inc
     { action: "worktrees" },
     toolContext("ses_caller"),
   );
-  const payload = JSON.parse(result.content) as { workers: { id: string }[] };
-  expect(payload.workers.map((entry) => entry.id)).toEqual(["ses_worker_live"]);
+  const payload: unknown = JSON.parse(result.content);
+  const workers =
+    isRecord(payload) && Array.isArray(payload["workers"])
+      ? payload["workers"]
+      : [];
+  expect(
+    workers.map((entry) =>
+      isRecord(entry) && typeof entry["id"] === "string" ? entry["id"] : "",
+    ),
+  ).toEqual(["ses_worker_live"]);
 });
 
-test("worktrees surfaces non-not-found session lookup failures instead of returning a partial inventory", async () => {
+await test("worktrees surfaces non-not-found session lookup failures instead of returning a partial inventory", async () => {
   const outage = Object.assign(new Error("database unavailable"), {
     _tag: "ServiceUnavailableError",
   });
@@ -181,7 +252,7 @@ test("worktrees surfaces non-not-found session lookup failures instead of return
   }
 });
 
-test("context surfaces non-not-found owner lookup errors for local and remote workers", async () => {
+await test("context surfaces non-not-found owner lookup errors for local and remote workers", async () => {
   const outage = Object.assign(new Error("session backend timeout"), {
     _tag: "ServiceUnavailableError",
   });

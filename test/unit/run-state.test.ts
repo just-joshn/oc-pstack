@@ -27,7 +27,7 @@ const worker = (
   ...extra,
 });
 
-test("a decision made on stale run state is dropped instead of overwriting the newer state", async () => {
+await test("a decision made on stale run state is dropped instead of overwriting the newer state", async () => {
   const store = new RunStore(new MemoryStorage());
   const run = await store.createRun("ses_owner", { goal: "g" });
   const paused = await store.updateRun(run.id, (current) => ({
@@ -48,7 +48,7 @@ test("a decision made on stale run state is dropped instead of overwriting the n
   ).toBeUndefined();
 });
 
-test("a session's run is found through its mode, its worker record, its metadata or its ancestors", async () => {
+await test("a session's run is found through its mode, its worker record, its metadata or its ancestors", async () => {
   const storage = new MemoryStorage();
   const store = new RunStore(storage);
   const run = await store.createRun("ses_owner");
@@ -74,12 +74,11 @@ test("a session's run is found through its mode, its worker record, its metadata
   expect(await store.runForSession(ctx, "ses_stranger")).toBeUndefined();
   expect(await store.runForSession(ctx, "ses_gone")).toBeUndefined();
   expect(
-    (await new RunStore(storage as never).workerForSession("ses_worker"))
-      ?.runID,
+    (await new RunStore(storage).workerForSession("ses_worker"))?.runID,
   ).toBe(run.id);
 });
 
-test("clearing a mode with no run removes its record", async () => {
+await test("clearing a mode with no run removes its record", async () => {
   const storage = new MemoryStorage();
   const store = new RunStore(storage);
   await store.putMode("ses_a", { mode: "persistent" });
@@ -88,7 +87,7 @@ test("clearing a mode with no run removes its record", async () => {
   expect(storage.data.has(keys.mode("ses_a"))).toBe(false);
 });
 
-test("fresh spawns share a new run after the old run closes", async () => {
+await test("fresh spawns share a new run after the old run closes", async () => {
   const store = new RunStore(new MemoryStorage());
   const old = await store.ensureRun("ses_owner");
   await store.putMode("ses_owner", { mode: "one-shot", runID: old.id });
@@ -107,7 +106,7 @@ test("fresh spawns share a new run after the old run closes", async () => {
   expect((await store.getRun(old.id))?.status).toBe("complete");
 });
 
-test("grants carry the process that recorded them, and revoking is idempotent", async () => {
+await test("grants carry the process that recorded them, and revoking is idempotent", async () => {
   const store = new RunStore(new MemoryStorage());
   const run = await store.createRun("ses_owner");
   await store.addGrant(run.id, {
@@ -135,7 +134,7 @@ test("grants carry the process that recorded them, and revoking is idempotent", 
   ]);
 });
 
-test("scans page through every record, and deleting a run removes all of its keys", async () => {
+await test("scans page through every record, and deleting a run removes all of its keys", async () => {
   const storage = new MemoryStorage();
   const store = new RunStore(storage);
   const run = await store.createRun("ses_owner");
@@ -173,7 +172,7 @@ test("scans page through every record, and deleting a run removes all of its key
   expect(await store.workerForSession("ses_w0001")).toBeUndefined();
 });
 
-test("worker lookup finds workers written by another RunStore instance without scanning on indexed hits", async () => {
+await test("worker lookup finds workers written by another RunStore instance without scanning on indexed hits", async () => {
   const storage = new MemoryStorage();
   let scans = 0;
   const originalScan = storage.scan.bind(storage);
@@ -198,7 +197,7 @@ test("worker lookup finds workers written by another RunStore instance without s
   expect(await storeB.workerForSession("ses_cross")).toBeUndefined();
 });
 
-test("concurrent worker lookups do not return false negatives when scans overlap with writes", async () => {
+await test("concurrent worker lookups do not return false negatives when scans overlap with writes", async () => {
   const storage = new MemoryStorage();
   const storeA = new RunStore(storage);
   const run = await storeA.createRun("ses_owner");

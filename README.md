@@ -2,7 +2,7 @@
 
 This repository develops **pstack for OpenCode V2.4.3**. The plugin package, `@justjoshn/opencode-pstack` (plugin ID
 `pstack`), lives in [`plugins/pstack/`](./plugins/pstack/README.md). Its specification is
-[pstack flowcharts used by the conformance tests](./test/fixtures/pstack-flowcharts.txt).
+[`opencode-v2-native-pstack-flowcharts.md`](./opencode-v2-native-pstack-flowcharts.md).
 
 ## Install
 
@@ -21,7 +21,7 @@ Add `@justjoshn/opencode-pstack` to your OpenCode config (`~/.config/opencode/op
 
 ### From a local checkout
 
-Use the Node.js version in `.node-version`. Run `npm ci` here, then add the package directory to your OpenCode config. From this directory:
+Use the Node.js version in `.node-version`. Run `npm ci` and then `npm run setup` here, then add the package directory to your OpenCode config. From this directory:
 
 ```json
 {
@@ -54,7 +54,9 @@ npm run test:vendored      # upstream watch-pr and statechart suites
 npm run hooks:install      # optional local Git hooks
 ```
 
-The upstream `watch-pr` suite and the packed skills exercised by integration still use Bun. Install Bun 1.4.5 for those tests.
+npm installs Bun 1.4.5 as a dev dependency. The upstream `watch-pr` suite and the packed skills that the integration tests run still use it. `npm run setup` places the OpenCode and Bun binaries, because `.npmrc` disables install scripts. It also applies the reviewed declaration fix for `@opencode/ai` in `scripts/setup.ts`.
+
+The checks skip `upstream/snapshot` and the files `npm run vendor` generates from it, because those must stay byte-identical to upstream. `npm run vendor` and its drift check cover them instead. `test/unit/vendored-paths.test.ts` keeps the Prettier, ESLint and TypeScript exclusions in step with `upstream/revisions.json`.
 
 [CONFORMANCE.md](./plugins/pstack/CONFORMANCE.md) records what is verified and what is not.
 

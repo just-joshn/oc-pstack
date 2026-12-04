@@ -25,7 +25,7 @@ import { PACKAGE_ROOT } from "../integration/harness.ts";
 import { capture } from "../process.ts";
 
 const REPO = process.env["OC_PSTACK_E2E_GITHUB_REPO"] ?? "";
-const [OWNER, NAME] = REPO.split("/");
+const [OWNER = "", NAME = ""] = REPO.split("/");
 const IDENTITY = [
   "-c",
   "user.name=oc-pstack e2e",
@@ -33,8 +33,19 @@ const IDENTITY = [
   "user.email=e2e@example.invalid",
 ];
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function required<T>(value: T | null | undefined): T {
+  if (value === undefined || value === null)
+    throw new Error("expected a value");
+  return value;
+}
+
 const env = () => {
-  const values = { ...process.env } as Record<string, string>;
+  const values: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env))
+    if (value !== undefined) values[key] = value;
   if (process.env["OC_PSTACK_E2E_GH_USE_KEYRING"] === "1") {
     delete values["GITHUB_TOKEN"];
     delete values["GH_TOKEN"];
@@ -51,7 +62,7 @@ async function must(command: [string, ...string[]], cwd: string) {
   const result = await exec(command, cwd);
   if (result.code !== 0)
     throw new Error(
-      `${command.join(" ")} failed (${result.code}): ${result.stderr || result.stdout}`,
+      `${command.join(" ")} failed (${String(result.code)}): ${result.stderr || result.stdout}`,
     );
   return result.stdout;
 }
@@ -112,8 +123,35 @@ async function pushChange(
   await git("push", "-q", "origin", branch);
 }
 
-async function pr(number: number) {
-  return JSON.parse(
+interface PullRequestView {
+  state: string;
+  mergedAt: string | null;
+  updatedAt: string;
+  comments: unknown[];
+  mergeable: string;
+  statusCheckRollup: { status?: string; conclusion?: string }[];
+}
+
+const isCheck = (
+  value: unknown,
+): value is { status?: string; conclusion?: string } =>
+  isRecord(value) &&
+  (value["status"] === undefined || typeof value["status"] === "string") &&
+  (value["conclusion"] === undefined ||
+    typeof value["conclusion"] === "string");
+
+const isPullRequestView = (value: unknown): value is PullRequestView =>
+  isRecord(value) &&
+  typeof value["state"] === "string" &&
+  (value["mergedAt"] === null || typeof value["mergedAt"] === "string") &&
+  typeof value["updatedAt"] === "string" &&
+  Array.isArray(value["comments"]) &&
+  typeof value["mergeable"] === "string" &&
+  Array.isArray(value["statusCheckRollup"]) &&
+  value["statusCheckRollup"].every(isCheck);
+
+async function pr(number: number): Promise<PullRequestView> {
+  const value: unknown = JSON.parse(
     await gh(
       "pr",
       "view",
@@ -123,14 +161,10 @@ async function pr(number: number) {
       "--json",
       "number,state,mergedAt,updatedAt,comments,mergeable,statusCheckRollup",
     ),
-  ) as {
-    state: string;
-    mergedAt: string | null;
-    updatedAt: string;
-    comments: unknown[];
-    mergeable: string;
-    statusCheckRollup: { status?: string; conclusion?: string }[];
-  };
+  );
+  if (!isPullRequestView(value))
+    throw new Error(`gh pr view ${String(number)} returned an unknown shape.`);
+  return value;
 }
 
 /** Waits until GitHub reports the PR's mergeability as this value. A conflicting PR runs no pull_request checks. */
@@ -140,7 +174,7 @@ async function mergeability(number: number, wanted: string, timeout = 300_000) {
     if ((await pr(number)).mergeable === wanted) return;
     await delay(5_000);
   }
-  throw new Error(`#${number} never became ${wanted}`);
+  throw new Error(`#${String(number)} never became ${wanted}`);
 }
 
 async function settledChecks(number: number, timeout = 600_000) {
@@ -156,7 +190,7 @@ async function settledChecks(number: number, timeout = 600_000) {
       return view;
     await delay(5_000);
   }
-  throw new Error(`checks on #${number} did not settle`);
+  throw new Error(`checks on #${String(number)} did not settle`);
 }
 
 interface Verdict {
@@ -166,15 +200,72 @@ interface Verdict {
   readonly [key: string]: unknown;
 }
 
+interface Row {
+  readonly kind: string;
+  readonly context: { readonly number: number };
+  readonly ci?: { readonly kind: string };
+}
+
+const isRow = (value: unknown): value is Row =>
+  isRecord(value) &&
+  typeof value["kind"] === "string" &&
+  isRecord(value["context"]) &&
+  typeof value["context"]["number"] === "number" &&
+  (value["ci"] === undefined ||
+    (isRecord(value["ci"]) && typeof value["ci"]["kind"] === "string"));
+
+const rowList = (value: unknown): Row[] => {
+  if (!Array.isArray(value) || !value.every(isRow))
+    throw new Error("The verdict rows are not a list of rows.");
+  return value;
+};
+
+interface MergedRow {
+  readonly context: { readonly number: number };
+  readonly mergedAt: string | null;
+}
+
+const isMergedRow = (value: unknown): value is MergedRow =>
+  isRecord(value) &&
+  isRecord(value["context"]) &&
+  typeof value["context"]["number"] === "number" &&
+  (value["mergedAt"] === null || typeof value["mergedAt"] === "string");
+
+const mergedList = (value: unknown): MergedRow[] => {
+  if (!Array.isArray(value) || !value.every(isMergedRow))
+    throw new Error("The verdict merges are not a list of merges.");
+  return value;
+};
+
+const parseVerdict = (line: string): Verdict => {
+  const value: unknown = JSON.parse(line);
+  if (!isRecord(value)) throw new Error("The watcher printed a non-object.");
+  const kind = value["kind"];
+  const terminal = value["terminal"];
+  const exitCode = value["exitCode"];
+  if (
+    typeof kind !== "string" ||
+    typeof terminal !== "boolean" ||
+    (exitCode !== undefined && typeof exitCode !== "number")
+  )
+    throw new Error("The watcher printed an unknown verdict.");
+  return {
+    ...value,
+    kind,
+    terminal,
+    ...(typeof exitCode === "number" ? { exitCode } : {}),
+  };
+};
+
 async function watch(args: string[], timeout = 900_000) {
   const { stdout, stderr, code } = await capture(
     [
       "bun",
       path.join(watcher, "watch-pr", "watch-pr"),
       "--owner",
-      OWNER!,
+      OWNER,
       "--repo",
-      NAME!,
+      NAME,
       ...args,
     ],
     {
@@ -186,14 +277,14 @@ async function watch(args: string[], timeout = 900_000) {
   const verdicts = stdout
     .split("\n")
     .filter((line) => line.startsWith("{"))
-    .map((line) => JSON.parse(line) as Verdict);
+    .map(parseVerdict);
   return { code, verdicts, stderr, last: verdicts.at(-1) };
 }
 
-describe(
+await describe(
   "the PR watcher against a live GitHub repository",
   { skip: REPO.length === 0 },
-  () => {
+  async () => {
     beforeAll(
       async () => {
         work = await realpath(
@@ -246,7 +337,7 @@ describe(
     let s2: { number: number; branch: string };
     let s3: { number: number; branch: string };
 
-    test(
+    await test(
       "status-only reads a three-PR stack bottom to top and changes nothing on GitHub",
       { timeout: 900_000 },
       async () => {
@@ -276,11 +367,7 @@ describe(
           reason: "status-only",
           mode: "stack",
         });
-        const rows = result.last!["rows"] as {
-          kind: string;
-          context: { number: number };
-          ci?: { kind: string };
-        }[];
+        const rows = rowList(required(result.last)["rows"]);
         expect(rows.map((row) => row.context.number)).toEqual([
           s1.number,
           s2.number,
@@ -311,7 +398,7 @@ describe(
       },
     );
 
-    test("a clean stack is READY", { timeout: 600_000 }, async () => {
+    await test("a clean stack is READY", { timeout: 600_000 }, async () => {
       const result = await watch([
         "--stack",
         "--pr",
@@ -329,7 +416,7 @@ describe(
       });
     });
 
-    test(
+    await test(
       "failing CI in the middle of the stack is a BLOCKER on that PR",
       { timeout: 900_000 },
       async () => {
@@ -360,7 +447,7 @@ describe(
       },
     );
 
-    test(
+    await test(
       "an upstack conflict outranks the failing CI below it",
       { timeout: 900_000 },
       async () => {
@@ -397,7 +484,7 @@ describe(
       },
     );
 
-    test(
+    await test(
       "pending checks past the deadline end in TIMEOUT",
       { timeout: 300_000 },
       async () => {
@@ -419,7 +506,7 @@ describe(
       },
     );
 
-    test(
+    await test(
       "queries that keep failing are retried, then reported as a blocker",
       { timeout: 300_000 },
       async () => {
@@ -428,7 +515,7 @@ describe(
             "bun",
             path.join(watcher, "watch-pr", "watch-pr"),
             "--owner",
-            OWNER!,
+            OWNER,
             "--repo",
             `${NAME}-does-not-exist`,
             "--pr",
@@ -446,7 +533,7 @@ describe(
         const verdicts = stdout
           .split("\n")
           .filter((line) => line.startsWith("{"))
-          .map((line) => JSON.parse(line) as Verdict);
+          .map(parseVerdict);
         expect(
           verdicts.filter((verdict) => verdict.kind === "RETRY").length,
         ).toBeGreaterThanOrEqual(1);
@@ -459,7 +546,7 @@ describe(
       },
     );
 
-    test(
+    await test(
       "a frozen queued stack advances only as GitHub confirms each merge, then completes",
       { timeout: 1_200_000 },
       async () => {
@@ -478,7 +565,7 @@ describe(
         const running = watch([
           "--queued-stack",
           "--stack-prs",
-          `${q1.number},${q2.number}`,
+          `${String(q1.number)},${String(q2.number)}`,
           "--interval",
           "5",
           "--sweep-interval",
@@ -511,17 +598,15 @@ describe(
           terminal: true,
           exitCode: 0,
         });
-        const merged = result.last!["merged"] as {
-          context: { number: number };
-          mergedAt: string | null;
-        }[];
+        const merged = mergedList(required(result.last)["merged"]);
         expect(merged.map((entry) => entry.context.number)).toEqual([
           q1.number,
           q2.number,
         ]);
         for (const number of [q1.number, q2.number])
           expect((await pr(number)).mergedAt).toBe(
-            merged.find((entry) => entry.context.number === number)!.mergedAt,
+            required(merged.find((entry) => entry.context.number === number))
+              .mergedAt,
           );
         for (const number of [q1.number, q2.number])
           opened.splice(opened.indexOf(number), 1);

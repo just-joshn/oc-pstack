@@ -384,7 +384,7 @@ export function skillCommand(ctx: Ctx, skill: Skill.Info): CommandSpec {
   return {
     name: skill.id,
     ...(typeof skill.description === "string" && skill.description !== ""
-      ? { description: skill.description.split("\n")[0]!.slice(0, 160) }
+      ? { description: skill.description.split("\n", 1).join("").slice(0, 160) }
       : {}),
     execute: async (input) => {
       await assertSkill(ctx, input.sessionID, skill.id);

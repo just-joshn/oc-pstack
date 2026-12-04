@@ -36,6 +36,7 @@ import {
   errorText,
   getSessionIfFound,
   isRecord,
+  isWorkerRecord,
   OPEN_STATUSES,
   reportedProgress,
   type RunRecord,
@@ -49,6 +50,19 @@ import {
 const exec = promisify(execFile);
 const PLACEMENT_TIMEOUT_MS = 15_000;
 const PLACEMENT_RETRY_MS = 200;
+
+/** A remote host's `controlWorker` reply. A malformed reply throws, so the caller counts that host as failed. */
+function rpcFailures(value: unknown): string[] {
+  const failures = isRecord(value) ? value["failures"] : undefined;
+  if (
+    !Array.isArray(failures) ||
+    !failures.every((failure) => typeof failure === "string")
+  )
+    throw new Error(
+      "The remote pstack host sent a malformed controlWorker reply.",
+    );
+  return failures;
+}
 
 type AgentInfo = Awaited<ReturnType<Ctx["agent"]["get"]>>["data"];
 type CallerSession = Awaited<ReturnType<Ctx["session"]["get"]>>;
@@ -70,7 +84,11 @@ const locationRegistry = Symbol.for(
 const server = globalThis as typeof globalThis & {
   [locationRegistry]?: Map<string, LocationReader>;
 };
-const locationReaders = (server[locationRegistry] ??= new Map());
+const locationReaders =
+  locationRegistry in server
+    ? server[locationRegistry]
+    : new Map<string, LocationReader>();
+server[locationRegistry] = locationReaders;
 const locationKey = (directory: string, workspaceID?: string) =>
   JSON.stringify([directory, workspaceID]);
 
@@ -119,7 +137,7 @@ export async function readWorkerLocation(
   );
   const key = locationKey(location.directory, ctx.location.workspaceID);
   const deadline = Date.now() + PLACEMENT_TIMEOUT_MS;
-  while (true) {
+  for (;;) {
     signal.throwIfAborted();
     const inventory = await locationReaders.get(key)?.(agentID, signal);
     if (inventory) return inventory;
@@ -206,11 +224,11 @@ function identifier(
 ) {
   const current = BigInt(timestamp) * 0x1000n + 1n;
   const value = descending ? ~current : current;
-  const time = Array.from({ length: 6 }, (_, index) =>
-    Number((value >> BigInt(40 - 8 * index)) & 0xffn)
+  let time = "";
+  for (let index = 0; index < 6; index++)
+    time += Number((value >> BigInt(40 - 8 * index)) & 0xffn)
       .toString(16)
-      .padStart(2, "0"),
-  ).join("");
+      .padStart(2, "0");
   return (
     time +
     Array.from(suffix.subarray(0, 14), (byte) => ALPHABET[byte % 62]).join("")
@@ -279,9 +297,12 @@ function deadline(stuckAfter: string | undefined, now: number) {
   const match = /^(\d+(?:\.\d+)?)\s+(second|minute|hour|day)s?$/i.exec(
     stuckAfter.trim(),
   );
-  const delta = match
-    ? Number(match[1]) * DURATION_MS[match[2]!.toLowerCase()]!
-    : 0;
+  const amount = match?.[1];
+  const unit = match?.[2];
+  const unitMs =
+    unit === undefined ? undefined : DURATION_MS[unit.toLowerCase()];
+  const delta =
+    amount !== undefined && unitMs !== undefined ? Number(amount) * unitMs : 0;
   if (!(delta > 0) || now + delta >= 8.64e15)
     throw new Error(
       'stuckAfter must be a positive duration, such as "40 minutes".',
@@ -317,7 +338,10 @@ function repositoryKey(remoteURL: string) {
     return `${url.host.toLowerCase()}${normalize(url.pathname)}`;
   }
   const scp = /^(?:[^@/:]+@)?([^/:]+):(.+)$/.exec(remoteURL);
-  if (scp) return `${scp[1]!.toLowerCase()}/${normalize(scp[2]!)}`;
+  const host = scp?.[1];
+  const pathPart = scp?.[2];
+  if (host !== undefined && pathPart !== undefined)
+    return `${host.toLowerCase()}/${normalize(pathPart)}`;
   return normalize(remoteURL);
 }
 
@@ -351,11 +375,13 @@ async function pushRepository(
       signal.throwIfAborted();
       return "";
     });
-  const configured =
-    (branch && (await config(`branch.${branch}.pushRemote`))) ||
-    (await config("remote.pushDefault")) ||
-    (branch && (await config(`branch.${branch}.remote`)));
-  let remote = configured;
+  let configured = "";
+  if (branch !== undefined && branch !== "")
+    configured = await config(`branch.${branch}.pushRemote`);
+  if (configured === "") configured = await config("remote.pushDefault");
+  if (configured === "" && branch !== undefined && branch !== "")
+    configured = await config(`branch.${branch}.remote`);
+  let remote: string | undefined = configured;
   if (typeof remote !== "string" || remote === "") {
     const [onlyRemote, anotherRemote] = (
       await git(directory, ["remote"], signal)
@@ -415,8 +441,8 @@ export function lastReply(
   messages: readonly { readonly type: string; readonly content?: unknown }[],
 ) {
   for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]!;
-    if (message.type !== "assistant" || !Array.isArray(message.content))
+    const message = messages[index];
+    if (message?.type !== "assistant" || !Array.isArray(message.content))
       continue;
     const text = textParts(message.content).trim();
     if (text !== "") return text;
@@ -603,7 +629,7 @@ function sameProfile(variant: AgentInfo, base: AgentInfo) {
       "hidden",
       "mode",
     ] as const)
-      delete rest[key];
+      Reflect.deleteProperty(rest, key);
     return JSON.stringify(canonical(rest));
   };
   return profile(variant) === profile(base);
@@ -838,7 +864,7 @@ export class Workers {
         ? await this.deps.store.getWorker(owner.id, input.sessionID)
         : undefined;
     if (typeof input.sessionID === "string" && input.sessionID !== "") {
-      if (!existing || existing.parentID !== caller.id)
+      if (existing?.parentID !== caller.id)
         throw new Error(
           `Session ${input.sessionID} is not a worker of the current session.`,
         );
@@ -918,7 +944,7 @@ export class Workers {
       ...input,
       readOnly,
       worktree:
-        input.worktree ||
+        input.worktree === true ||
         (!readOnly &&
           (typeof input.host !== "string" || input.host === "") &&
           (typeof input.directory !== "string" || input.directory === "")),
@@ -1380,7 +1406,7 @@ export class Workers {
     await this.ctx.session.move({ sessionID, directory }, { signal });
     const deadline =
       Date.now() + (this.deps.moveTimeout ?? PLACEMENT_TIMEOUT_MS);
-    while (true) {
+    for (;;) {
       const session = await this.ctx.session.get({ sessionID }, { signal });
       if ((await canonical(session.location.directory)) === directory)
         return true;
@@ -1809,12 +1835,14 @@ export class Workers {
         await this.recordEffectiveModel(worker, effective);
         await this.watchRemote(worker, context.signal);
         await this.assertActive(run, context.sessionID, context.signal);
-        const resumed = (await client
-          .rpc(PstackRpc)
-          .controlWorker(
-            { sessionID: worker.id, runID: worker.runID, action: "resume" },
-            this.remoteLocation(worker),
-          )) as { failures: string[] };
+        const resumed = rpcFailures(
+          await client
+            .rpc(PstackRpc)
+            .controlWorker(
+              { sessionID: worker.id, runID: worker.runID, action: "resume" },
+              this.remoteLocation(worker),
+            ),
+        );
         // A hold can arrive while the remote control call was in flight. Restore it before admitting any new brief.
         try {
           await this.assertActive(run, context.sessionID, context.signal);
@@ -1828,9 +1856,9 @@ export class Workers {
           }
           throw error;
         }
-        if (resumed.failures.length > 0)
+        if (resumed.length > 0)
           throw new Error(
-            `Could not resume descendants of ${worker.id}: ${resumed.failures.join("; ")}`,
+            `Could not resume descendants of ${worker.id}: ${resumed.join("; ")}`,
           );
         if (usesLegacyRoleAgent(session.agent, worker))
           await client.session.switchAgent(
@@ -2221,7 +2249,7 @@ export class Workers {
     signal: AbortSignal,
   ) {
     const started = Date.now();
-    while (true) {
+    for (;;) {
       const models = await client.model.list(
         { location: { directory } },
         { signal },
@@ -2288,9 +2316,14 @@ export class Workers {
       const remote = remotes
         .split("\n")
         .map((line) => /^([^\t]+)\t(.+) \(fetch\)$/.exec(line))
-        .find(
-          (entry) => entry?.[2] && repositoryKey(entry[2]) === expected,
-        )?.[1];
+        .find((entry) => {
+          const pathPart = entry?.[2];
+          return (
+            typeof pathPart === "string" &&
+            pathPart !== "" &&
+            repositoryKey(pathPart) === expected
+          );
+        })?.[1];
       if (typeof remote !== "string" || remote === "")
         throw new Error(
           "the host checkout has no fetch remote matching the caller's push repository",
@@ -2334,19 +2367,23 @@ export class Workers {
     const shell = messages.find(
       (message) => message.type === "shell" && message.id === id,
     );
-    if (!shell || shell.type !== "shell" || shell.exit !== 0 || !shell.output)
+    if (shell?.type !== "shell" || shell.exit !== 0 || !shell.output)
       throw new Error("remote Git verification failed");
     return shell.output.output.trim();
   }
 
   private remoteClient(worker: WorkerRecord) {
+    const target = worker.host;
+    if (target === undefined)
+      throw new Error(
+        `Host ${String(target)} for worker ${worker.id} is no longer configured at its original URL.`,
+      );
     const host = this.deps.options.hosts.find(
-      (entry) =>
-        entry.name === worker.host?.name && entry.url === worker.host?.url,
+      (entry) => entry.name === target.name && entry.url === target.url,
     );
     if (!host)
       throw new Error(
-        `Host ${String(worker.host?.name)} for worker ${worker.id} is no longer configured at its original URL.`,
+        `Host ${target.name} for worker ${worker.id} is no longer configured at its original URL.`,
       );
     return this.client(host);
   }
@@ -2377,7 +2414,8 @@ export class Workers {
     const queue = [parentID];
     const seen = new Set(queue);
     while (queue.length) {
-      const parent = queue.pop()!;
+      const parent = queue.pop();
+      if (parent === undefined) break;
       const add = (worker: WorkerRecord) => {
         if (seen.has(worker.id)) return;
         seen.add(worker.id);
@@ -2405,7 +2443,7 @@ export class Workers {
           const scope = workerScope(session.metadata);
           if (
             typeof scope?.runID === "string" &&
-            scope?.runID !== "" &&
+            scope.runID !== "" &&
             scope.runID !== runID
           )
             continue;
@@ -2424,7 +2462,7 @@ export class Workers {
           });
         }
         cursor = page.cursor.next ?? undefined;
-      } while (cursor);
+      } while (typeof cursor === "string" && cursor !== "");
     }
     return [...selected.values()];
   }
@@ -2469,20 +2507,23 @@ export class Workers {
             return [];
           }
           const client = this.remoteClient(child);
-          const result = (await client
-            .rpc(PstackRpc)
-            .controlWorker(
-              { sessionID: child.id, runID: child.runID, action: "resume" },
-              this.remoteLocation(child),
-            )) as { failures: string[] };
-          return result.failures;
+          return rpcFailures(
+            await client
+              .rpc(PstackRpc)
+              .controlWorker(
+                { sessionID: child.id, runID: child.runID, action: "resume" },
+                this.remoteLocation(child),
+              ),
+          );
         }),
       );
-      const failures = results.flatMap((result, index) =>
-        result.status === "rejected"
-          ? [`${children[index]!.id}: ${errorText(result.reason)}`]
-          : result.value,
-      );
+      const failures = results.flatMap((result, index) => {
+        if (result.status !== "rejected") return result.value;
+        const child = children[index];
+        return child === undefined
+          ? []
+          : [`${child.id}: ${errorText(result.reason)}`];
+      });
       if (failures.length === 0)
         await this.deps.store.putWorkerHold(input.sessionID, false);
       else if (prior?.held === true) {
@@ -2546,21 +2587,29 @@ export class Workers {
             ? current
             : next;
         });
-        const tree = (await client
+        const tree = await client
           .rpc(PstackRpc)
           .workerTree(
             { sessionID: worker.id, runID },
             this.remoteLocation(worker),
-          )) as {
-          workers: WorkerRecord[];
-          unreachable: string[];
-        };
+          );
+        const records = isRecord(tree) ? tree["workers"] : undefined;
+        const unreachable = isRecord(tree) ? tree["unreachable"] : undefined;
+        if (
+          !Array.isArray(records) ||
+          !records.every(isWorkerRecord) ||
+          !Array.isArray(unreachable) ||
+          !unreachable.every((entry) => typeof entry === "string")
+        )
+          throw new Error(
+            "The remote pstack host sent a malformed workerTree reply.",
+          );
         return {
-          descendants: tree.workers.map((child) => ({
+          descendants: records.map((child) => ({
             ...child,
             host: child.host ?? host,
           })),
-          unreachable: tree.unreachable,
+          unreachable,
         };
       }),
     );
@@ -2568,11 +2617,11 @@ export class Workers {
       descendants: results.flatMap((result) =>
         result.status === "fulfilled" ? result.value.descendants : [],
       ),
-      unreachable: results.flatMap((result, index) =>
-        result.status === "rejected"
-          ? [remote[index]!.worker.id]
-          : result.value.unreachable,
-      ),
+      unreachable: results.flatMap((result, index) => {
+        if (result.status !== "rejected") return result.value.unreachable;
+        const entry = remote[index];
+        return entry === undefined ? [] : [entry.worker.id];
+      }),
     };
   }
 
@@ -2618,22 +2667,26 @@ export class Workers {
         return [];
       }),
     );
-    return results.flatMap((result, index) =>
-      result.status === "rejected"
-        ? [`${targets[index]!.id}: ${errorText(result.reason)}`]
-        : result.value,
-    );
+    return results.flatMap((result, index) => {
+      if (result.status !== "rejected") return result.value;
+      const target = targets[index];
+      return target === undefined
+        ? []
+        : [`${target.id}: ${errorText(result.reason)}`];
+    });
   }
 
   private async haltWorkers(workers: readonly WorkerRecord[], notice: string) {
     const results = await Promise.allSettled(
       workers.map((worker) => this.haltWorker(worker, notice)),
     );
-    return results.flatMap((result, index) =>
-      result.status === "rejected"
-        ? [`${workers[index]!.id}: ${errorText(result.reason)}`]
-        : result.value,
-    );
+    return results.flatMap((result, index) => {
+      if (result.status !== "rejected") return result.value;
+      const worker = workers[index];
+      return worker === undefined
+        ? []
+        : [`${worker.id}: ${errorText(result.reason)}`];
+    });
   }
 
   private async interruptLocal(sessionID: string, notice: string) {
@@ -2656,15 +2709,17 @@ export class Workers {
     }
     const client = this.remoteClient(worker);
     try {
-      const result = (await client.rpc(PstackRpc).controlWorker(
-        {
-          sessionID: worker.id,
-          runID: worker.runID,
-          action: "hold",
-          notice,
-        },
-        this.remoteLocation(worker),
-      )) as { failures: string[] };
+      const failures = rpcFailures(
+        await client.rpc(PstackRpc).controlWorker(
+          {
+            sessionID: worker.id,
+            runID: worker.runID,
+            action: "hold",
+            notice,
+          },
+          this.remoteLocation(worker),
+        ),
+      );
       const jobs = await client.experimental.job.list({
         sessionID: worker.id,
         descendants: true,
@@ -2673,7 +2728,7 @@ export class Workers {
       await Promise.all(
         jobs.map((job) => client.experimental.job.cancel({ id: job.id })),
       );
-      return result.failures;
+      return failures;
     } catch (error) {
       // A cold or unavailable broker must not prevent a best-effort direct interrupt; it still cannot confirm the hold.
       await client.session
@@ -2715,7 +2770,8 @@ export class Workers {
     if (!watching) {
       const client = this.remoteClient(worker);
       const controller = new AbortController();
-      let ready: () => void = () => {};
+      const aborted = () => controller.signal.aborted;
+      let ready: (() => void) | undefined;
       const listening = new Promise<void>((resolve) => (ready = resolve));
       watching = { controller, listening };
       this.remote.set(worker.id, watching);
@@ -2740,7 +2796,7 @@ export class Workers {
             connected = true;
             backoffMs = 1_000;
             await this.relayFinished(worker, await transcript());
-            ready();
+            ready?.();
             continue;
           }
           if (event.data.sessionID !== worker.id) continue;
@@ -2748,7 +2804,7 @@ export class Workers {
         }
       };
       void (async () => {
-        while (!controller.signal.aborted) {
+        while (!aborted()) {
           const latest = await this.deps.store.getWorker(
             worker.runID,
             worker.id,
@@ -2758,13 +2814,13 @@ export class Workers {
           try {
             await listen();
           } catch (error) {
-            if (!controller.signal.aborted)
+            if (!aborted())
               console.warn(
                 `pstack: remote watch for ${worker.id} will reconnect`,
                 error,
               );
           }
-          if (controller.signal.aborted) break;
+          if (aborted()) break;
           await delay(backoffMs, undefined, {
             signal: controller.signal,
           }).catch(() => undefined);
@@ -2775,7 +2831,7 @@ export class Workers {
           console.warn(`pstack: remote watch for ${worker.id} stopped`, error);
         })
         .finally(() => {
-          ready();
+          ready?.();
           if (this.remote.get(worker.id)?.controller === controller)
             this.remote.delete(worker.id);
         });
@@ -2881,8 +2937,13 @@ export class Workers {
     transcriptFailure?: string,
   ) {
     const round = finishedRound(messages);
-    const key = round?.id ?? event?.id;
-    if (typeof key !== "string" || key === "") return;
+    const origin = round
+      ? { key: round.id, created: round.created, state: round.state }
+      : event
+        ? { key: event.id, created: event.created, state: stateFor(event.type) }
+        : undefined;
+    if (origin === undefined || origin.key === "") return;
+    const { key, state } = origin;
     const current = await this.deps.store.getWorker(worker.runID, worker.id);
     if (
       !current ||
@@ -2897,7 +2958,6 @@ export class Workers {
       round.created <= current.relayedThrough
     )
       return;
-    const state = round?.state ?? stateFor(event!.type);
     const error = event?.data.error ?? round?.error;
     const rejectionFailure =
       state === "failed"
@@ -2908,7 +2968,7 @@ export class Workers {
     );
     const reply = round ? round.reply : lastReply(messages);
     const failure =
-      typeof error?.message === "string" && error?.message !== ""
+      typeof error?.message === "string" && error.message !== ""
         ? `\n(The round ended with an error: ${error.message})`
         : "";
     const report =
@@ -2918,7 +2978,7 @@ export class Workers {
     await this.ctx.session.synthetic({
       sessionID: current.parentID,
       id: relayMessageID(
-        round?.created ?? event!.created,
+        origin.created,
         `${current.runID}:${current.id}:${key}`,
       ),
       text: [
@@ -3162,7 +3222,8 @@ export function finishedRound(messages: readonly TranscriptMessage[]) {
   const after = messages.slice(start + 1);
   const end = after.findIndex((message) => message.type === "idle");
   if (end === -1) return undefined;
-  const idle = after[end]!;
+  const idle = after[end];
+  if (idle === undefined) return undefined;
   if (typeof idle.id !== "string" || idle.id === "") return undefined;
   const state: WorkerState =
     idle.outcome === "failed"

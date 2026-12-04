@@ -3,6 +3,23 @@
   "version": "0.2.1",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "26.14.0",
+    "npm": "11.21.3"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.14.0",
+      "onFail": "error"
+    },
+    "packageManager": {
+      "name": "npm",
+      "version": "11.21.3",
+      "onFail": "error"
+    }
+  },
+  "packageManager": "npm@11.21.3",
   "license": "MIT",
   "description": "Development workspace for the opencode-pstack plugin in plugins/pstack.",
   "repository": {
@@ -19,46 +36,53 @@
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint . --max-warnings 0",
-    "lint:fix": "eslint . --fix --max-warnings 0",
-    "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint . --max-warnings 0 --ignore-pattern \"upstream/snapshot/\" --ignore-pattern \"plugins/pstack/skills/*/\" --ignore-pattern \"!plugins/pstack/skills/create-skill/\" --ignore-pattern \"plugins/pstack/automations/benny/*\" --ignore-pattern \"!plugins/pstack/automations/benny/check-verdict.ts\"",
+    "lint:fix": "eslint . --fix --max-warnings 0 --ignore-pattern \"upstream/snapshot/\" --ignore-pattern \"plugins/pstack/skills/*/\" --ignore-pattern \"!plugins/pstack/skills/create-skill/\" --ignore-pattern \"plugins/pstack/automations/benny/*\" --ignore-pattern \"!plugins/pstack/automations/benny/check-verdict.ts\"",
+    "typecheck": "npm run setup && tsc --project tsconfig.json",
     "clean": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true }); rmSync('.test-dist', { recursive: true, force: true });\"",
-    "build": "npm run clean && tsc --project plugins/pstack/tsconfig.build.json",
-    "test:compile": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('.test-dist', { recursive: true, force: true });\" && tsc --project tsconfig.test.json",
+    "build": "npm run setup && npm run clean && tsc --project plugins/pstack/tsconfig.build.json",
+    "test:compile": "npm run setup && node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('.test-dist', { recursive: true, force: true });\" && tsc --project tsconfig.test.json",
     "test": "node --test --test-forbid-only \"test/unit/**/*.test.ts\"",
-    "test:integration": "npm run opencode:setup && node --test --test-forbid-only \"test/integration/**/*.test.ts\"",
-    "test:coverage": "npm run opencode:setup && node --test --test-forbid-only --experimental-test-coverage --test-coverage-include-all --test-coverage-include=\"plugins/pstack/src/**/*.ts\" --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 \"test/{unit,integration}/**/*.test.ts\"",
-    "test:vendored": "node scripts/vendored-tests.ts",
-    "test:e2e": "npm run opencode:setup && node --test --test-forbid-only --test-timeout=1800000 \"test/e2e/**/*.test.ts\"",
-    "test:e2e:playbooks": "npm run opencode:setup && node test/e2e/playbooks.ts",
-    "test:e2e:providers": "npm run opencode:setup && node test/e2e/providers.ts",
-    "opencode:setup": "node node_modules/@opencode/cli/postinstall.mjs",
+    "test:integration": "npm run setup && node --test --test-forbid-only \"test/integration/**/*.test.ts\"",
+    "test:coverage": "npm run setup && node --test --test-forbid-only --experimental-test-coverage --test-coverage-include-all --test-coverage-include=\"plugins/pstack/src/**/*.ts\" --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 \"test/{unit,integration}/**/*.test.ts\"",
+    "test:vendored": "npm run setup && node scripts/vendored-tests.ts",
+    "test:e2e": "npm run setup && node --test --test-forbid-only --test-timeout=1800000 \"test/e2e/**/*.test.ts\"",
+    "test:e2e:playbooks": "npm run setup && node test/e2e/playbooks.ts",
+    "test:e2e:providers": "npm run setup && node test/e2e/providers.ts",
+    "setup": "node scripts/setup.ts",
     "vendor": "node scripts/vendor.ts",
     "hooks:install": "husky",
     "audit": "npm audit --audit-level=low",
     "check": "npm run format:check && npm run typecheck && npm run lint && npm run build && npm run test:compile && npm run test:coverage && npm run audit"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@opencode/ai": "2.4.3",
     "@opencode/cli": "2.4.3",
     "@opencode/client": "2.4.3",
     "@opencode/plugin": "2.4.3",
     "@opencode/schema": "2.4.3",
-    "effect": "4.1.0",
-    "expect": "30.5.2",
-    "husky": "^9.1.7",
-    "lint-staged": "^17.6.3",
-    "yaml": "2.9.1",
-    "@eslint/js": "10.0.1",
     "@types/node": "26.6.11",
+    "bun": "1.4.5",
+    "effect": "4.1.0",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.8",
+    "expect": "30.5.2",
     "globals": "17.13.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.3",
     "prettier": "3.10.2",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0"
+    "typescript-eslint": "8.74.0",
+    "yaml": "2.9.1"
   },
   "lint-staged": {
     "**/*": "prettier --check --ignore-unknown"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "glob": "15.0.0",
+    "minimatch": "11.0.10",
+    "tar": "8.1.2"
   }
 }

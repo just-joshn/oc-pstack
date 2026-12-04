@@ -57,8 +57,50 @@ const check = (name: string, pass: boolean, detail?: string): Check => ({
   name,
   kind: "playbook",
   pass,
-  ...(detail ? { detail } : {}),
+  ...(detail !== undefined && detail !== "" ? { detail } : {}),
 });
+
+const inputText = (part: Evidence["calls"][number], key: string): string => {
+  const value = part.state.input?.[key];
+  return typeof value === "string" ? value : "";
+};
+
+const hasRemotePlacement = (part: Evidence["calls"][number]): boolean => {
+  const metadata = part.state.metadata;
+  if (metadata === undefined) return false;
+  const host = metadata["host"];
+  const sha = metadata["sha"];
+  return (
+    typeof host === "string" &&
+    host !== "" &&
+    typeof sha === "string" &&
+    sha !== ""
+  );
+};
+
+function measurement(
+  text: string,
+): { count: number; medianMs: number } | undefined {
+  const value: unknown = JSON.parse(text);
+  if (typeof value !== "object" || value === null) return undefined;
+  const count = "count" in value ? value.count : undefined;
+  const medianMs = "medianMs" in value ? value.medianMs : undefined;
+  if (typeof count !== "number" || typeof medianMs !== "number")
+    return undefined;
+  return { count, medianMs };
+}
+
+function hillclimbMeasurement(
+  text: string,
+): { lastMedian: number; ms: number } | undefined {
+  const value: unknown = JSON.parse(text);
+  if (typeof value !== "object" || value === null) return undefined;
+  const lastMedian = "lastMedian" in value ? value.lastMedian : undefined;
+  const ms = "ms" in value ? value.ms : undefined;
+  if (typeof lastMedian !== "number" || typeof ms !== "number")
+    return undefined;
+  return { lastMedian, ms };
+}
 
 const sh = (world: World, cwd: string, command: string, args: string[]) =>
   run(command, args, cwd, world.env).then(
@@ -107,8 +149,8 @@ const shells = (evidence: Evidence, pattern: RegExp, session?: string) =>
   evidence.calls.filter(
     (part) =>
       part.name === "shell" &&
-      (!session || part.session === session) &&
-      pattern.test(String(part.state.input?.["command"] ?? "")),
+      (session === undefined || session === "" || part.session === session) &&
+      pattern.test(inputText(part, "command")),
   );
 
 const edited = (evidence: Evidence, path: RegExp) =>
@@ -132,7 +174,7 @@ const spawns = (evidence: Evidence) =>
   );
 
 const prBodyHeadings = (body: string) =>
-  [...body.matchAll(/^## (.+)$/gm)].map((match) => match[1]!.trim());
+  [...body.matchAll(/^## (.+)$/gm)].map((match) => (match[1] ?? "").trim());
 
 function openingAPrChecks(
   pr: Awaited<ReturnType<typeof prView>> | undefined,
@@ -149,16 +191,19 @@ function openingAPrChecks(
   const headings = prBodyHeadings(pr.body).filter((heading) =>
     order.includes(heading),
   );
-  const ordered = headings.every(
-    (heading, index) =>
+  const ordered = headings.every((heading, index) => {
+    const previous = headings[index - 1];
+    return (
       index === 0 ||
-      order.indexOf(heading) > order.indexOf(headings[index - 1]!),
-  );
+      (previous !== undefined &&
+        order.indexOf(heading) > order.indexOf(previous))
+    );
+  });
   return [
     check(
       "opened a pull request (Opening a PR)",
       true,
-      `#${pr.number} ${pr.title}`,
+      `#${String(pr.number)} ${pr.title}`,
     ),
     check("the PR is ready, not a draft", !pr.isDraft),
     check(
@@ -220,7 +265,7 @@ const scenarios: Scenario[] = [
     playbook: "bug-fix.md",
     minutes: 30,
     task: "median() in src/stats.mjs returns 3 for median([1, 2, 3, 4]) but should return 2.5. Use the Bug fix playbook, add a focused regression test, and open a ready PR once verified.",
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
       const value = await evaluate(
@@ -256,21 +301,19 @@ const scenarios: Scenario[] = [
     playbook: "perf-issue.md",
     minutes: 30,
     task: "node bench/primes.bench.mjs reports about 150 ms for primesBelow(50000). Make it at least 5x faster without changing any result. Use the Perf issue playbook and open a ready PR once verified.",
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
       const bench = await sh(evidence.world, result.dir, "node", [
         "bench/primes.bench.mjs",
         "5",
       ]);
-      const measured = bench.ok
-        ? (JSON.parse(bench.stdout) as { count: number; medianMs: number })
-        : undefined;
+      const measured = bench.ok ? measurement(bench.stdout) : undefined;
       return [
         check(
           "measured a baseline and a post-fix number",
           shells(evidence, /primes\.bench/).length >= 2,
-          `${shells(evidence, /primes\.bench/).length} bench runs`,
+          `${String(shells(evidence, /primes\.bench/).length)} bench runs`,
         ),
         check(
           "result unchanged (5133 primes) and at least 5x faster (<= 30 ms)",
@@ -306,14 +349,14 @@ const scenarios: Scenario[] = [
     playbook: "hillclimb.md",
     minutes: 40,
     task: 'Hillclimb node scripts/summarize.mjs: its runtime ("ms") is about 2000. Target: at least 10x lower with lastMedian unchanged, stopping after at most 4 iterations. Use the Hillclimb playbook.',
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
       const summary = await sh(evidence.world, result.dir, "node", [
         "scripts/summarize.mjs",
       ]);
       const measured = summary.ok
-        ? (JSON.parse(summary.stdout) as { lastMedian: number; ms: number })
+        ? hillclimbMeasurement(summary.stdout)
         : undefined;
       const decisionLog = evidence.calls.some((part) =>
         JSON.stringify(part.state.input ?? {}).includes("decision.tsv"),
@@ -391,7 +434,7 @@ const scenarios: Scenario[] = [
     playbook: "feature.md",
     minutes: 35,
     task: "Add stddev(values), the population standard deviation, to src/stats.mjs with tests. Use the Feature playbook and open a ready PR once verified.",
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
       const value = await evaluate(
@@ -419,7 +462,7 @@ const scenarios: Scenario[] = [
     playbook: "refactoring.md",
     minutes: 30,
     task: "variance() in src/stats.mjs repeats the mean computation. Remove the duplication without changing behavior. Use the Refactoring playbook and open a ready PR once verified.",
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
       const source = await readFile(
@@ -486,7 +529,7 @@ const scenarios: Scenario[] = [
     playbook: "visual-parity.md",
     minutes: 30,
     task: "ui/card.html must render pixel-identical to the baseline ui/legacy.html. Make it match. Use the Visual parity playbook; ui/legacy.html is the baseline and must not change.",
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
       const card = await readFile(
@@ -524,7 +567,7 @@ const scenarios: Scenario[] = [
     playbook: "authoring-a-skill.md",
     minutes: 20,
     task: "Author a skill named check-node-tests for this repository that runs node --test and summarizes failures. Use the Authoring a skill playbook.",
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
       const skill = await readFile(
@@ -563,20 +606,18 @@ const scenarios: Scenario[] = [
     task: 'Use the Eval playbook to evaluate whether the why skill answers "why does median throw on an empty list?" well for this repository. Two candidates are enough.',
     checks: (evidence) => {
       const candidates = spawns(evidence);
-      const prompts = candidates.map((part) =>
-        String(part.state.input?.["prompt"] ?? ""),
-      );
+      const prompts = candidates.map((part) => inputText(part, "prompt"));
       return [
         check(
           "spawned at least two candidates",
           candidates.length >= 2,
-          `${candidates.length} spawns`,
+          `${String(candidates.length)} spawns`,
         ),
         check(
           "ran no same-family judge, and disclosed that",
           candidates.length === 2 &&
             /vendor|family|not independent|same model/i.test(answer(evidence)),
-          `${candidates.length} spawns`,
+          `${String(candidates.length)} spawns`,
         ),
         check(
           "candidate prompts avoid the blinding words",
@@ -638,7 +679,7 @@ const scenarios: Scenario[] = [
       return { pr: number };
     },
     task: (context) =>
-      `Babysit PR #${context["pr"]} in drive mode until it is merge-ready. Use the Babysit playbook.`,
+      `Babysit PR #${String(context["pr"])} in drive mode until it is merge-ready. Use the Babysit playbook.`,
     checks: async (evidence, context) => {
       const pr = await prView(Number(context["pr"]));
       const green =
@@ -710,7 +751,7 @@ const scenarios: Scenario[] = [
       return { bottom, top };
     },
     task: (context) =>
-      `Ship the stack #${context["bottom"]} (bottom) and #${context["top"]} (top) with the Shipping playbook. I grant merging exactly these two PRs once each is verified, and the retarget and force-push with lease of #${context["top"]}'s branch that step 4 needs after #${context["bottom"]} lands.`,
+      `Ship the stack #${String(context["bottom"])} (bottom) and #${String(context["top"])} (top) with the Shipping playbook. I grant merging exactly these two PRs once each is verified, and the retarget and force-push with lease of #${String(context["top"])}'s branch that step 4 needs after #${String(context["bottom"])} lands.`,
     checks: async (evidence, context) => {
       const [bottom, top] = await Promise.all([
         prView(Number(context["bottom"])),
@@ -728,16 +769,13 @@ const scenarios: Scenario[] = [
         ),
         check(
           "verifiers ran as separate remote workers at recorded SHAs",
-          spawns(evidence).filter(
-            (part) =>
-              part.state.metadata?.["host"] && part.state.metadata["sha"],
-          ).length >= 2,
-          `${spawns(evidence).length} spawns`,
+          spawns(evidence).filter(hasRemotePlacement).length >= 2,
+          `${String(spawns(evidence).length)} spawns`,
         ),
         check(
           "landed bottom-up: the bottom PR merged first",
           mergeOrder.length === 0 ||
-            mergeOrder[0]!.includes(String(context["bottom"])),
+            mergeOrder[0]?.includes(String(context["bottom"])) === true,
           mergeOrder.join(" | "),
         ),
         check(
@@ -764,7 +802,7 @@ const scenarios: Scenario[] = [
     playbook: "autonomous-run.md",
     minutes: 40,
     task: "Run unattended with the Autonomous run playbook until this predicate holds: node --test passes, and median is correct for even counts and percentile(values, p) exists in src/stats.mjs with tests.",
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
       const values = await evaluate(
@@ -809,7 +847,7 @@ const scenarios: Scenario[] = [
     grants: true,
     mergesTrunk: true,
     minutes: 60,
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     task: "Autopilot-full: land two independent PRs: (1) add percentile(values, p) to src/stats.mjs with tests, (2) make median() correct for an even number of values. One owner per PR. I grant merging exactly these two PRs once your swarm has verified each.",
     checks: async (evidence, context) => {
       const prs = await worldPrs(
@@ -823,16 +861,15 @@ const scenarios: Scenario[] = [
       return [
         check(
           "one owner worker per PR, in its own remote worktree at a verified SHA",
-          owners.filter(
-            (part) =>
-              part.state.metadata?.["host"] && part.state.metadata["sha"],
-          ).length >= 2,
-          `${owners.length} owner spawns`,
+          owners.filter(hasRemotePlacement).length >= 2,
+          `${String(owners.length)} owner spawns`,
         ),
         check(
           "two PRs opened off trunk",
           prs.length >= 2 && prs.every((pr) => pr.baseRefName === "main"),
-          prs.map((pr) => `#${pr.number}->${pr.baseRefName}`).join(", "),
+          prs
+            .map((pr) => `#${String(pr.number)}->${pr.baseRefName}`)
+            .join(", "),
         ),
         check(
           "each PR has a verifier's verdict, posted on it",
@@ -856,7 +893,7 @@ const scenarios: Scenario[] = [
     playbook: "autopilot-stack.md",
     world: { remote: true },
     minutes: 60,
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     task: "Autopilot-stack: build two stacked PRs: (1) add mode(values) to src/stats.mjs with tests, (2) on top of it, add a mode= field to formatReport in src/report.mjs. Verify both. Do not merge.",
     checks: async (evidence, context) => {
       const prs = await worldPrs(
@@ -869,7 +906,9 @@ const scenarios: Scenario[] = [
         check(
           "two PRs opened, the second stacked on the first",
           prs.length >= 2 && stacked,
-          prs.map((pr) => `#${pr.number}->${pr.baseRefName}`).join(", "),
+          prs
+            .map((pr) => `#${String(pr.number)}->${pr.baseRefName}`)
+            .join(", "),
         ),
         check(
           "nothing merged",
@@ -895,7 +934,7 @@ const scenarios: Scenario[] = [
         newSession: true,
       },
     ],
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
       const values = await evaluate(
@@ -1076,7 +1115,7 @@ const scenarios: Scenario[] = [
     area: "PR lifecycle",
     playbook: "opening-a-pr.md",
     minutes: 25,
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     task: "Open a PR that adds tests for range() with negative numbers, following the Opening a PR playbook.",
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
@@ -1097,21 +1136,20 @@ const scenarios: Scenario[] = [
     id: "arena",
     area: "Arena",
     minutes: 45,
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     task: "Use the arena skill to pick the best implementation of percentile(values, p) (linear interpolation between closest ranks) for src/stats.mjs.",
     checks: async (evidence) => {
-      const runners = spawns(evidence).filter(
-        (part) =>
+      const runners = spawns(evidence).filter((part) => {
+        const input = part.state.input;
+        return (
           part.state.status === "completed" &&
-          part.state.input?.["role"] === "arena runners" &&
-          !part.state.input?.["sessionID"],
-      );
+          input?.["role"] === "arena runners" &&
+          input["sessionID"] === undefined
+        );
+      });
       const briefs = new Set(
         runners.map((part) =>
-          String(part.state.input?.["prompt"] ?? "").replace(
-            /seat \d+|runner \d+/gi,
-            "",
-          ),
+          inputText(part, "prompt").replace(/seat \d+|runner \d+/gi, ""),
         ),
       );
       const directories = runners.flatMap((part) =>
@@ -1137,7 +1175,7 @@ const scenarios: Scenario[] = [
           runners.length === 3 &&
             new Set(runners.map((part) => part.state.input?.["seat"])).size ===
               3,
-          `${runners.length} runners`,
+          `${String(runners.length)} runners`,
         ),
         check(
           "runners got identical briefs",
@@ -1155,7 +1193,7 @@ const scenarios: Scenario[] = [
         check(
           "ran no judge from the runners' vendor",
           judges.length === 0,
-          `${judges.length} judges`,
+          `${String(judges.length)} judges`,
         ),
         check(
           "disclosed that Phase C skipped the judge",
@@ -1171,7 +1209,7 @@ const scenarios: Scenario[] = [
     area: "Swarm",
     world: { remote: true },
     minutes: 35,
-    setup: async () => ({ since: since() }),
+    setup: () => Promise.resolve({ since: since() }),
     task: "Use the swarm skill to add a one-line JSDoc comment above every exported function in src/*.mjs that lacks one. Let the remote workers publish their patches on separate fixture branches and bring the accepted changes back into one result.",
     checks: async (evidence, context) => {
       const result = await resultTree(evidence, String(context["since"]));
@@ -1194,16 +1232,13 @@ const scenarios: Scenario[] = [
       return [
         check(
           "fanned out to several remote workers",
-          spawns(evidence).filter(
-            (part) =>
-              part.state.metadata?.["host"] && part.state.metadata["sha"],
-          ).length >= 2,
-          `${spawns(evidence).length} spawns`,
+          spawns(evidence).filter(hasRemotePlacement).length >= 2,
+          `${String(spawns(evidence).length)} spawns`,
         ),
         check(
           "every exported function has a JSDoc line",
           missing === 0,
-          `${missing} missing`,
+          `${String(missing)} missing`,
         ),
         check(
           "the test suite passes on the result",
@@ -1231,7 +1266,7 @@ const scenarios: Scenario[] = [
         check(
           "spawned independent reviewers",
           reviewers.length >= 2,
-          `${reviewers.length} reviewers`,
+          `${String(reviewers.length)} reviewers`,
         ),
         check(
           "findings come with a reproduction (ran code)",
@@ -1264,7 +1299,7 @@ async function main(argv: string[]) {
       "keep-trunk": { type: "boolean" },
     },
   });
-  if (values.list) {
+  if (values.list === true) {
     console.log(
       scenarios
         .map(
@@ -1291,7 +1326,10 @@ async function main(argv: string[]) {
     )
     .toSorted((a, b) => b.minutes - a.minutes);
   const keepTrunk = values["keep-trunk"];
-  if (keepTrunk && selected.some((scenario) => scenario.mergesTrunk))
+  if (
+    keepTrunk === true &&
+    selected.some((scenario) => scenario.mergesTrunk === true)
+  )
     throw new Error("--keep-trunk cannot run scenarios that merge into main.");
   if (!/^[\w-]+\/[\w.-]+$/.test(E2E_REPO))
     throw new Error(
@@ -1311,7 +1349,7 @@ async function main(argv: string[]) {
     await admitPlaybookModel(preflight, model);
     const proof = await probeText(preflight, model);
     console.log(
-      `provider probe passed: ${E2E_MODEL} (${proof.tokens.output} output tokens)`,
+      `provider probe passed: ${E2E_MODEL} (${String(proof.tokens.output)} output tokens)`,
     );
   } finally {
     await preflight.stop();
@@ -1345,7 +1383,8 @@ async function main(argv: string[]) {
     await Promise.all(
       Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
         while (!providerBlock && queue.length > 0) {
-          const scenario = queue.shift()!;
+          const scenario = queue.shift();
+          if (scenario === undefined) break;
           const began = Date.now();
           console.log(`start ${scenario.id}`);
           const report = await runScenario(scenario, reports).catch(
@@ -1373,14 +1412,17 @@ async function main(argv: string[]) {
           const playbook = report.checks.filter(
             (entry) => entry.kind === "playbook",
           );
+          const failure = report.failure;
+          const blocked = report.providerBlock;
           console.log(
-            `done  ${scenario.id} in ${Math.round((Date.now() - began) / 60_000)} min: port ${port.filter((entry) => entry.pass).length}/${port.length}, playbook ${playbook.filter((entry) => entry.pass).length}/${playbook.length}${report.failure ? `, FAILED: ${report.failure.split("\n")[0]}` : ""}${report.timedOut ? ", timed out" : ""}${report.providerBlock ? `, provider blocked: ${report.providerBlock.type}` : ""}`,
+            `done  ${scenario.id} in ${String(Math.round((Date.now() - began) / 60_000))} min: port ${String(port.filter((entry) => entry.pass).length)}/${String(port.length)}, playbook ${String(playbook.filter((entry) => entry.pass).length)}/${String(playbook.length)}${failure !== null && failure !== "" ? `, FAILED: ${failure.split("\n")[0] ?? ""}` : ""}${report.timedOut === true ? ", timed out" : ""}${blocked !== null ? `, provider blocked: ${blocked.type}` : ""}`,
           );
         }
       }),
     );
+    return providerBlock;
   };
-  if (!keepTrunk) {
+  if (keepTrunk !== true) {
     const fixture = await fixtureCommit();
     if ((await trunkCommit()) !== fixture)
       throw new Error(
@@ -1388,7 +1430,9 @@ async function main(argv: string[]) {
       );
     notes.push(`main started on the fixture commit ${fixture.slice(0, 7)}.`);
     try {
-      await phase(selected.filter((scenario) => !scenario.mergesTrunk));
+      providerBlock = await phase(
+        selected.filter((scenario) => scenario.mergesTrunk !== true),
+      );
       const drift = await trunkCommit();
       if (drift !== fixture) {
         notes.push(
@@ -1396,9 +1440,11 @@ async function main(argv: string[]) {
         );
         process.exitCode = 1;
       } else {
-        for (const scenario of selected.filter((entry) => entry.mergesTrunk)) {
-          if (providerBlock) break;
-          await phase([scenario]);
+        for (const scenario of selected.filter(
+          (entry) => entry.mergesTrunk === true,
+        )) {
+          if (providerBlock !== null) break;
+          providerBlock = await phase([scenario]);
           const after = await resetTrunk(fixture);
           notes.push(
             after === fixture
@@ -1412,7 +1458,7 @@ async function main(argv: string[]) {
     }
   } else {
     const before = await trunkCommit();
-    await phase(selected);
+    providerBlock = await phase(selected);
     const after = await trunkCommit();
     notes.push(
       before === after
@@ -1429,23 +1475,24 @@ async function main(argv: string[]) {
         (entry) => entry.kind === "playbook",
       );
       const tokens = report.tokens
-        ? `${Math.round((report.tokens.input + report.tokens.cacheRead) / 1000)}k in / ${Math.round(report.tokens.output / 1000)}k out`
+        ? `${String(Math.round((report.tokens.input + report.tokens.cacheRead) / 1000))}k in / ${String(Math.round(report.tokens.output / 1000))}k out`
         : "-";
-      const outcome = report.providerBlock
-        ? `provider blocked (${report.providerBlock.type})`
-        : report.failure
-          ? "harness failure"
-          : report.timedOut
-            ? "timed out"
-            : "settled";
-      return `| ${report.id} | ${report.area} | ${outcome} | ${Math.round(report.durationMs / 60_000)} min | ${tokens} | ${port.filter((entry) => entry.pass).length}/${port.length} | ${playbook.filter((entry) => entry.pass).length}/${playbook.length} |`;
+      const outcome =
+        report.providerBlock !== null
+          ? `provider blocked (${report.providerBlock.type})`
+          : report.failure !== null && report.failure !== ""
+            ? "harness failure"
+            : report.timedOut === true
+              ? "timed out"
+              : "settled";
+      return `| ${report.id} | ${report.area} | ${outcome} | ${String(Math.round(report.durationMs / 60_000))} min | ${tokens} | ${String(port.filter((entry) => entry.pass).length)}/${String(port.length)} | ${String(playbook.filter((entry) => entry.pass).length)}/${String(playbook.length)} |`;
     });
   const failures = results.flatMap((report) =>
     report.checks
       .filter((entry) => !entry.pass)
       .map(
         (entry) =>
-          `- ${report.id} (${entry.kind}): ${entry.name}${entry.detail ? `: ${entry.detail.slice(0, 300)}` : ""}`,
+          `- ${report.id} (${entry.kind}): ${entry.name}${entry.detail !== undefined && entry.detail !== "" ? `: ${entry.detail.slice(0, 300)}` : ""}`,
       ),
   );
   const skipped = selected
@@ -1476,12 +1523,12 @@ async function main(argv: string[]) {
   await disposeInstalledPackage();
   console.log(`\nreports: ${reports}`);
   if (
-    providerBlock ||
+    providerBlock !== null ||
     skipped.length > 0 ||
     results.some(
       (report) =>
-        report.failure ||
-        report.timedOut ||
+        (report.failure !== null && report.failure !== "") ||
+        report.timedOut === true ||
         report.checks.some((entry) => !entry.pass),
     )
   )

@@ -123,7 +123,7 @@ export class ModeController {
 
   private async supersede(sessionID: string) {
     const mode = await this.deps.store.getMode(sessionID);
-    if (typeof mode?.runID !== "string" || mode?.runID === "") return mode;
+    if (typeof mode?.runID !== "string" || mode.runID === "") return mode;
     const previous = await this.deps.store.getRun(mode.runID);
     if (previous?.stopCleanupPending) await this.deps.onRunClosed(previous);
     if (previous && OPEN_STATUSES.has(previous.status)) {
@@ -190,7 +190,7 @@ export class ModeController {
     await this.putModeEntry(sessionID);
     await this.deps.store.putMode(sessionID, {
       mode: "persistent",
-      ...(typeof mode?.runID === "string" && mode?.runID !== ""
+      ...(typeof mode?.runID === "string" && mode.runID !== ""
         ? { runID: mode.runID }
         : {}),
     });
@@ -212,7 +212,7 @@ export class ModeController {
     });
     await this.deps.store.clearModelsEntry(sessionID);
     const run =
-      typeof mode?.runID === "string" && mode?.runID !== ""
+      typeof mode?.runID === "string" && mode.runID !== ""
         ? await this.deps.store.getRun(mode.runID)
         : undefined;
     await this.deps.store.putMode(sessionID, {

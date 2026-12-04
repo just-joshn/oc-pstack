@@ -4,3 +4,17 @@
 **/coverage/
 **/node_modules/
 package-lock.json
+
+# Upstream files pinned to their Git blob hashes, and the shipped tree scripts/vendor.ts generates from them.
+# Port-owned files inside vendored roots are re-included.
+upstream/snapshot
+plugins/pstack/skills/*
+!plugins/pstack/skills/create-skill/
+plugins/pstack/agents
+plugins/pstack/automations/benny/*
+!plugins/pstack/automations/benny/check-verdict.ts
+plugins/pstack/docs/guide
+plugins/pstack/docs/harness
+plugins/pstack/LICENSES
+plugins/pstack/assets
+plugins/pstack/README.md

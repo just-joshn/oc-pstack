@@ -14,7 +14,14 @@ const watcherQueries = [
     ),
     "utf8",
   ).matchAll(/^export const \w+_QUERY =\n {2}(".*");$/gm),
-].map((match) => JSON.parse(match[1]!) as string);
+].map((match) => {
+  const source = match[1];
+  if (source === undefined) throw new Error("watcher query has no source");
+  const query: unknown = JSON.parse(source);
+  if (typeof query !== "string")
+    throw new Error("watcher query is not a string");
+  return query;
+});
 
 const wrapper = path.join(REPO_ROOT, "test/e2e/gh-confined.ts");
 const fakeGh = path.join(
@@ -51,7 +58,7 @@ const graphql = (query: string, ...fields: string[]) => [
 ];
 const scoped = ["owner=acme", "repo=disposable"];
 
-test("gh-confined allows valid calls to the disposable repository", () => {
+await test("gh-confined allows valid calls to the disposable repository", () => {
   expect(watcherQueries).toHaveLength(3);
   const allowed: string[][] = [
     ["api", "repos/acme/disposable/pulls"],
@@ -70,7 +77,7 @@ test("gh-confined allows valid calls to the disposable repository", () => {
   for (const args of allowed) expect(runConfined(args).status).toBe(0);
 });
 
-test("gh-confined pins every repository command to the disposable repository, whatever -R form came first", () => {
+await test("gh-confined pins every repository command to the disposable repository, whatever -R form came first", () => {
   for (const args of [
     ["pr", "merge", "1", "-Rvictim/private"],
     ["pr", "list"],
@@ -101,7 +108,7 @@ test("gh-confined pins every repository command to the disposable repository, wh
   ).toEqual(["repo", "view", "acme/disposable", "--json", "name"]);
 });
 
-test("gh-confined refuses REST escapes, flag spoofing, other repositories, and unscoped GraphQL", () => {
+await test("gh-confined refuses REST escapes, flag spoofing, other repositories, and unscoped GraphQL", () => {
   const cases: string[][] = [
     ["api", "repos/acme/disposable/../../victim/private/issues"],
     ["api", "repos/acme/disposable/%2e%2e/%2e%2e/victim/private/issues"],

@@ -47,7 +47,7 @@ async function packageModules(specifier: string) {
     .toSorted();
 }
 
-test("importing the ./rpc export evaluates only the contract and the package manifest", async () => {
+await test("importing the ./rpc export evaluates only the contract and the package manifest", async () => {
   const entry = manifest.exports["./rpc"];
   expect(entry).toBe("./src/rpc.ts");
   expect(await packageModules(path.join(ROOT, entry))).toEqual([
@@ -56,7 +56,7 @@ test("importing the ./rpc export evaluates only the contract and the package man
   ]);
 });
 
-test("the contract reports the package version, the pinned upstream revision and the worker protocol", () => {
+await test("the contract reports the package version, the pinned upstream revision and the worker protocol", () => {
   expect(manifest.name).toBe("@justjoshn/opencode-pstack");
   expect(PstackRpc.id).toBe("pstack");
   expect(UPSTREAM_REVISION).toMatch(/^[0-9a-f]{40}$/);

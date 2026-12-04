@@ -26,19 +26,13 @@ const SUITES: readonly Suite[] = [
     install: ["bun", "install", "--frozen-lockfile"],
     test: ["bun", "test", "watch-pr"],
   },
-  // skills/statechart/scripts/package.json: "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts".
   // Its tests read the skill's references, so the whole skill is copied.
   {
     name: "statechart",
     source: "plugins/pstack/skills/statechart",
     cwd: "scripts",
     install: ["npm", "install", "--ignore-scripts"],
-    test: [
-      "node",
-      "--disable-warning=ExperimentalWarning",
-      "--test",
-      "test/*.test.ts",
-    ],
+    test: ["npm", "test", "--ignore-scripts"],
   },
 ];
 

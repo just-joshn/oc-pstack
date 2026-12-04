@@ -127,8 +127,11 @@ export function configDirectory(env: NodeJS.ProcessEnv = process.env) {
     env["OPENCODE_CONFIG_DIR"] !== ""
   )
     return path.resolve(env["OPENCODE_CONFIG_DIR"]);
+  const configHome = env["XDG_CONFIG_HOME"];
   return path.resolve(
-    env["XDG_CONFIG_HOME"] || path.join(os.homedir(), ".config"),
+    typeof configHome === "string" && configHome !== ""
+      ? configHome
+      : path.join(os.homedir(), ".config"),
     "opencode",
   );
 }
@@ -890,11 +893,14 @@ export function resolveRole(input: ResolveInput): Resolved {
       "panel seats keep their listed level, so effort was not applied",
     );
   const want = panel ? undefined : input.effort;
-  const value = list[index]!;
+  const value = list[index];
+  if (value === undefined)
+    throw new ResolveError(`${role} has no entry for seat ${String(seat)}`);
   const candidates: { value: string; source: Resolved["source"] }[] = [
     { value, source: configured ? "role file" : "default" },
   ];
-  const fallback = DEFAULTS[role][Math.min(index, DEFAULTS[role].length - 1)]!;
+  const defaults = DEFAULTS[role];
+  const fallback = defaults[Math.min(index, defaults.length - 1)] ?? value;
   if (configured && fallback !== value)
     candidates.push({ value: fallback, source: "fallback" });
   const parsedFirst = parseValue(value);
@@ -1191,7 +1197,7 @@ export function registerModelsTool(ctx: Ctx, hooks: ModelsHooks) {
       for (const role of ROLES) {
         const values = roleFile.roles[role] ?? DEFAULTS[role];
         const seats = PANEL_ROLES.has(role)
-          ? values.map((_, index) => index + 1)
+          ? Array.from(values.keys(), (index) => index + 1)
           : [1];
         const resolved = seats.map((seat) => {
           try {

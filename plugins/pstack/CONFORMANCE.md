@@ -157,6 +157,19 @@ chart it comes from.
 | Forge / watcher              | `watch-pr`'s sources, `package.json`, `bun.lock` and `tsconfig.json` are byte-identical to the pinned revision. `references/watch-pr.md` documents its flags, defaults, verdicts and exit codes.                                                                                                                                                                                                                                                                                                                                    |
 | Benny                        | Dormant pack; not registered as skills. The gates are unchanged; the plugin entry is the local package path.                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
+### Verification for this revision
+
+Run on macOS with Node.js 26.14.0 and npm 11.21.3, after `npm ci` and `npm run setup`.
+
+- `npm run check` passes: Prettier, `tsc`, ESLint, the build, test compilation, 529 unit and integration tests at
+  99.82% line, 96.35% branch and 98.75% function coverage of `plugins/pstack/src`, and `npm audit` with no advisories.
+- `npm test`: 461 pass, including `flowcharts.test.ts` and `vendored-paths.test.ts`.
+- `npm run test:integration`: 68 pass against private OpenCode 2.4.3 servers, with only the npm-installed Bun on `PATH`.
+- `npm run test:vendored`: `watch-pr` passes. `statechart` passes 402, skips 88 that need TLA+ or Lean, and fails
+  one on Node.js 26.14.0 because of a Node regression. See the changelog.
+- `npm run vendor` rebuilds the shipped tree with no differences.
+- The live end-to-end suites were not rerun.
+
 ### Verification before the npm migration
 
 - `bun test test/unit`: 168 pass, including `flowcharts.test.ts` (all 42 charts verbatim and in order, layout,

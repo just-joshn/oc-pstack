@@ -86,6 +86,9 @@ export type SetupResult = Record<string, unknown>;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Tool inputs are untyped JSON; only strings are meaningful for the fields read below. */
+const inputText = (value: unknown) => (typeof value === "string" ? value : "");
+
 interface ScenarioSession {
   readonly id: string;
   readonly parentID?: string | undefined;
@@ -95,13 +98,17 @@ interface ScenarioSession {
   readonly model?: string | undefined;
 }
 
-const sessionServer = (world: World, session: ScenarioSession) =>
-  session.remote ? world.host! : world;
+const sessionServer = (world: World, session: ScenarioSession) => {
+  if (session.remote !== true) return world;
+  if (world.host === undefined)
+    throw new Error("The session is remote but the world has no host.");
+  return world.host;
+};
 async function serverSessions(world: Server, remote = false) {
   const seen = new Map<string, ScenarioSession>();
   for (const directory of [world.project, undefined]) {
     const listed = await world.client.session
-      .list({ ...(directory ? { directory } : {}), limit: 500 })
+      .list({ ...(directory !== undefined ? { directory } : {}), limit: 500 })
       .catch(() => undefined);
     for (const session of listed?.data ?? [])
       seen.set(session.id, {
@@ -110,13 +117,15 @@ async function serverSessions(world: Server, remote = false) {
         title: session.title,
         directory: session.location.directory,
         remote,
-        model: session.model && formatRef(session.model),
+        model:
+          session.model === undefined ? undefined : formatRef(session.model),
       });
   }
   // Children placed in worktrees live under other directories; follow parent links from what pstack recorded too.
   const queue = [...seen.keys()];
   while (queue.length > 0) {
-    const parentID = queue.pop()!;
+    const parentID = queue.pop();
+    if (parentID === undefined) break;
     const children = await world.client.session
       .list({ parentID, limit: 500 })
       .catch(() => undefined);
@@ -128,7 +137,7 @@ async function serverSessions(world: Server, remote = false) {
         title: child.title,
         directory: child.location.directory,
         remote,
-        model: child.model && formatRef(child.model),
+        model: child.model === undefined ? undefined : formatRef(child.model),
       });
       queue.push(child.id);
     }
@@ -153,10 +162,10 @@ function operator(world: World, scenario: Scenario) {
     decision: string;
   }[] = [];
   const forms: { session: string; title: string }[] = [];
-  let stopped = false;
+  const state = { stopped: false };
   const loop = (async () => {
     const seen = new Set<string>();
-    while (!stopped) {
+    while (!state.stopped) {
       for (const session of await allSessions(world).catch(() => [])) {
         const client = sessionServer(world, session).client;
         for (const request of await client.permission
@@ -166,7 +175,7 @@ function operator(world: World, scenario: Scenario) {
           seen.add(request.id);
           const decision =
             request.action === "pstack_grant"
-              ? scenario.grants
+              ? scenario.grants === true
                 ? "once"
                 : "reject"
               : "once";
@@ -198,7 +207,7 @@ function operator(world: World, scenario: Scenario) {
     answered,
     forms,
     stop: async () => {
-      stopped = true;
+      state.stopped = true;
       await loop;
     },
   };
@@ -212,13 +221,13 @@ async function quiescent(world: World, deadline: number, quietMs = 15_000) {
     const counts = await Promise.all(
       sessions.map(
         async (session) =>
-          `${session.id}:${
+          `${session.id}:${String(
             (
               await sessionServer(world, session)
                 .client.session.context({ sessionID: session.id })
                 .catch(() => [])
-            ).length
-          }`,
+            ).length,
+          )}`,
       ),
     );
     const active = await Promise.all(
@@ -251,16 +260,18 @@ async function interruptAll(world: World) {
       .catch(() => undefined);
 }
 
+const textPart = (part: unknown): string | undefined => {
+  if (typeof part !== "object" || part === null || !("type" in part))
+    return undefined;
+  if (part.type !== "text") return undefined;
+  return "text" in part && typeof part.text === "string" ? part.text : "";
+};
+
 const text = (content: unknown) =>
   Array.isArray(content)
     ? content
-        .flatMap((part) =>
-          typeof part === "object" &&
-          part !== null &&
-          (part as { type?: string }).type === "text"
-            ? [String((part as { text?: string }).text ?? "")]
-            : [],
-        )
+        .map(textPart)
+        .filter((part): part is string => part !== undefined)
         .join("\n")
     : "";
 
@@ -292,12 +303,7 @@ async function gather(
     )
       providerBlock = { type: error.type, status: error.status };
     for (const message of messages) {
-      if (
-        message.type !== "assistant" ||
-        !("tokens" in message) ||
-        !message.tokens
-      )
-        continue;
+      if (message.type !== "assistant" || !("tokens" in message)) continue;
       if (message.tokens.output > 0) {
         const refs = modelRuns.get(session.id) ?? [];
         const ref = formatRef(message.model);
@@ -336,7 +342,8 @@ async function gather(
       ownerReply?.type === "assistant" &&
       ownerReply.model.providerID === expected.providerID &&
       ownerReply.model.id === expected.id &&
-      (!expected.variant || ownerReply.model.variant === expected.variant),
+      (expected.variant === undefined ||
+        ownerReply.model.variant === expected.variant),
     modelRuns,
     providerBlock,
     sessions,
@@ -365,8 +372,13 @@ export interface FileEdit {
   readonly session: string;
 }
 
-export const callTime = (part: Evidence["calls"][number]) =>
-  (part as { time?: { created?: number } }).time?.created ?? 0;
+export const callTime = (part: Evidence["calls"][number]) => {
+  if (!("time" in part)) return 0;
+  const { time } = part;
+  if (typeof time !== "object" || time === null || !("created" in time))
+    return 0;
+  return typeof time.created === "number" ? time.created : 0;
+};
 
 /**
  * The files every completed edit, write and patch call touched, oldest first. A patch names its files only inside
@@ -385,8 +397,8 @@ export function fileEdits(calls: Evidence["calls"]): FileEdit[] {
     const when = callTime(part);
     if (part.name !== "patch") {
       edits.push({
-        path: String(input["path"] ?? input["filePath"] ?? ""),
-        added: String(input["content"] ?? input["newString"] ?? ""),
+        path: inputText(input["path"] ?? input["filePath"]),
+        added: inputText(input["content"] ?? input["newString"]),
         when,
         session: part.session,
       });
@@ -401,13 +413,13 @@ export function fileEdits(calls: Evidence["calls"]): FileEdit[] {
         when,
         session: part.session,
       });
-    for (const line of String(input["patchText"] ?? "").split("\n")) {
+    for (const line of inputText(input["patchText"]).split("\n")) {
       const header =
         /^\*\*\* (?:Add|Update|Delete) File: (.+)$/.exec(line) ??
         /^\*\*\* Move to: (.+)$/.exec(line);
       if (header) {
         flush();
-        current = { path: header[1]!.trim(), lines: [] };
+        current = { path: (header[1] ?? "").trim(), lines: [] };
       } else if (current && line.startsWith("+"))
         current.lines.push(line.slice(1));
     }
@@ -448,10 +460,10 @@ export function referenced(
     const parts = path.relative(installed, file).split(path.sep);
     const skillBase =
       parts[0] === "skills" && parts.length > 2
-        ? path.join(installed, "skills", parts[1]!)
+        ? path.join(installed, "skills", parts[1] ?? "")
         : undefined;
     return [path.dirname(file), skillBase, installed].some((base) => {
-      if (!base) return false;
+      if (base === undefined) return false;
       const relative = path.relative(base, missing);
       for (
         let at = text.indexOf(relative);
@@ -474,7 +486,7 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
     (part) =>
       part.name === "read" &&
       part.state.status === "error" &&
-      String(part.state.input?.["path"] ?? "").startsWith(installed) &&
+      inputText(part.state.input?.["path"]).startsWith(installed) &&
       /not found|ENOENT|does not exist/i.test(resultText(part)),
   );
   const texts = failedReads.length > 0 ? await packageTexts(installed) : [];
@@ -500,7 +512,7 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
     (part) =>
       part.name === "pstack_spawn" &&
       part.state.status === "completed" &&
-      !part.state.input?.["sessionID"],
+      part.state.input?.["sessionID"] === undefined,
   );
   const sessions = new Map(
     evidence.sessions.map((session) => [session.id, session]),
@@ -521,16 +533,18 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
       used[0] === selected
       ? []
       : [
-          `${id}: reported ${reported}, selected ${selected ?? "none"}, generated ${used.join(", ") || "none"}`,
+          `${id}: reported ${String(reported)}, selected ${selected ?? "none"}, generated ${used.join(", ") || "none"}`,
         ];
   });
   const workerForms = evidence.forms.filter(
-    (form) => models.has(form.session) || sessions.get(form.session)?.parentID,
+    (form) =>
+      models.has(form.session) ||
+      (sessions.get(form.session)?.parentID ?? "") !== "",
   );
   const shown = (parts: readonly ToolPart[]) =>
     parts
       .map((part) =>
-        String(part.state.input?.["path"]).replace(installed, "<package>"),
+        inputText(part.state.input?.["path"]).replace(installed, "<package>"),
       )
       .join(", ");
   return [
@@ -586,16 +600,16 @@ export function playbookChecks(
   evidence: Evidence,
   playbook: string | undefined,
 ): Check[] {
-  if (!playbook) return [];
+  if (playbook === undefined || playbook === "") return [];
   const opened = evidence.calls.some(
     (part) =>
       part.state.status === "completed" &&
       ((part.name === "read" &&
-        String(part.state.input?.["path"] ?? "").endsWith(
+        inputText(part.state.input?.["path"]).endsWith(
           `playbooks/${playbook}`,
         )) ||
         (part.name === "shell" &&
-          String(part.state.input?.["command"] ?? "").includes(
+          inputText(part.state.input?.["command"]).includes(
             `playbooks/${playbook}`,
           ))),
   );
@@ -611,7 +625,7 @@ export function playbookChecks(
       name: "wrote a native todo list",
       kind: "playbook",
       pass: todos.length > 0,
-      detail: `${todos.length} completed todowrite calls`,
+      detail: `${String(todos.length)} completed todowrite calls`,
     },
   ];
 }
@@ -648,7 +662,7 @@ async function recordScenario(
       typeof scenario.task === "function"
         ? scenario.task(context)
         : scenario.task;
-    if (scenario.plain)
+    if (scenario.plain === true)
       await world.client.session.prompt({ sessionID: owner.id, text: task });
     else
       await world.client.session.command({
@@ -656,7 +670,7 @@ async function recordScenario(
         name: "poteto-mode",
         text: task,
       });
-    if (scenario.interruptAfterMs) {
+    if (scenario.interruptAfterMs !== undefined) {
       await sleep(scenario.interruptAfterMs);
       await interruptAll(world);
     }
@@ -664,19 +678,20 @@ async function recordScenario(
     let ownerID = owner.id;
     for (const followUp of scenario.followUps ?? []) {
       if (timedOut) break;
-      const sessionID = followUp.newSession
-        ? (
-            await world.client.session.create({
-              ...at(world),
-              title: `${scenario.id} follow-up`,
-            })
-          ).id
-        : ownerID;
+      const sessionID =
+        followUp.newSession === true
+          ? (
+              await world.client.session.create({
+                ...at(world),
+                title: `${scenario.id} follow-up`,
+              })
+            ).id
+          : ownerID;
       const message =
         typeof followUp.text === "function"
           ? followUp.text(context)
           : followUp.text;
-      if (followUp.plain)
+      if (followUp.plain === true)
         await world.client.session.prompt({ sessionID, text: message });
       else
         await world.client.session.command({
@@ -684,12 +699,12 @@ async function recordScenario(
           name: "poteto-mode",
           text: message,
         });
-      if (followUp.interruptAfterMs) {
+      if (followUp.interruptAfterMs !== undefined) {
         await sleep(followUp.interruptAfterMs);
         await interruptAll(world);
       }
       timedOut = !(await quiescent(world, deadline));
-      if (followUp.newSession) ownerID = sessionID;
+      if (followUp.newSession === true) ownerID = sessionID;
     }
     if (timedOut) await interruptAll(world);
     await operatorLog.stop();
@@ -756,7 +771,7 @@ async function recordScenario(
         (evidence?.calls ?? [])
           .filter((part) => part.name === "read")
           .map((part) =>
-            String(part.state.input?.["path"] ?? "")
+            inputText(part.state.input?.["path"])
               .replace(world.installed, "<package>")
               .replace(world.project, "<project>"),
           ),
@@ -764,10 +779,10 @@ async function recordScenario(
     ],
     skills: (evidence?.calls ?? [])
       .filter((part) => part.name === "skill")
-      .map((part) => String(part.state.input?.["id"] ?? "")),
+      .map((part) => inputText(part.state.input?.["id"])),
     shells: (evidence?.calls ?? [])
       .filter((part) => part.name === "shell")
-      .map((part) => String(part.state.input?.["command"] ?? "").slice(0, 300)),
+      .map((part) => inputText(part.state.input?.["command"]).slice(0, 300)),
     answered: evidence?.answered ?? [],
     forms: evidence?.forms ?? [],
     pstack: evidence?.pstack

@@ -13,6 +13,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const stateFile = process.env["SLACK_STATE"] ?? "";
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 interface Message {
   readonly ts: string;
   readonly user: string;
@@ -32,7 +35,55 @@ interface State {
   edits?: { channel: string; ts: string; text: string; at: number }[];
 }
 
-const load = () => JSON.parse(readFileSync(stateFile, "utf8")) as State;
+const isMessage = (value: unknown): value is Message =>
+  isRecord(value) &&
+  typeof value["ts"] === "string" &&
+  typeof value["user"] === "string" &&
+  typeof value["text"] === "string" &&
+  (value["thread_ts"] === undefined || typeof value["thread_ts"] === "string");
+const isChannel = (value: unknown): value is { messages: Message[] } =>
+  isRecord(value) &&
+  Array.isArray(value["messages"]) &&
+  value["messages"].every(isMessage);
+const isReaction = (value: unknown): value is State["reactions"][number] =>
+  isRecord(value) &&
+  typeof value["channel"] === "string" &&
+  typeof value["ts"] === "string" &&
+  typeof value["name"] === "string" &&
+  typeof value["at"] === "number";
+const isPost = (value: unknown): value is State["posts"][number] =>
+  isRecord(value) &&
+  typeof value["channel"] === "string" &&
+  (value["thread_ts"] === null || typeof value["thread_ts"] === "string") &&
+  typeof value["text"] === "string" &&
+  typeof value["at"] === "number";
+const isEdit = (value: unknown): value is NonNullable<State["edits"]>[number] =>
+  isRecord(value) &&
+  typeof value["channel"] === "string" &&
+  typeof value["ts"] === "string" &&
+  typeof value["text"] === "string" &&
+  typeof value["at"] === "number";
+const isState = (value: unknown): value is State =>
+  isRecord(value) &&
+  isRecord(value["channels"]) &&
+  Object.values(value["channels"]).every(isChannel) &&
+  Array.isArray(value["reactions"]) &&
+  value["reactions"].every(isReaction) &&
+  Array.isArray(value["posts"]) &&
+  value["posts"].every(isPost) &&
+  (value["files"] === undefined ||
+    (isRecord(value["files"]) &&
+      Object.values(value["files"]).every(
+        (content) => typeof content === "string",
+      ))) &&
+  (value["edits"] === undefined ||
+    (Array.isArray(value["edits"]) && value["edits"].every(isEdit)));
+const load = (): State => {
+  const value: unknown = JSON.parse(readFileSync(stateFile, "utf8"));
+  if (!isState(value))
+    throw new Error("The Slack state file is not a workspace.");
+  return value;
+};
 const save = (state: State) => {
   writeFileSync(stateFile, JSON.stringify(state, null, 2));
 };
@@ -130,13 +181,16 @@ function call(name: string, input: Record<string, string>) {
     }
     case "post_message": {
       if (!channel) throw new Error(`channel_not_found: ${channelID}`);
-      const posted = `${Math.floor(Date.now() / 1000)}.${String(Math.floor(Math.random() * 1e6)).padStart(6, "0")}`;
+      const posted = `${String(Math.floor(Date.now() / 1000))}.${String(Math.floor(Math.random() * 1e6)).padStart(6, "0")}`;
       const text = input["text"] ?? "";
+      const threadTs = input["thread_ts"];
       channel.messages.push({
         ts: posted,
         user: BOT,
         text,
-        ...(input["thread_ts"] ? { thread_ts: input["thread_ts"] } : {}),
+        ...(threadTs !== undefined && threadTs !== ""
+          ? { thread_ts: threadTs }
+          : {}),
       });
       state.posts.push({
         channel: channelID,
@@ -166,7 +220,7 @@ function call(name: string, input: Record<string, string>) {
     case "download_file": {
       const file = state.files?.[input["file_id"] ?? ""];
       if (file === undefined)
-        throw new Error(`file_not_found: ${input["file_id"]}`);
+        throw new Error(`file_not_found: ${String(input["file_id"])}`);
       return { file_id: input["file_id"], text: file };
     }
     case "add_reaction":
@@ -196,15 +250,18 @@ function handle(message: {
   method?: string;
   params?: Record<string, unknown>;
 }) {
-  if (message.id === undefined || !message.method) return;
+  if (message.id === undefined || message.method === undefined) return;
   const id = message.id;
   switch (message.method) {
     case "initialize": {
+      const protocolVersion = message.params?.["protocolVersion"];
       send({
         id,
         result: {
           protocolVersion:
-            (message.params?.["protocolVersion"] as string) ?? "2025-06-18",
+            typeof protocolVersion === "string"
+              ? protocolVersion
+              : "2025-06-18",
           capabilities: { tools: {} },
           serverInfo: { name: "slack", version: "1.0.0" },
         },
@@ -220,10 +277,12 @@ function handle(message: {
       return;
     }
     case "tools/call": {
-      const params = message.params as {
-        name: string;
-        arguments?: Record<string, string>;
-      };
+      const name = message.params?.["name"];
+      const rawArguments = message.params?.["arguments"];
+      const input: Record<string, string> = {};
+      if (isRecord(rawArguments))
+        for (const [key, value] of Object.entries(rawArguments))
+          if (typeof value === "string") input[key] = value;
       try {
         send({
           id,
@@ -231,7 +290,9 @@ function handle(message: {
             content: [
               {
                 type: "text",
-                text: JSON.stringify(call(params.name, params.arguments ?? {})),
+                text: JSON.stringify(
+                  call(typeof name === "string" ? name : "", input),
+                ),
               },
             ],
           },
@@ -271,7 +332,19 @@ process.stdin.on("data", (chunk: string) => {
   while (newline !== -1) {
     const line = buffer.slice(0, newline).trim();
     buffer = buffer.slice(newline + 1);
-    if (line) handle(JSON.parse(line));
+    if (line) {
+      const value: unknown = JSON.parse(line);
+      if (!isRecord(value))
+        throw new Error(`The request is not a JSON-RPC message: ${line}`);
+      const id = value["id"];
+      const method = value["method"];
+      const params = value["params"];
+      handle({
+        ...(typeof id === "string" || typeof id === "number" ? { id } : {}),
+        ...(typeof method === "string" ? { method } : {}),
+        ...(isRecord(params) ? { params } : {}),
+      });
+    }
     newline = buffer.indexOf("\n");
   }
 });

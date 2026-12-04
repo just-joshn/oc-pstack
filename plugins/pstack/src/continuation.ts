@@ -101,12 +101,11 @@ export class Continuation {
   async idle(sessionID: string, background: readonly IdleWork[]) {
     const mode = await this.store.getMode(sessionID);
     const run =
-      typeof mode?.runID === "string" && mode?.runID !== ""
+      typeof mode?.runID === "string" && mode.runID !== ""
         ? await this.store.getRun(mode.runID)
         : undefined;
     if (
-      !run ||
-      run.sessionID !== sessionID ||
+      run?.sessionID !== sessionID ||
       run.status !== "active" ||
       !run.wake.idle
     )
@@ -267,8 +266,10 @@ export class Continuation {
   }
 
   async schedule(run: RunRecord, input: RunInput, context: ToolContext) {
-    const trigger = input.trigger!;
-    const purpose = input.purpose!;
+    const trigger = input.trigger;
+    const purpose = input.purpose;
+    if (trigger === undefined || purpose === undefined)
+      throw new Error("schedule needs a trigger and a purpose.");
     const group = trigger.type === "event" ? "event" : "timer";
     const key = `${run.id}:${group}`;
     if (this.scheduling.has(key))
@@ -417,8 +418,8 @@ export class Continuation {
       index > lastAssistant;
       index--
     ) {
-      const message = event.messages[index]!;
-      if (message.role !== "user") continue;
+      const message = event.messages[index];
+      if (message?.role !== "user") continue;
       const metadata = message.metadata;
       const wake = metadata?.["pstack-wake"];
       const marker = isRecord(wake) ? wake : undefined;
@@ -444,7 +445,7 @@ export class Continuation {
           ? undefined
           : this.timerTicks.get(event.sessionID)?.get(messageID);
       const overlap =
-        tick?.overlap ||
+        tick?.overlap === true ||
         (messageID !== undefined &&
           automationID !== undefined &&
           this.hasTimerTick(event.sessionID, automationID, messageID));
@@ -474,7 +475,8 @@ export class Continuation {
         "This queued pstack wake was cancelled. End this turn without doing work.",
       ),
     );
-    for (const tool of Object.keys(event.tools)) delete event.tools[tool];
+    for (const tool of Object.keys(event.tools))
+      Reflect.deleteProperty(event.tools, tool);
   }
 
   async disarmOne(run: RunRecord, automationID: string, reason: string) {
@@ -524,9 +526,12 @@ export class Continuation {
         ? { ...current, wake: { ...current.wake, idle: false } }
         : current,
     );
-    const failed = results.flatMap((result, index) =>
-      result.status === "rejected" ? [armed[index]!.id] : [],
-    );
+    const failed = results.flatMap((result, index) => {
+      const automation = armed[index];
+      return result.status === "rejected" && automation !== undefined
+        ? [automation.id]
+        : [];
+    });
     if (failed.length > 0)
       throw new Error(`Could not delete ${failed.join(", ")}.`);
   }
@@ -552,9 +557,11 @@ export class Continuation {
       }),
     );
     await this.store.removeMode(sessionID);
-    const errors = results.flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
+    const errors = results.flatMap((result) => {
+      if (result.status !== "rejected") return [];
+      const reason: unknown = result.reason;
+      return [reason];
+    });
     if (errors.length)
       throw new AggregateError(
         errors,
@@ -567,9 +574,11 @@ export class Continuation {
       this.disarm(run, run.reason ?? `run ${run.status}`),
       this.cleanupStopped?.(run),
     ]);
-    const errors = results.flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
+    const errors = results.flatMap((result) => {
+      if (result.status !== "rejected") return [];
+      const reason: unknown = result.reason;
+      return [reason];
+    });
     if (errors.length)
       throw new Error(
         `Cleanup failed for run ${run.id}: ${errors.map(String).join("; ")}`,

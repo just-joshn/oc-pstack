@@ -66,7 +66,8 @@ export function listed(
     (model) => model.providerID === ref.providerID && model.id === ref.id,
   );
   if (!info || catalogFrom([info]).length === 0) return undefined;
-  return ref.variant &&
+  return typeof ref.variant === "string" &&
+    ref.variant !== "" &&
     !info.variants.some((variant) => variant.id === ref.variant)
     ? undefined
     : info;

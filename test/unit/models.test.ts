@@ -13,6 +13,7 @@ import os, { tmpdir } from "node:os";
 import path from "node:path";
 import {
   BUDGETS,
+  type Budget,
   type CatalogModel,
   catalogFrom,
   DEFAULTS,
@@ -89,8 +90,8 @@ const ref = (
   };
 };
 
-describe("catalog", () => {
-  test("keeps enabled chat models that run tools, and reads each model's vendor and family", () => {
+await describe("catalog", async () => {
+  await test("keeps enabled chat models that run tools, and reads each model's vendor and family", () => {
     expect(FULL.map((model) => `${model.providerID}/${model.id}`)).toEqual([
       "anthropic/claude-opus-5-5",
       "anthropic/claude-opus-5-5-fast",
@@ -114,7 +115,7 @@ describe("catalog", () => {
     });
   });
 
-  test("families follow upstream's arena rule: longest prefix, after a leading cursor-", () => {
+  await test("families follow upstream's arena rule: longest prefix, after a leading cursor-", () => {
     expect(familyOf("cursor-claude-fable-5-2-high")).toBe("claude-fable");
     expect(familyOf("claude-opus-5-5-xhigh-fast")).toBe("claude");
     expect(familyOf("anthropic/claude-sonnet-5")).toBe("claude");
@@ -123,7 +124,7 @@ describe("catalog", () => {
     expect(familyOf("grok")).toBe("grok");
   });
 
-  test("vendors: Fable counts as Claude, and an aggregator is not a vendor", () => {
+  await test("vendors: Fable counts as Claude, and an aggregator is not a vendor", () => {
     expect(vendorOf({ id: "claude-fable-5-2", providerID: "anthropic" })).toBe(
       "anthropic",
     );
@@ -140,7 +141,7 @@ describe("catalog", () => {
     );
   });
 
-  test("vendors: `canonical` is the built-in provider whose catalog a custom provider inherits", () => {
+  await test("vendors: `canonical` is the built-in provider whose catalog a custom provider inherits", () => {
     expect(
       vendorOf({
         id: "routed-model",
@@ -169,8 +170,8 @@ describe("catalog", () => {
   });
 });
 
-describe("values", () => {
-  test("parses aliases, references and upstream slugs", () => {
+await describe("values", async () => {
+  await test("parses aliases, references and upstream slugs", () => {
     expect(parseValue("inherit-parent")).toEqual({
       kind: "alias",
       alias: "inherit-parent",
@@ -212,8 +213,8 @@ describe("values", () => {
   });
 });
 
-describe("resolution", () => {
-  test("each role's upstream default resolves on a full catalog, Opus on its fast tier", () => {
+await describe("resolution", async () => {
+  await test("each role's upstream default resolves on a full catalog, Opus on its fast tier", () => {
     for (const role of ROLES.filter(
       (entry) => !PANEL_ROLES.has(entry) && entry !== "swarm workers",
     ))
@@ -244,7 +245,7 @@ describe("resolution", () => {
     );
   });
 
-  test("outside a panel, Fable needs an explicit request, whether through Anthropic's API or Claude Agent", () => {
+  await test("outside a panel, Fable needs an explicit request, whether through Anthropic's API or Claude Agent", () => {
     // Claude Agent lists Claude Code's own model names, with effort levels as variants (`claude-agent/opus#high`).
     const catalog = [
       ...FULL,
@@ -268,14 +269,14 @@ describe("resolution", () => {
     }
   });
 
-  test("a slug prefers the vendor's own provider over an aggregator's copy", () => {
+  await test("a slug prefers the vendor's own provider over an aggregator's copy", () => {
     expect(
       ref("bug-fix", { roleFile: roleFile("bug-fix: claude-opus-5-5-high\n") })
         .text,
     ).toBe("anthropic/claude-opus-5-5#high");
   });
 
-  test("the three budgets and a job's level: the level applies to the role's model, never above xhigh", () => {
+  await test("the three budgets and a job's level: the level applies to the role's model, never above xhigh", () => {
     expect(BUDGETS).toEqual({
       large: "xhigh",
       medium: "high",
@@ -303,8 +304,11 @@ describe("resolution", () => {
     );
   });
 
-  test("a budget renders into the role file and reads back", () => {
-    for (const budget of Object.keys(BUDGETS) as (keyof typeof BUDGETS)[]) {
+  await test("a budget renders into the role file and reads back", () => {
+    const budgets = Object.keys(BUDGETS).filter((budget): budget is Budget =>
+      Object.hasOwn(BUDGETS, budget),
+    );
+    for (const budget of budgets) {
       const roles = Object.fromEntries(
         ROLES.map((role) => [
           role,
@@ -328,7 +332,7 @@ describe("resolution", () => {
     }
   });
 
-  test("an older role file still applies; it is flagged and its retired roles are dropped", () => {
+  await test("an older role file still applies; it is flagged and its retired roles are dropped", () => {
     const old = roleFile(
       "---\nalwaysApply: true\n---\nbug-fix: openai/gpt-6.1-sol#medium\nhardest tasks: claude-opus-4-7-thinking-max\nnot a line\n",
     );
@@ -347,7 +351,7 @@ describe("resolution", () => {
     });
   });
 
-  test("aliases fix no model, so the child inherits the parent's, which cannot be above the ceiling", () => {
+  await test("aliases fix no model, so the child inherits the parent's, which cannot be above the ceiling", () => {
     const parent = { providerID: "openai", id: "gpt-6.1-sol", variant: "high" };
     const file = roleFile(
       "judgment and prose: inherit-parent\narena runners: auto, inherit-parent\n",
@@ -381,7 +385,7 @@ describe("resolution", () => {
     ).toThrow("The parent runs at max, above the xhigh ceiling");
   });
 
-  test("an unsupported variant falls back to the role default, with the reason", () => {
+  await test("an unsupported variant falls back to the role default, with the reason", () => {
     const resolved = ref("bug-fix", {
       roleFile: roleFile("bug-fix: openai/gpt-6.1-sol#xhigh\n"),
     });
@@ -397,7 +401,7 @@ describe("resolution", () => {
     );
   });
 
-  test("a value above the xhigh ceiling is never run", () => {
+  await test("a value above the xhigh ceiling is never run", () => {
     const resolved = ref("hillclimb", {
       roleFile: roleFile("hillclimb: anthropic/claude-opus-5-5#max\n"),
     });
@@ -407,7 +411,7 @@ describe("resolution", () => {
     );
   });
 
-  test("the fast tier maps through the catalog's speed link, and a missing link is reported", () => {
+  await test("the fast tier maps through the catalog's speed link, and a missing link is reported", () => {
     const noFast = catalogFrom([info("anthropic", "claude-opus-5-5", LADDER)]);
     const resolved = resolveRole({
       role: "bug-fix",
@@ -426,7 +430,7 @@ describe("resolution", () => {
     );
   });
 
-  test("OpenCode 2.4.3's Claude mode needs the underlying model and fast request overlay", () => {
+  await test("OpenCode 2.4.3's Claude mode needs the underlying model and fast request overlay", () => {
     const base = info("anthropic", "claude-opus-5-5", LADDER, {
       modelID: "claude-opus-5-5",
     });
@@ -451,7 +455,7 @@ describe("resolution", () => {
     });
   });
 
-  test("a rejected model falls back to the default, then the same family, then omits the model", () => {
+  await test("a rejected model falls back to the default, then the same family, then omits the model", () => {
     const missing = ref("feature, refactoring", {
       roleFile: roleFile(
         "feature, refactoring: anthropic/claude-opus-9#xhigh\n",
@@ -493,7 +497,7 @@ describe("resolution", () => {
     );
   });
 
-  test("an explicit model wins over the role and must exist", () => {
+  await test("an explicit model wins over the role and must exist", () => {
     expect(
       ref("bug-fix", { model: "openai/gpt-6.1-sol#medium" }),
     ).toMatchObject({
@@ -515,7 +519,7 @@ describe("resolution", () => {
     );
   });
 
-  test("seats exist only on panel roles and only as far as the list goes", () => {
+  await test("seats exist only on panel roles and only as far as the list goes", () => {
     expect(() => ref("bug-fix", { seat: 2 })).toThrow(
       "bug-fix is not a panel role",
     );
@@ -532,18 +536,18 @@ describe("resolution", () => {
     ).toBe("openai/gpt-6.1-sol#high");
   });
 
-  test("no role means the native default: the agent's model, else the parent's", () => {
+  await test("no role means the native default: the agent's model, else the parent's", () => {
     expect(resolveRole({ roleFile: emptyFile, catalog: FULL })).toMatchObject({
       source: "none",
     });
   });
 
-  test("the defaults are upstream's version 3 table", () => {
+  await test("the defaults are upstream's version 3 table", () => {
     expect(DEFAULTS_VERSION).toBe(3);
     expect(Object.keys(DEFAULTS)).toEqual([...ROLES]);
   });
 
-  test("regional Bedrock prefixes preserve vendor identity and Fable panel restrictions", () => {
+  await test("regional Bedrock prefixes preserve vendor identity and Fable panel restrictions", () => {
     const bedrock = catalogFrom([
       {
         providerID: "amazon-bedrock",
@@ -583,7 +587,7 @@ describe("resolution", () => {
     );
   });
 
-  test("rejected references are never retried across the fallback chain", () => {
+  await test("rejected references are never retried across the fallback chain", () => {
     const roleFile = parseRoleFile(
       "bug-fix: anthropic/claude-opus-5-5-fast#xhigh\n",
       "/x/models.md",
@@ -610,7 +614,7 @@ describe("resolution", () => {
     ).toThrow("already rejected");
   });
 
-  test("excluded parent models are rejected on aliases and skipped in role fallbacks", () => {
+  await test("excluded parent models are rejected on aliases and skipped in role fallbacks", () => {
     const parent = { providerID: "openai", id: "gpt-6.1-sol", variant: "high" };
     const rejected = new Set(["openai/gpt-6.1-sol#high"]);
     expect(() =>
@@ -647,7 +651,7 @@ describe("resolution", () => {
     );
   });
 
-  test("bare provider/model exclusions block every variant of that model while #variant excludes only that variant", () => {
+  await test("bare provider/model exclusions block every variant of that model while #variant excludes only that variant", () => {
     const xhigh = {
       providerID: "anthropic",
       id: "claude-opus-5-5",
@@ -672,7 +676,7 @@ describe("resolution", () => {
     );
   });
 
-  test("a toggle-only thinking model does not require a variant in the role file", () => {
+  await test("a toggle-only thinking model does not require a variant in the role file", () => {
     const toggleCatalog = catalogFrom([
       {
         providerID: "custom",
@@ -703,8 +707,8 @@ describe("resolution", () => {
   });
 });
 
-describe("writing", () => {
-  test("validation names every problem and passes aliases", () => {
+await describe("writing", async () => {
+  await test("validation names every problem and passes aliases", () => {
     const problems = validateRoles(
       {
         "feature, refactoring": ["anthropic/claude-opus-5-5#max"],
@@ -761,7 +765,7 @@ describe("writing", () => {
     ]);
   });
 
-  test("the role file lives in the directory `opencode debug paths config` reports", () => {
+  await test("the role file lives in the directory `opencode debug paths config` reports", () => {
     expect(roleFilePath({ XDG_CONFIG_HOME: "/x/config" })).toBe(
       "/x/config/opencode/pstack/models.json",
     );
@@ -779,7 +783,7 @@ describe("writing", () => {
     );
   });
 
-  test("the write replaces the file in one rename, leaves no temporary file, and refuses a symlink", async () => {
+  await test("the write replaces the file in one rename, leaves no temporary file, and refuses a symlink", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "pstack-models-"));
     const file = path.join(directory, "opencode", "pstack-models.md");
     await writeRoleFile(file, "one\n");
@@ -799,7 +803,7 @@ describe("writing", () => {
     expect(await readFile(elsewhere, "utf8")).toBe("keep\n");
   });
 
-  test("parseRoleFile fails fast on malformed models.json", () => {
+  await test("parseRoleFile fails fast on malformed models.json", () => {
     expect(() => parseRoleFile("{not json", "/tmp/models.json")).toThrow(
       "is not valid JSON",
     );

@@ -9,7 +9,7 @@ import { probeText, warmLocation } from "../e2e/model.ts";
 import { REPO_ROOT } from "../paths.ts";
 import { startServer } from "./harness.ts";
 
-test(
+await test(
   "the Opus Fast probe observes the request and the speed returned by the provider",
   { timeout: 60_000 },
   async () => {
@@ -111,7 +111,7 @@ test(
             anthropic: {
               package: "@opencode/ai/providers/anthropic",
               settings: {
-                baseURL: `http://127.0.0.1:${address.port}/v1`,
+                baseURL: `http://127.0.0.1:${String(address.port)}/v1`,
                 apiKey: "fixture",
               },
               models: {
@@ -139,7 +139,7 @@ test(
           log
             .trim()
             .split("\n")
-            .map((line) => JSON.parse(line)),
+            .map((line) => JSON.parse(line) as unknown),
         ).toEqual([
           {
             kind: "request",
