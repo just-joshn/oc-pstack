@@ -15,21 +15,21 @@ Call `pstack_models` with `detect`. It lists the server's enabled chat models as
 
 ### 2. Load current state
 
-The default role-to-model mapping is the rule shape shown in step 5 below. If the role file already exists, read it with `pstack_models` (`read`, including a legacy Markdown role file when `pstack/models.json` does not yet exist) and treat its budget and its role values as the current choices. Otherwise start from those defaults. A line whose role is not in step 5, such as `hardest tasks`, `architect runners`, `reflect tooling`, or `why investigators`, is from a retired role. Drop it.
+The default role-to-model mapping is the role file shape shown in step 5 below. If the role file already exists, read it with `pstack_models` (`read`, including a legacy Markdown role file when `pstack/models.json` does not yet exist) and treat its budget and its role values as the current choices. Otherwise start from those defaults. A line whose role is not in step 5, such as `hardest tasks`, `architect runners`, `reflect tooling`, or `why investigators`, is from a retired role. Drop it.
 
-Older defaults put another Gemini model, then `gemini-4-neon-high`, in the panel seat. So in any rule, a `gemini-4-neon-high` entry, or a `gemini-4-*` entry other than `gemini-4-neon-*`, in a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`) is an old default. Each one becomes `gemini-4-neon-xhigh`. A Gemini 4 Neon entry at any other level is the user's choice and stays. Tell the user which entries you replaced.
+Older defaults put another Gemini model, then `gemini-4-neon-high`, in the panel seat. So in any role file, a `gemini-4-neon-high` entry, or a `gemini-4-*` entry other than `gemini-4-neon-*`, in a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`) is an old default. Each one becomes `gemini-4-neon-xhigh`. A Gemini 4 Neon entry at any other level is the user's choice and stays. Tell the user which entries you replaced.
 
 A role file without defaults revision 3 comes from an older setup. That setup wrote a line for every role, so some of its values are old defaults, not choices. Before step 3, replace these values:
 
 - An `arena cross-judge pool` list of exactly one `claude-fable-*` entry, one `claude-opus-*` entry, and one `gemini-*` entry, in any order, takes the role's step 5 list. Fable and Opus are one vendor, so the Fable entry could judge only where the Opus entry also could.
 - A `# budget: unlimited` line becomes `large`, because no role runs above `xhigh`.
-- If the rule has no `# defaults: 2` line either, an old slug is one that matches `grok-*`. An old slug in `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, or `swarm workers` takes the role's step 5 default. In a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`), a list of exactly one `claude-opus-*` entry and one old slug, in either order, takes the role's step 5 list. In any other list, each old slug becomes `claude-opus-5-5-high-fast`.
+- If the role file has no `# defaults: 2` line either, an old slug is one that matches `grok-*`. An old slug in `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, or `swarm workers` takes the role's step 5 default. In a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`), a list of exactly one `claude-opus-*` entry and one old slug, in either order, takes the role's step 5 list. In any other list, each old slug becomes `claude-opus-5-5-high-fast`.
 
 Every other value is the user's choice and stays, including an old slug in any other role and every `inherit-parent` or `auto` value. Tell the user which values you replaced.
 
 ### 3. Budget, map, and confirm
 
-**(a) Ask for a budget.** Prefer the `question` tool over free text. Offer these three options with these exact labels, and name the current budget when the rule records one. With no rule, say that `large` matches the skill defaults.
+**(a) Ask for a budget.** Prefer the `question` tool over free text. Offer these three options with these exact labels, and name the current budget when the role file records one. With no role file, say that `large` matches the skill defaults.
 
 - `large — xhigh reasoning`
 - `medium — high reasoning`
@@ -43,7 +43,7 @@ Every other value is the user's choice and stays, including an old slug in any o
 
 Every real slug written must be in the detected set and at `xhigh` or below. `inherit-parent` and `auto` always pass. If a chosen real slug is not available, stop and ask again.
 
-### 5. Write the rule
+### 5. Write the role file
 
 Write `pstack/models.json` with `pstack_models` (`write`), passing the confirmed budget and every role. It checks each real `provider/model#variant` value against the detected set and the `xhigh` ceiling, then atomically replaces the whole JSON file (`defaults: 3`, `budget`, and `roles`, with arrays for panel roles). The table below names the original policy defaults to map against the catalog; do not write these slugs to the JSON file:
 

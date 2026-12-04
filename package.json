@@ -36,8 +36,8 @@
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint . --max-warnings 0 --ignore-pattern \"upstream/snapshot/\" --ignore-pattern \"plugins/pstack/skills/*/\" --ignore-pattern \"!plugins/pstack/skills/create-skill/\" --ignore-pattern \"plugins/pstack/automations/benny/*\" --ignore-pattern \"!plugins/pstack/automations/benny/check-verdict.ts\"",
-    "lint:fix": "eslint . --fix --max-warnings 0 --ignore-pattern \"upstream/snapshot/\" --ignore-pattern \"plugins/pstack/skills/*/\" --ignore-pattern \"!plugins/pstack/skills/create-skill/\" --ignore-pattern \"plugins/pstack/automations/benny/*\" --ignore-pattern \"!plugins/pstack/automations/benny/check-verdict.ts\"",
+    "lint": "eslint . --max-warnings 0 --ignore-pattern \"upstream/snapshot/\" --ignore-pattern \"plugins/pstack/skills/*/\" --ignore-pattern \"!plugins/pstack/skills/create-skill/\" --ignore-pattern \"plugins/pstack/automations/benny/*\"",
+    "lint:fix": "eslint . --fix --max-warnings 0 --ignore-pattern \"upstream/snapshot/\" --ignore-pattern \"plugins/pstack/skills/*/\" --ignore-pattern \"!plugins/pstack/skills/create-skill/\" --ignore-pattern \"plugins/pstack/automations/benny/*\"",
     "typecheck": "npm run setup && tsc --project tsconfig.json",
     "clean": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true }); rmSync('.test-dist', { recursive: true, force: true });\"",
     "build": "npm run setup && npm run clean && tsc --project plugins/pstack/tsconfig.build.json",

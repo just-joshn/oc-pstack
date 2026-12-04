@@ -132,7 +132,7 @@ The repro automation needs:
 
 Prefer the configured Slack MCP server's tools for reads and posts. The optional `BENNY_SLACK_BOT_TOKEN` may fill a narrow gap such as editing one operations status message or downloading an attachment. Store the value in a secret manager or environment, not in YAML.
 
-Do not use undocumented integration endpoints. In the fresh project session, verify that Bun can run the committed `check-verdict.ts` and that the Slack read action returns the original root and reply timestamps, author IDs and deletion state. An adapter may normalize these from the authenticated Slack response; it must not infer them from message text. If the gate cannot interpret the data, stop. Confirm that delegated workers cannot access Slack write tools or Slack credentials in their execution environment; if that boundary cannot be enforced, do not delegate.
+Do not use undocumented integration endpoints.
 
 ## 5. Prepare the routing map
 

@@ -15,7 +15,6 @@ import { REPO_ROOT } from "../paths.ts";
 const PORT_OWNED = [
   "plugins/pstack/skills/create-skill/validate.ts",
   "plugins/pstack/skills/create-skill/SKILL.md",
-  "plugins/pstack/automations/benny/check-verdict.ts",
 ];
 const LINTABLE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 

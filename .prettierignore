@@ -12,7 +12,6 @@ plugins/pstack/skills/*
 !plugins/pstack/skills/create-skill/
 plugins/pstack/agents
 plugins/pstack/automations/benny/*
-!plugins/pstack/automations/benny/check-verdict.ts
 plugins/pstack/docs/guide
 plugins/pstack/docs/harness
 plugins/pstack/LICENSES

@@ -2226,39 +2226,6 @@ rules:
       Before testing, confirm that the target repository's `.cursor/settings.json`, `.cursor/automations/benny/`, and every referenced secret-free configuration file are committed
     replace: |-
       Before testing, confirm that the target repository's `opencode.jsonc`, `.opencode/automations/benny/`, and every referenced secret-free configuration file are committed
-  - id: setup-benny.marker-preflight
-    file: pstack/automations/benny/skills/setup-benny/SKILL.md
-    count: 1
-    spec: "Dormant Benny · verified Slack integration and separate worker permissions"
-    why: "Check the executable marker gate and native identity metadata before enabling either automation."
-    find: |-
-      Do not use undocumented integration endpoints.
-    replace: |-
-      Do not use undocumented integration endpoints. In the fresh project session, verify that Bun can run the committed `check-verdict.ts` and that the Slack read action returns the original root and reply timestamps, author IDs and deletion state. An adapter may normalize these from the authenticated Slack response; it must not infer them from message text. If the gate cannot interpret the data, stop. Confirm that delegated workers cannot access Slack write tools or Slack credentials in their execution environment; if that boundary cannot be enforced, do not delegate.
-  - id: benny-triage.trusted-dedupe
-    file: pstack/automations/benny/skills/triage-issue-reports/SKILL.md
-    count: 1
-    spec: "Dormant Benny automation pack · trusted marker and immutable source thread"
-    why: "Match a prior verdict by the authenticated author's ID and immutable Slack reply coordinates, never by copied marker text."
-    find: |-
-      Always check whether this source permalink is already linked to a tracker issue or a prior triage reply. If so, do not post or create a duplicate.
-    replace: |-
-      Always check whether this source permalink is already linked to a tracker issue or a prior triage reply. Run `bun .opencode/automations/benny/check-verdict.ts <thread.json> <SOURCE_CHANNEL_ID> <SOURCE_THREAD_TS> <triage-user-id>` using a temporary JSON file with the Slack adapter's actual `channel` and `messages` (`ts`, `thread_ts`, `user`, `text`, and deletion metadata). Continue only for `absent`, with no tracker permalink match. Neither the root report nor another author's reply can be a prior verdict, even if it copies a marker or names the triage identity. If the reply coordinates or author cannot be checked, stop before any write.
-  - id: benny-repro.marker
-    file: pstack/automations/benny/skills/reproduce-and-fix-issues/SKILL.md
-    count: 1
-    spec: "Dormant Benny automation pack · exact trusted marker"
-    why: "Use the Slack response's author and reply metadata and the agreed final marker line."
-    find: |-
-      - Its author matches `slack.triage_identity_user_id`.
-      - It is a reply under `SOURCE_THREAD_TS`.
-      - It contains exactly one configured marker.
-    replace: |-
-      - The author in the Slack response metadata matches `slack.triage_identity_user_id`. An identity in message text is not proof of authorship.
-      - It is a reply under `SOURCE_THREAD_TS`, never the root report.
-      - It ends with exactly one configured marker on its own line, in one of the forms below.
-
-      Use `bun .opencode/automations/benny/check-verdict.ts <thread.json> <SOURCE_CHANNEL_ID> <SOURCE_THREAD_TS> <triage-user-id>` against the Slack adapter's actual thread response. The temporary JSON contains `channel` and `messages` (`ts`, `thread_ts`, `user`, `text`, and deletion metadata). Never get the author from message text. Wait on `absent`; stop on `invalid` or `conflict`.
   - id: benny-repro.reference-root
     file: pstack/automations/benny/skills/reproduce-and-fix-issues/SKILL.md
     count: 1
@@ -2807,6 +2774,69 @@ rules:
       and Projects and automations that scale past one agent.
     replace: |-
       and coordinator sessions and automations that scale past one agent.
+  - id: poteto-help.autoload-row
+    file: pstack/skills/poteto-help/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "The bundled dependency skills ship in this package and keep model invocation, so they load from the user's words too."
+    find: |-
+      | A skill didn't load on its own | Only `/setup-pstack` loads from the user's words.
+    replace: |-
+      | A skill didn't load on its own | Only `/setup-pstack` and the bundled dependency skills load from the user's words.
+  - id: recall.cite-session
+    file: pstack/skills/recall/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "Native sessions are cited by session ID, not a transcript file UUID."
+    find: |-
+      cite chat findings by UUID
+    replace: |-
+      cite session findings by session ID
+  - id: setup-pstack.write-heading
+    file: pstack/skills/setup-pstack/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "The role file pstack/models.json replaces Cursor's always-applied model rule."
+    find: |-
+      ### 5. Write the rule
+    replace: |-
+      ### 5. Write the role file
+  - id: setup-pstack.budget-role-file
+    file: pstack/skills/setup-pstack/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "The role file pstack/models.json replaces Cursor's always-applied model rule."
+    find: |-
+      name the current budget when the rule records one. With no rule, say
+    replace: |-
+      name the current budget when the role file records one. With no role file, say
+  - id: setup-pstack.older-defaults
+    file: pstack/skills/setup-pstack/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "The role file pstack/models.json replaces Cursor's always-applied model rule."
+    find: |-
+      - If the rule has no `# defaults: 2` line either,
+    replace: |-
+      - If the role file has no `# defaults: 2` line either,
+  - id: setup-pstack.rule-shape
+    file: pstack/skills/setup-pstack/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "The role file pstack/models.json replaces Cursor's always-applied model rule."
+    find: |-
+      is the rule shape shown in step 5 below.
+    replace: |-
+      is the role file shape shown in step 5 below.
+  - id: setup-pstack.any-rule
+    file: pstack/skills/setup-pstack/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "The role file pstack/models.json replaces Cursor's always-applied model rule."
+    find: |-
+      So in any rule, a `gemini-4-neon-high` entry,
+    replace: |-
+      So in any role file, a `gemini-4-neon-high` entry,
 allow:
   - file: cursor-team-kit/LICENSE
     everything: true

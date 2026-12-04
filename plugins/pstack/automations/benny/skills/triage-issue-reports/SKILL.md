@@ -143,7 +143,7 @@ Resolve configured team, project, status, and labels at runtime. Do not invent I
 
 ## 7. Dedupe
 
-Always check whether this source permalink is already linked to a tracker issue or a prior triage reply. Run `bun .opencode/automations/benny/check-verdict.ts <thread.json> <SOURCE_CHANNEL_ID> <SOURCE_THREAD_TS> <triage-user-id>` using a temporary JSON file with the Slack adapter's actual `channel` and `messages` (`ts`, `thread_ts`, `user`, `text`, and deletion metadata). Continue only for `absent`, with no tracker permalink match. Neither the root report nor another author's reply can be a prior verdict, even if it copies a marker or names the triage identity. If the reply coordinates or author cannot be checked, stop before any write.
+Always check whether this source permalink is already linked to a tracker issue or a prior triage reply. If so, do not post or create a duplicate.
 
 For bugs and performance reports, search the tracker using:
 

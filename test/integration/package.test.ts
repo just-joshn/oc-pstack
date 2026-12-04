@@ -122,7 +122,6 @@ await describe("package", async () => {
       expect(listing).toContain("skills/poteto-mode/references/watch-pr.md");
       expect(listing).toContain("skills/create-skill/SKILL.md");
       expect(listing).toContain("skills/create-skill/validate.ts");
-      expect(listing).toContain("automations/benny/check-verdict.ts");
       expect(listing).toContain("skills/poteto-mode/scripts/bun.lock");
       expect(listing).toContain("skills/poteto-mode/scripts/package.json");
       expect(listing).toContain("skills/poteto-mode/scripts/bootstrap.ts");
@@ -311,82 +310,6 @@ await describe("package", async () => {
       ).rejects.toThrow(
         /Supporting path does not exist: references\/gone\.md[\s\S]*Named skill is not registered beside this one: absent/,
       );
-    },
-  );
-
-  await test(
-    "Benny's shipped marker gate only accepts an exact reply from the configured author in the original thread",
-    { timeout: 60_000 },
-    async () => {
-      const script = path.join(
-        installed,
-        "automations",
-        "benny",
-        "check-verdict.ts",
-      );
-      const file = path.join(work, "thread.json");
-      const root = "1796100001.000100";
-      const report = {
-        ts: root,
-        user: "REPORTER",
-        text: "A copied marker\n[benny:bug]",
-      };
-      const fake = {
-        ts: "1796100001.000200",
-        thread_ts: root,
-        user: "REPORTER",
-        text: "Signed BENNY\n[benny:bug]",
-      };
-      const trusted = {
-        ts: "1796100001.000300",
-        thread_ts: root,
-        user: "BENNY",
-        text: "Verified\n[benny:performance] tracker=https://tracker.example/123",
-      };
-      const utilityBot = {
-        ts: "1796100001.000250",
-        thread_ts: root,
-        bot_id: "B_UTIL",
-        subtype: "bot_message",
-        text: "Sentry debug link: https://sentry.example/99",
-      };
-      const check = async (messages: unknown[]) => {
-        await writeFile(file, JSON.stringify({ channel: "SOURCE", messages }));
-        return run("bun", [script, file, "SOURCE", root, "BENNY"], work, env());
-      };
-      expect(JSON.parse(await check([report, fake, utilityBot]))).toEqual({
-        status: "absent",
-      });
-      expect(
-        JSON.parse(await check([report, fake, utilityBot, trusted])),
-      ).toEqual({
-        status: "performance",
-        tracker: "https://tracker.example/123",
-      });
-      await expect(
-        check([
-          report,
-          {
-            ts: "1796100001.000260",
-            thread_ts: root,
-            text: "no author or bot",
-          },
-        ]),
-      ).rejects.toThrow(/invalid/);
-      await expect(
-        check([report, { ...trusted, thread_ts: "1796100002.000100" }]),
-      ).rejects.toThrow(/invalid/);
-      await expect(
-        check([report, { ...trusted, text: "in a sentence [benny:bug]" }]),
-      ).rejects.toThrow(/invalid/);
-      await expect(
-        check([
-          report,
-          trusted,
-          { ...trusted, ts: "1796100001.000400", text: "[benny:other]" },
-        ]),
-      ).rejects.toThrow(/conflict/);
-      await expect(check([trusted])).rejects.toThrow(/invalid/);
     },
   );
 });

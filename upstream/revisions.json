@@ -515,11 +515,7 @@
       "size": 14225,
       "disposition": "adapted",
       "destination": "plugins/pstack/automations/benny/skills/reproduce-and-fix-issues/SKILL.md",
-      "rules": [
-        "benny-repro.marker",
-        "benny-repro.reference-root",
-        "reproduce.slack-actions"
-      ]
+      "rules": ["benny-repro.reference-root", "reproduce.slack-actions"]
     },
     {
       "source": "pstack/automations/benny/skills/reproduce-and-fix-issues/references/control-adapter.md",
@@ -583,7 +579,6 @@
         "setup-benny.replace-existing",
         "setup-benny.boundary",
         "setup-benny.test-commit",
-        "setup-benny.marker-preflight",
         "automations.benny.skills.setup-benny.2",
         "setup-benny.reference"
       ]
@@ -593,9 +588,8 @@
       "blob": "93c138d2378cff1cdc4f8a9c01e651eb627b626c",
       "mode": "100644",
       "size": 10307,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/automations/benny/skills/triage-issue-reports/SKILL.md",
-      "rules": ["benny-triage.trusted-dedupe"]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/automations/benny/skills/triage-issue-reports/SKILL.md"
     },
     {
       "source": "pstack/automations/benny/skills/triage-issue-reports/references/routing.example.md",
@@ -1094,7 +1088,8 @@
         "skills.poteto-help.1",
         "skills.poteto-help.2",
         "skills.poteto-help.5",
-        "poteto-help.create-skill"
+        "poteto-help.create-skill",
+        "poteto-help.autoload-row"
       ]
     },
     {
@@ -1705,7 +1700,8 @@
         "recall.transcripts",
         "recall.order",
         "recall.cite",
-        "recall.investigators"
+        "recall.investigators",
+        "recall.cite-session"
       ]
     },
     {
@@ -1745,7 +1741,12 @@
         "setup-pstack.panel-tiers",
         "setup-pstack.write",
         "setup-pstack.example",
-        "setup-pstack.confirm"
+        "setup-pstack.confirm",
+        "setup-pstack.write-heading",
+        "setup-pstack.budget-role-file",
+        "setup-pstack.older-defaults",
+        "setup-pstack.rule-shape",
+        "setup-pstack.any-rule"
       ]
     },
     {

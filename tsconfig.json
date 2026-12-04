@@ -27,8 +27,7 @@
   "include": ["**/*"],
   "files": [
     "plugins/pstack/src/node-webcrypto.d.ts",
-    "plugins/pstack/skills/create-skill/validate.ts",
-    "plugins/pstack/automations/benny/check-verdict.ts"
+    "plugins/pstack/skills/create-skill/validate.ts"
   ],
   "exclude": [
     "node_modules",
