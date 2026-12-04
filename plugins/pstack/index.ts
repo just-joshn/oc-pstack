@@ -1,8 +1,8 @@
 import { Plugin } from "@opencode/plugin";
-import { Authorization } from "./src/authorization.js";
-import { Continuation } from "./src/continuation.js";
-import { registerHistoryTool } from "./src/history.js";
-import { MODE_SKILL, ModeController } from "./src/mode.js";
+import { Authorization } from "./src/authorization.ts";
+import { Continuation } from "./src/continuation.ts";
+import { registerHistoryTool } from "./src/history.ts";
+import { MODE_SKILL, ModeController } from "./src/mode.ts";
 import {
   catalogFrom,
   formatRef,
@@ -11,7 +11,7 @@ import {
   registerModelsTool,
   requireTodo,
   resolveRole,
-} from "./src/models.js";
+} from "./src/models.ts";
 import {
   type CommandSpec,
   type CommandInput,
@@ -24,9 +24,9 @@ import {
   registerCommands,
   registerSkills,
   skillCommand,
-} from "./src/resources.js";
-import { RoleAgents } from "./src/role-agents.js";
-import { PstackRpc, release } from "./src/rpc.js";
+} from "./src/resources.ts";
+import { RoleAgents } from "./src/role-agents.ts";
+import { PstackRpc, release } from "./src/rpc.ts";
 import {
   getSessionIfFound,
   isRecord,
@@ -34,14 +34,14 @@ import {
   registerRunTool,
   type RunRecord,
   RunStore,
-} from "./src/run-state.js";
+} from "./src/run-state.ts";
 import {
   parseWorkerOptions,
   readWorkerLocation,
   registerWorkerLocation,
   WORKER_RULES_PATH,
   Workers,
-} from "./src/workers.js";
+} from "./src/workers.ts";
 
 const WATCHED = [
   "session.execution.started",
@@ -56,7 +56,7 @@ const WATCHED = [
 ] as const;
 
 const STAND_DOWN = (run: RunRecord) =>
-  `Pstack run ${run.id} is ${run.status}${run.reason ? ` (${run.reason})` : ""}. Make zero writes from now on: no edits, commits, pushes, merges or spawns. Report where you stand and keep your brief.`;
+  `Pstack run ${run.id} is ${run.status}${typeof run.reason === "string" && run.reason !== "" ? ` (${run.reason})` : ""}. Make zero writes from now on: no edits, commits, pushes, merges or spawns. Report where you stand and keep your brief.`;
 
 async function setup(ctx: Plugin.Context) {
   const store = new RunStore(ctx.storage);
@@ -99,7 +99,7 @@ async function setup(ctx: Plugin.Context) {
       ([role, values]) => `${role}: ${values.join(", ")}`,
     );
     return [
-      `pstack role models, from ${roleFile.path} (revision ${roleFile.revision}${roleFile.budget ? `, budget ${roleFile.budget}` : ""}). These lines override the skill defaults. A role with no line keeps its default. pstack_spawn resolves a role to a model on this server when you pass role.`,
+      `pstack role models, from ${roleFile.path} (revision ${roleFile.revision}${typeof roleFile.budget === "string" && roleFile.budget !== "" ? `, budget ${roleFile.budget}` : ""}). These lines override the skill defaults. A role with no line keeps its default. pstack_spawn resolves a role to a model on this server when you pass role.`,
       ...lines,
     ].join("\n");
   };
@@ -133,7 +133,9 @@ async function setup(ctx: Plugin.Context) {
       if (run.status === "stopped") await continuation.cleanStop(run);
       else await continuation.disarm(run, `run ${run.status}`);
     },
-    onRunChanged: (sessionID) => authorization.forget(sessionID),
+    onRunChanged: (sessionID) => {
+      authorization.forget(sessionID);
+    },
   });
   const ensureRun = async (sessionID: string) => {
     const run = await store.ensureRun(sessionID);
@@ -195,9 +197,10 @@ async function setup(ctx: Plugin.Context) {
   await registerCommands(ctx, commands, existingCommands);
   // Collisions are read from the final registries at the caller's location, after every source's transform ran.
   const collisionsAt = async (sessionID?: string) => {
-    const directory = sessionID
-      ? (await getSessionIfFound(ctx, sessionID))?.location.directory
-      : undefined;
+    const directory =
+      typeof sessionID === "string" && sessionID !== ""
+        ? (await getSessionIfFound(ctx, sessionID))?.location.directory
+        : undefined;
     return findCollisions(ctx, { skills, agents, commands }, directory);
   };
 
@@ -219,7 +222,9 @@ async function setup(ctx: Plugin.Context) {
     schedule: (run, input, context) =>
       continuation.schedule(run, input, context),
     auditWorkers: (run) => workers.refreshRemoteProgress(run),
-    forget: (sessionID) => authorization.forget(sessionID),
+    forget: (sessionID) => {
+      authorization.forget(sessionID);
+    },
   });
   await registerModelsTool(ctx, {
     written: async () => {
@@ -245,8 +250,11 @@ async function setup(ctx: Plugin.Context) {
     const attachedMode = event.prompt.skills?.some(
       (skill) => skill.id === MODE_SKILL,
     );
-    if (attachedMode && !event.metadata?.pstack) await requireTodo(ctx);
-    if (event.prompt.skills?.some((skill) => pstackSkills.has(skill.id)))
+    if (attachedMode === true && !Boolean(event.metadata?.["pstack"]))
+      await requireTodo(ctx);
+    if (
+      event.prompt.skills?.some((skill) => pstackSkills.has(skill.id)) === true
+    )
       await mode.ensureModelsEntry(event.sessionID);
   });
   await ctx.tool.hook("execute.before", async (event) => {
@@ -254,7 +262,7 @@ async function setup(ctx: Plugin.Context) {
   });
   await ctx.tool.hook("execute.after", async (event) => {
     if (event.tool !== "skill" || event.status !== "completed") return;
-    const id = isRecord(event.input) ? event.input.id : undefined;
+    const id = isRecord(event.input) ? event.input["id"] : undefined;
     if (typeof id === "string" && pstackSkills.has(id))
       await mode.ensureModelsEntry(event.sessionID);
   });
@@ -263,20 +271,44 @@ async function setup(ctx: Plugin.Context) {
   );
 
   await ctx.rpc.register(PstackRpc, {
-    identity: async () => ({ ...release, workerRules: WORKER_RULES_PATH }),
+    identity: () =>
+      Promise.resolve({ ...release, workerRules: WORKER_RULES_PATH }),
     workerTree: async (input) => {
-      const { sessionID, runID } = input as {
-        sessionID: string;
-        runID: string;
-      };
-      return workers.hostedTree(sessionID, runID);
+      if (
+        !isRecord(input) ||
+        typeof input["sessionID"] !== "string" ||
+        typeof input["runID"] !== "string"
+      ) {
+        throw new Error("Expected a session ID and run ID.");
+      }
+      return workers.hostedTree(input["sessionID"], input["runID"]);
     },
-    controlWorker: async (input) =>
-      workers.controlHostedWorker(
-        input as Parameters<Workers["controlHostedWorker"]>[0],
-      ),
+    controlWorker: async (input) => {
+      if (!isRecord(input))
+        throw new Error("Expected a worker control request.");
+      const { sessionID, runID, action, notice } = input;
+      if (
+        typeof sessionID !== "string" ||
+        typeof runID !== "string" ||
+        (action !== "hold" && action !== "resume") ||
+        (notice !== undefined && typeof notice !== "string")
+      ) {
+        throw new Error(
+          "Expected a session ID, run ID, and a hold or resume action.",
+        );
+      }
+      return workers.controlHostedWorker({
+        sessionID,
+        runID,
+        action,
+        ...(notice === undefined ? {} : { notice }),
+      });
+    },
     status: async (input) => {
-      const { sessionID } = input as { sessionID: string };
+      if (!isRecord(input) || typeof input["sessionID"] !== "string") {
+        throw new Error("Expected a session ID.");
+      }
+      const sessionID = input["sessionID"];
       const record = await store.getMode(sessionID);
       const run = await store.runForSession(ctx, sessionID);
       const [runWorkers, automations, verdicts, grants, collisions] =
@@ -287,7 +319,7 @@ async function setup(ctx: Plugin.Context) {
           run ? store.getGrants(run.id) : { grants: [] },
           collisionsAt(sessionID),
         ]);
-      return JSON.parse(
+      const snapshot: unknown = JSON.parse(
         JSON.stringify({
           mode: record ?? null,
           run: run ?? null,
@@ -298,6 +330,7 @@ async function setup(ctx: Plugin.Context) {
           collisions,
         }),
       );
+      return snapshot;
     },
   });
 
@@ -355,15 +388,13 @@ async function setup(ctx: Plugin.Context) {
       console.warn("pstack: event subscription ended", error);
   });
 
-  await refreshAgentModel().catch((error: unknown) =>
-    console.warn("pstack: initial agent model refresh failed", error),
-  );
+  await refreshAgentModel().catch((error: unknown) => {
+    console.warn("pstack: initial agent model refresh failed", error);
+  });
 
-  void mode
-    .restorePersistentEntries()
-    .catch((error: unknown) =>
-      console.warn("pstack: reconciliation failed (mode entries)", error),
-    );
+  void mode.restorePersistentEntries().catch((error: unknown) => {
+    console.warn("pstack: reconciliation failed (mode entries)", error);
+  });
   void (async () => {
     const runs = await continuation.reconcile();
     await workers.reconcile(
@@ -371,9 +402,9 @@ async function setup(ctx: Plugin.Context) {
     );
     const collisions = describeCollisions(await collisionsAt());
     if (collisions.length > 0) console.warn(`pstack: ${collisions.join("; ")}`);
-  })().catch((error: unknown) =>
-    console.warn("pstack: reconciliation failed", error),
-  );
+  })().catch((error: unknown) => {
+    console.warn("pstack: reconciliation failed", error);
+  });
 
   const removeWorkerLocation = registerWorkerLocation(ctx, roleAgents);
   return () => {

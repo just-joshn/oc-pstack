@@ -1,4 +1,4 @@
-import type { Ctx } from "../../plugins/pstack/src/run-state.js";
+import type { Ctx } from "../../plugins/pstack/src/run-state.ts";
 
 type Json = Parameters<Ctx["storage"]["set"]>[1];
 
@@ -54,7 +54,7 @@ export interface FakeMessage {
   readonly type: string;
   readonly text?: string;
   readonly metadata?: Record<string, unknown>;
-  readonly content?: ReadonlyArray<{ readonly type: string }>;
+  readonly content?: readonly { readonly type: string }[];
 }
 
 export function fakeCtx(options: {
@@ -62,7 +62,7 @@ export function fakeCtx(options: {
   readonly sessions?: readonly FakeSession[];
   readonly messages?: Record<string, FakeMessage[]>;
   readonly goals?: Record<string, { readonly status: string }>;
-  readonly automations?: Array<{
+  readonly automations?: {
     readonly id: string;
     readonly sessionID?: string;
     readonly trigger?: { readonly type: string };
@@ -70,18 +70,18 @@ export function fakeCtx(options: {
       readonly type: string;
       readonly to: { readonly session: string };
     };
-  }>;
+  }[];
 }) {
   const sessions = new Map(
     (options.sessions ?? []).map((session) => [session.id, session]),
   );
   const messages = options.messages ?? {};
   const automations = options.automations ?? [];
-  const synthetic: Array<{
+  const synthetic: {
     sessionID: string;
     text: string;
     metadata?: Record<string, unknown>;
-  }> = [];
+  }[] = [];
   const deleted: string[] = [];
   const ctx = {
     storage: options.storage ?? new MemoryStorage(),

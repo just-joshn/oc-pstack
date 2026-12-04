@@ -1,8 +1,8 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * Turns direct edits of vendored files into substitution rules.
  *
- *   bun scripts/derive-rules.ts --id <prefix> --spec <design reference> --why <reason> <shipped path>...
+ *   node scripts/derive-rules.ts --id <prefix> --spec <design reference> --why <reason> <shipped path>...
  *
  * Each shipped path is compared with what `scripts/vendor.ts` currently builds for it. Pass every edited file in one
  * call: token allow entries for new text may only hold once all of their rules exist. Every changed hunk becomes one
@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { parse } from "yaml";
 import {
   build,
   loadRevisions,
@@ -98,13 +99,21 @@ async function main() {
       why: { type: "string" },
     },
   });
-  if (!values.id || !values.spec || !values.why || positionals.length === 0)
+  if (
+    typeof values.id !== "string" ||
+    values.id === "" ||
+    typeof values.spec !== "string" ||
+    values.spec === "" ||
+    typeof values.why !== "string" ||
+    values.why === "" ||
+    positionals.length === 0
+  )
     throw new Error(
       "usage: --id <prefix> --spec <reference> --why <reason> <shipped path>...",
     );
   const revisions = await loadRevisions();
   const yaml = await readFile(SUBSTITUTIONS, "utf8");
-  const substitutions = Bun.YAML.parse(yaml) as Substitutions;
+  const substitutions = parse(yaml) as Substitutions;
   const ids = new Set(substitutions.rules.map((rule) => rule.id));
   const result = await build(revisions, substitutions);
   const entries: string[] = [];
@@ -183,7 +192,7 @@ async function main() {
         );
       current = current.replace(find, () => replace);
       let id: string;
-      do id = `${values.id}.${name}.${++serial}`;
+      do id = `${values.id}.${name}.${String(++serial)}`;
       while (ids.has(id));
       ids.add(id);
       entries.push(
@@ -213,10 +222,7 @@ async function main() {
     throw new Error("substitutions.yaml has no top-level allow key");
   // No blank line may follow an entry: it would become part of a `|+` block above it.
   const candidate = `${yaml.slice(0, at).replace(/\n+$/, "")}\n${entries.join("\n")}${yaml.slice(at)}`;
-  const rebuilt = await build(
-    revisions,
-    Bun.YAML.parse(candidate) as Substitutions,
-  );
+  const rebuilt = await build(revisions, parse(candidate) as Substitutions);
   const problems = [...rebuilt.problems];
   for (const [destination, text] of edited) {
     const bytes = rebuilt.outputs.get(destination)?.bytes;
@@ -239,7 +245,7 @@ async function main() {
     await rm(temporary, { force: true });
   }
   console.log(
-    `appended ${entries.length} rule(s); rebuild reproduces ${edited.size} file(s)`,
+    `appended ${String(entries.length)} rule(s); rebuild reproduces ${String(edited.size)} file(s)`,
   );
 }
 

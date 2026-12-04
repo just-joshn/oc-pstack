@@ -5,9 +5,9 @@ let cached: Promise<CredentialValue> | undefined;
 
 export function testOpenAICredential(): Promise<CredentialValue> {
   cached ??= (async () => {
-    if (process.env.OPENAI_API_KEY)
-      return { type: "key", key: process.env.OPENAI_API_KEY };
-    const file = process.env.OC_PSTACK_E2E_OPENAI_ACCESS_FILE;
+    if (process.env["OPENAI_API_KEY"])
+      return { type: "key", key: process.env["OPENAI_API_KEY"] };
+    const file = process.env["OC_PSTACK_E2E_OPENAI_ACCESS_FILE"];
     if (!file)
       throw new Error(
         "Set OPENAI_API_KEY or OC_PSTACK_E2E_OPENAI_ACCESS_FILE for the private OpenCode test servers.",

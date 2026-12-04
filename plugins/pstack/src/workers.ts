@@ -11,7 +11,7 @@ import { Effect, Schema } from "effect";
 import {
   BLINDING_READ_ACTIONS,
   UNCHECKED_WRITE_ACTIONS,
-} from "./authorization.js";
+} from "./authorization.ts";
 import {
   catalogFrom,
   EFFORTS,
@@ -26,10 +26,10 @@ import {
   resolveRole,
   ROLES,
   vendorOf,
-} from "./models.js";
-import { PACKAGE_ROOT } from "./resources.js";
-import { type RoleAgents, VARIANT_BASES, variantID } from "./role-agents.js";
-import { PstackRpc, release } from "./rpc.js";
+} from "./models.ts";
+import { PACKAGE_ROOT } from "./resources.ts";
+import { type RoleAgents, VARIANT_BASES, variantID } from "./role-agents.ts";
+import { PstackRpc, release } from "./rpc.ts";
 import {
   boot,
   type Ctx,
@@ -44,7 +44,7 @@ import {
   type WorkerState,
   workerBoundary,
   workerScope,
-} from "./run-state.js";
+} from "./run-state.ts";
 
 const exec = promisify(execFile);
 const PLACEMENT_TIMEOUT_MS = 15_000;
@@ -53,10 +53,10 @@ const PLACEMENT_RETRY_MS = 200;
 type AgentInfo = Awaited<ReturnType<Ctx["agent"]["get"]>>["data"];
 type CallerSession = Awaited<ReturnType<Ctx["session"]["get"]>>;
 
-type LocationInventory = {
+interface LocationInventory {
   readonly agent: AgentInfo;
   readonly models: Awaited<ReturnType<Ctx["model"]["list"]>>;
-};
+}
 type LocationReader = (
   agentID: string,
   signal: AbortSignal,
@@ -65,7 +65,7 @@ type LocationReader = (
 // The 2.4.3 context's model API is location-bound, and OpenCode can evaluate a local plugin's modules again for
 // another checkout. Share only the catalog readers between copies of this release in the same server process.
 const locationRegistry = Symbol.for(
-  `${PstackRpc.id}/${release.version}/${release.workerProtocol}/worker-locations`,
+  `${PstackRpc.id}/${release.version}/${String(release.workerProtocol)}/worker-locations`,
 );
 const server = globalThis as typeof globalThis & {
   [locationRegistry]?: Map<string, LocationReader>;
@@ -162,35 +162,35 @@ export interface WorkerOptions {
 export function parseWorkerOptions(
   options: Readonly<Record<string, unknown>>,
 ): WorkerOptions {
-  const hosts = Array.isArray(options.hosts) ? options.hosts : [];
+  const hosts = Array.isArray(options["hosts"]) ? options["hosts"] : [];
   const parsed: HostOption[] = [];
   for (const entry of hosts) {
     if (!isRecord(entry)) continue;
     if (
-      typeof entry.name !== "string" ||
-      typeof entry.url !== "string" ||
-      typeof entry.directory !== "string"
+      typeof entry["name"] !== "string" ||
+      typeof entry["url"] !== "string" ||
+      typeof entry["directory"] !== "string"
     )
       continue;
-    const headers = isRecord(entry.headers)
+    const headers = isRecord(entry["headers"])
       ? Object.fromEntries(
-          Object.entries(entry.headers).filter(
+          Object.entries(entry["headers"]).filter(
             (pair): pair is [string, string] => typeof pair[1] === "string",
           ),
         )
       : undefined;
     parsed.push({
-      name: entry.name,
-      url: entry.url,
-      directory: entry.directory,
+      name: entry["name"],
+      url: entry["url"],
+      directory: entry["directory"],
       ...(headers ? { headers } : {}),
     });
   }
   const depth =
-    typeof options.subagent_depth === "number" &&
-    Number.isInteger(options.subagent_depth) &&
-    options.subagent_depth > 0
-      ? options.subagent_depth
+    typeof options["subagent_depth"] === "number" &&
+    Number.isInteger(options["subagent_depth"]) &&
+    options["subagent_depth"] > 0
+      ? options["subagent_depth"]
       : 1;
   return { hosts: parsed, subagentDepth: depth };
 }
@@ -253,14 +253,14 @@ const READ_ONLY_DENIES = [
   ...BLINDING_READ_ACTIONS,
 ].map((action) => ({ action, resource: "*", effect: "deny" }) as const);
 
-type PermissionRule = {
+interface PermissionRule {
   readonly action: string;
   readonly resource: string;
   readonly effect: "allow" | "deny" | "ask";
-};
+}
 
 const workerPermissions = (
-  caller: { readonly permissions?: ReadonlyArray<PermissionRule> },
+  caller: { readonly permissions?: readonly PermissionRule[] },
   readOnly: boolean,
 ) => [
   ...(caller.permissions ?? []),
@@ -275,7 +275,7 @@ const DURATION_MS: Readonly<Record<string, number>> = {
 };
 
 function deadline(stuckAfter: string | undefined, now: number) {
-  if (!stuckAfter) return {};
+  if (typeof stuckAfter !== "string" || stuckAfter === "") return {};
   const match = /^(\d+(?:\.\d+)?)\s+(second|minute|hour|day)s?$/i.exec(
     stuckAfter.trim(),
   );
@@ -296,7 +296,14 @@ function workerMarker(
   directory?: string,
 ) {
   return {
-    pstack: { runID, parentID, readOnly, ...(directory ? { directory } : {}) },
+    pstack: {
+      runID,
+      parentID,
+      readOnly,
+      ...(typeof directory === "string" && directory !== ""
+        ? { directory }
+        : {}),
+    },
   };
 }
 
@@ -349,13 +356,14 @@ async function pushRepository(
     (await config("remote.pushDefault")) ||
     (branch && (await config(`branch.${branch}.remote`)));
   let remote = configured;
-  if (!remote) {
+  if (typeof remote !== "string" || remote === "") {
     const [onlyRemote, anotherRemote] = (
       await git(directory, ["remote"], signal)
     ).split("\n");
-    if (!anotherRemote) remote = onlyRemote;
+    if (typeof anotherRemote !== "string" || anotherRemote === "")
+      remote = onlyRemote;
   }
-  if (!remote || remote === ".")
+  if (typeof remote !== "string" || remote === "" || remote === ".")
     throw new Error(
       "BLOCKED: Configure a Git push remote for the requested ref before placing a remote worker.",
     );
@@ -388,8 +396,10 @@ async function callTool(
 const textParts = (parts: readonly unknown[]) =>
   parts
     .flatMap((part) =>
-      isRecord(part) && part.type === "text" && typeof part.text === "string"
-        ? [part.text]
+      isRecord(part) &&
+      part["type"] === "text" &&
+      typeof part["text"] === "string"
+        ? [part["text"]]
         : [],
     )
     .join("\n");
@@ -402,10 +412,7 @@ const contentText = (content: unknown) =>
       : "";
 
 export function lastReply(
-  messages: ReadonlyArray<{
-    readonly type: string;
-    readonly content?: unknown;
-  }>,
+  messages: readonly { readonly type: string; readonly content?: unknown }[],
 ) {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!;
@@ -435,12 +442,17 @@ const toRef = (
     ? {
         providerID: model.providerID,
         id: model.id,
-        ...(model.variant ? { variant: model.variant } : {}),
+        ...(typeof model.variant === "string" && model.variant !== ""
+          ? { variant: model.variant }
+          : {}),
       }
     : undefined;
 
 function recordedModel(worker: WorkerRecord): ModelRef | undefined {
-  const ref = worker.model ? parseValue(worker.model) : undefined;
+  const ref =
+    typeof worker.model === "string" && worker.model !== ""
+      ? parseValue(worker.model)
+      : undefined;
   return ref?.kind === "ref" ? ref : undefined;
 }
 
@@ -455,9 +467,9 @@ function assertModelNotExcluded(
 }
 
 function usesLegacyRoleAgent(agent: string | undefined, worker: WorkerRecord) {
-  if (!worker.role) return false;
+  if (typeof worker.role !== "string" || worker.role === "") return false;
   const role = worker.role.replaceAll(/[^a-z0-9-]+/g, "-");
-  return agent === `pstack-${worker.agent}-${role}-${worker.seat ?? 1}`;
+  return agent === `pstack-${worker.agent}-${role}-${String(worker.seat ?? 1)}`;
 }
 
 export const SpawnInput = Schema.Struct({
@@ -603,10 +615,13 @@ export class Workers {
     { readonly controller: AbortController; readonly listening: Promise<void> }
   >();
 
-  constructor(
-    private readonly ctx: Ctx,
-    private readonly deps: WorkerDeps,
-  ) {}
+  private readonly ctx: Ctx;
+  private readonly deps: WorkerDeps;
+
+  constructor(ctx: Ctx, deps: WorkerDeps) {
+    this.ctx = ctx;
+    this.deps = deps;
+  }
 
   registerTool() {
     return this.ctx.tool.transform((editor) => {
@@ -641,7 +656,9 @@ export class Workers {
         ...(input.role ? { role: input.role } : {}),
         ...(input.seat !== undefined ? { seat: input.seat } : {}),
         ...(input.effort ? { effort: input.effort } : {}),
-        ...(input.model ? { model: input.model } : {}),
+        ...(typeof input.model === "string" && input.model !== ""
+          ? { model: input.model }
+          : {}),
         ...(rejected && rejected.size > 0 ? { rejected } : {}),
         roleFile,
         catalog,
@@ -669,7 +686,8 @@ export class Workers {
           (entry) =>
             entry.providerID === inheritedParent.providerID &&
             entry.id === inheritedParent.id &&
-            (!inheritedParent.variant ||
+            (typeof inheritedParent.variant !== "string" ||
+              inheritedParent.variant === "" ||
               entry.variants.includes(inheritedParent.variant)),
         )
       )
@@ -753,26 +771,36 @@ export class Workers {
   async spawn(input: SpawnInput, context: ToolContext) {
     context.signal.throwIfAborted();
     const caller = await this.ctx.session.get({ sessionID: context.sessionID });
-    if (input.stuckAfter) deadline(input.stuckAfter, Date.now());
+    if (typeof input.stuckAfter === "string" && input.stuckAfter !== "")
+      deadline(input.stuckAfter, Date.now());
     const scope = await workerBoundary(this.ctx, this.deps.store, caller);
-    if (scope?.held)
+    if (scope?.held === true)
       throw new Error("The worker is held; no workers can start or resume.");
     let run = await this.deps.store.runForSession(this.ctx, caller.id);
     const marker = workerScope(caller.metadata);
-    if (!run && marker?.remote && marker.runID)
+    if (
+      !run &&
+      marker?.remote === true &&
+      typeof marker.runID === "string" &&
+      marker.runID !== ""
+    )
       run = await this.deps.store.mirrorRun(
         marker.runID,
         marker.ownerID ?? marker.parentID,
       );
-    if (input.run && input.run !== run?.id)
+    if (
+      typeof input.run === "string" &&
+      input.run !== "" &&
+      input.run !== run?.id
+    )
       throw new Error(
-        input.sessionID
+        typeof input.sessionID === "string" && input.sessionID !== ""
           ? `Session ${input.sessionID} is not a worker of the current session.`
           : `Session ${caller.id} is not part of pstack run ${input.run}.`,
       );
     const fresh =
-      !input.run &&
-      !input.sessionID &&
+      (typeof input.run !== "string" || input.run === "") &&
+      (typeof input.sessionID !== "string" || input.sessionID === "") &&
       run?.sessionID === caller.id &&
       !OPEN_STATUSES.has(run.status);
     let owner = !run || fresh ? await this.deps.ensureRun(caller.id) : run;
@@ -793,18 +821,23 @@ export class Workers {
     const placements = [
       input.host,
       input.directory,
-      input.worktree ? "worktree" : undefined,
+      input.worktree === true ? "worktree" : undefined,
     ].filter(Boolean);
     if (placements.length > 1)
       throw new Error("Choose one placement: host, directory, or worktree.");
-    if (input.sessionID && placements.length > 0)
+    if (
+      typeof input.sessionID === "string" &&
+      input.sessionID !== "" &&
+      placements.length > 0
+    )
       throw new Error(
         "A follow-up reaches the child where it already runs. Omit host, directory and worktree with sessionID.",
       );
-    const existing = input.sessionID
-      ? await this.deps.store.getWorker(owner.id, input.sessionID)
-      : undefined;
-    if (input.sessionID) {
+    const existing =
+      typeof input.sessionID === "string" && input.sessionID !== ""
+        ? await this.deps.store.getWorker(owner.id, input.sessionID)
+        : undefined;
+    if (typeof input.sessionID === "string" && input.sessionID !== "") {
       if (!existing || existing.parentID !== caller.id)
         throw new Error(
           `Session ${input.sessionID} is not a worker of the current session.`,
@@ -827,24 +860,25 @@ export class Workers {
         const agent = legacy ? existing.agent : (child.agent ?? existing.agent);
         let effective = toRef(child.model);
         if (!effective && rejected.size > 0) {
-          const agentModel = existing.directory
-            ? toRef(
-                (
-                  await this.deps.location(
-                    existing.directory,
-                    agent,
-                    context.signal,
-                  )
-                ).agent.model,
-              )
-            : toRef(
-                (
-                  await this.ctx.agent.get(
-                    { agentID: agent },
-                    { signal: context.signal },
-                  )
-                ).data.model,
-              );
+          const agentModel =
+            typeof existing.directory === "string" && existing.directory !== ""
+              ? toRef(
+                  (
+                    await this.deps.location(
+                      existing.directory,
+                      agent,
+                      context.signal,
+                    )
+                  ).agent.model,
+                )
+              : toRef(
+                  (
+                    await this.ctx.agent.get(
+                      { agentID: agent },
+                      { signal: context.signal },
+                    )
+                  ).data.model,
+                );
           effective =
             agentModel ?? toRef(caller.model) ?? recordedModel(existing);
         }
@@ -884,11 +918,18 @@ export class Workers {
       ...input,
       readOnly,
       worktree:
-        input.worktree || (!readOnly && !input.host && !input.directory),
+        input.worktree ||
+        (!readOnly &&
+          (typeof input.host !== "string" || input.host === "") &&
+          (typeof input.directory !== "string" || input.directory === "")),
     };
-    if (configured.host)
+    if (typeof configured.host === "string" && configured.host !== "")
       return this.spawnOnHost(configured, context, caller, owner, rejected);
-    if (configured.directory || configured.worktree)
+    if (
+      (typeof configured.directory === "string" &&
+        configured.directory !== "") ||
+      configured.worktree
+    )
       return this.spawnPlaced(configured, context, caller, owner, rejected);
     const resolved = await this.resolve(
       configured,
@@ -941,7 +982,7 @@ export class Workers {
       ...(input.seat !== undefined ? { seat: input.seat } : {}),
       notes: resolved.notes,
       ...(effectiveModel ? { model: formatRef(effectiveModel) } : {}),
-      ...(input.readOnly ? { readOnly: true } : {}),
+      ...(input.readOnly === true ? { readOnly: true } : {}),
       ...deadline(input.stuckAfter, now),
       placement: "here",
       linked: true,
@@ -998,17 +1039,24 @@ export class Workers {
     const diagnostic =
       round?.state === "failed"
         ? await this.recordRejection(
-            effective ? { ...record, model: effective } : record,
+            typeof effective === "string" && effective !== ""
+              ? { ...record, model: effective }
+              : record,
             round.error,
           )
         : undefined;
     await this.deps.store.updateWorker(run.id, childID, (current) => ({
       ...current,
-      ...(effective ? { model: effective } : {}),
+      ...(typeof effective === "string" && effective !== ""
+        ? { model: effective }
+        : {}),
       ...(current.state === "running" && round ? { state: round.state } : {}),
-      ...(diagnostic ? { notes: [...(current.notes ?? []), diagnostic] } : {}),
+      ...(typeof diagnostic === "string" && diagnostic !== ""
+        ? { notes: [...(current.notes ?? []), diagnostic] }
+        : {}),
     }));
-    if (diagnostic) resolved.notes.push(diagnostic);
+    if (typeof diagnostic === "string" && diagnostic !== "")
+      resolved.notes.push(diagnostic);
     return {
       metadata: { ...result.metadata, runID: run.id, model: effective ?? null },
       content: [
@@ -1028,8 +1076,10 @@ export class Workers {
   ) {
     return [
       `pstack run: ${run.id}`,
-      `Model: ${effective ?? "the agent's configured model, else the parent's"}${resolved.value ? ` (from ${resolved.source}: ${resolved.value})` : ""}`,
-      ...(placement ? [`Placement: ${placement}`] : []),
+      `Model: ${effective ?? "the agent's configured model, else the parent's"}${typeof resolved.value === "string" && resolved.value !== "" ? ` (from ${resolved.source}: ${resolved.value})` : ""}`,
+      ...(typeof placement === "string" && placement !== ""
+        ? [`Placement: ${placement}`]
+        : []),
       ...resolved.notes.map((note) => `Note: ${note}`),
     ].join("\n");
   }
@@ -1080,14 +1130,18 @@ export class Workers {
     return this.deps.store.updateWorker(worker.runID, worker.id, (current) => ({
       ...current,
       state,
-      ...(reason ? { reason } : {}),
+      ...(typeof reason === "string" && reason !== "" ? { reason } : {}),
     }));
   }
 
   private async depthOf(sessionID: string) {
     let depth = 0;
     let current = await this.ctx.session.get({ sessionID });
-    while (current.parentID && depth < 64) {
+    while (
+      typeof current.parentID === "string" &&
+      current.parentID !== "" &&
+      depth < 64
+    ) {
       depth++;
       current = await this.ctx.session.get({ sessionID: current.parentID });
     }
@@ -1099,7 +1153,7 @@ export class Workers {
     const depth = await this.depthOf(sessionID);
     if (depth >= this.deps.options.subagentDepth)
       throw new Error(
-        `Subagent depth limit reached (${this.deps.options.subagentDepth}). Raise experimental.subagent_depth and the pstack subagent_depth option together to allow nested workers.`,
+        `Subagent depth limit reached (${String(this.deps.options.subagentDepth)}). Raise experimental.subagent_depth and the pstack subagent_depth option together to allow nested workers.`,
       );
   }
 
@@ -1139,7 +1193,13 @@ export class Workers {
       input.role === "arena runners" ||
       input.role === "interrogate reviewers" ||
       input.model !== undefined;
-    if (input.directory && sanitizedAllowed && !input.ref && !input.sha) {
+    if (
+      typeof input.directory === "string" &&
+      input.directory !== "" &&
+      sanitizedAllowed &&
+      (typeof input.ref !== "string" || input.ref === "") &&
+      (typeof input.sha !== "string" || input.sha === "")
+    ) {
       const directory = await realpath(
         path.resolve(caller.location.directory, input.directory),
       );
@@ -1186,7 +1246,7 @@ export class Workers {
       signal.throwIfAborted();
       return undefined;
     });
-    if (!parent)
+    if (typeof parent !== "string" || parent === "")
       throw new Error(
         "A writable worker needs a Git checkout, or an explicitly prepared sanitized output directory for Arena or Eval.",
       );
@@ -1194,7 +1254,7 @@ export class Workers {
     let directory: string;
     let created = false;
     let targetSha: string | undefined;
-    if (input.directory) {
+    if (typeof input.directory === "string" && input.directory !== "") {
       directory = await canonical(
         await git(
           path.resolve(caller.location.directory, input.directory),
@@ -1222,36 +1282,41 @@ export class Workers {
         throw new Error(`${directory} is not a checkout of this repository.`);
     } else {
       signal.throwIfAborted();
-      targetSha = input.ref
-        ? await git(
-            parentRoot,
-            [
-              "rev-parse",
-              "--verify",
-              "--end-of-options",
-              `${input.ref}^{commit}`,
-            ],
-            signal,
-          ).catch(() => {
-            signal.throwIfAborted();
-            throw new Error(
-              `${input.ref} does not resolve to a commit in ${parentRoot}. Fetch it first.`,
-            );
-          })
-        : undefined;
+      targetSha =
+        typeof input.ref === "string" && input.ref !== ""
+          ? await git(
+              parentRoot,
+              [
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                `${input.ref}^{commit}`,
+              ],
+              signal,
+            ).catch(() => {
+              signal.throwIfAborted();
+              throw new Error(
+                `${String(input.ref)} does not resolve to a commit in ${parentRoot}. Fetch it first.`,
+              );
+            })
+          : undefined;
       // Not cancellable: an interrupted create could leave a worktree whose directory pstack never learns. The next
       // signal-aware step stops placement, and the catch below removes the worktree.
       const worktree = await this.ctx.worktree.create({
         projectID: caller.projectID,
         from: parentRoot,
-        ...(targetSha ? { branch: targetSha } : {}),
-        ...(input.name ? { name: input.name } : {}),
+        ...(typeof targetSha === "string" && targetSha !== ""
+          ? { branch: targetSha }
+          : {}),
+        ...(typeof input.name === "string" && input.name !== ""
+          ? { name: input.name }
+          : {}),
       });
       directory = await canonical(worktree.directory);
       created = true;
     }
     try {
-      if (input.ref) {
+      if (typeof input.ref === "string" && input.ref !== "") {
         const sha =
           targetSha ??
           (await git(
@@ -1266,7 +1331,7 @@ export class Workers {
           ).catch(() => {
             signal.throwIfAborted();
             throw new Error(
-              `${input.ref} does not resolve to a commit in ${directory}. Fetch it first.`,
+              `${String(input.ref)} does not resolve to a commit in ${directory}. Fetch it first.`,
             );
           }));
         const head = await git(directory, ["rev-parse", "HEAD"], signal);
@@ -1283,10 +1348,14 @@ export class Workers {
         }
       }
       const sha = await git(directory, ["rev-parse", "HEAD"], signal);
-      if (input.sha && input.sha !== sha)
+      if (
+        typeof input.sha === "string" &&
+        input.sha !== "" &&
+        input.sha !== sha
+      )
         throw new Error(`${directory} is at ${sha}, expected ${input.sha}.`);
       let branch = await git(directory, ["branch", "--show-current"], signal);
-      if (created && !branch && !input.readOnly) {
+      if (created && !branch && input.readOnly !== true) {
         branch = `pstack/${newSessionID().slice(4)}`;
         await git(directory, ["switch", "--quiet", "-c", branch], signal);
       }
@@ -1371,7 +1440,9 @@ export class Workers {
         (entry) =>
           entry.providerID === model.providerID &&
           entry.id === model.id &&
-          (!model.variant || entry.variants.includes(model.variant)),
+          (typeof model.variant !== "string" ||
+            model.variant === "" ||
+            entry.variants.includes(model.variant)),
       )
     )
       throw new Error(
@@ -1395,7 +1466,7 @@ export class Workers {
     await this.assertSubagent(context, input.agent);
     const { signal } = context;
     const place = await this.checkout(input, caller, signal);
-    if (!place.sha) {
+    if (typeof place.sha !== "string" || place.sha === "") {
       await this.ctx.permission.assert({
         sessionID: context.sessionID,
         agent: context.agent,
@@ -1418,7 +1489,7 @@ export class Workers {
     const { resolved, model, agent, agentModel } = choice;
     const effectiveModel = model ?? agentModel;
     const permissions = workerPermissions(caller, input.readOnly ?? false);
-    if (!place.sha)
+    if (typeof place.sha !== "string" || place.sha === "")
       return this.spawnIndependent(
         input,
         caller,
@@ -1440,14 +1511,18 @@ export class Workers {
       ...(input.role ? { role: input.role } : {}),
       ...(input.seat !== undefined ? { seat: input.seat } : {}),
       notes: resolved.notes,
-      placement: input.worktree ? "worktree" : "directory",
+      placement: input.worktree === true ? "worktree" : "directory",
       ...(effectiveModel ? { model: formatRef(effectiveModel) } : {}),
       linked: true,
       directory: place.directory,
-      ...(place.branch ? { branch: place.branch } : {}),
-      ...(input.ref ? { ref: input.ref } : {}),
+      ...(typeof place.branch === "string" && place.branch !== ""
+        ? { branch: place.branch }
+        : {}),
+      ...(typeof input.ref === "string" && input.ref !== ""
+        ? { ref: input.ref }
+        : {}),
       sha: place.sha,
-      ...(input.readOnly ? { readOnly: true } : {}),
+      ...(input.readOnly === true ? { readOnly: true } : {}),
       createdWorktree: place.created,
       boot: boot(),
       state: "pending",
@@ -1529,7 +1604,7 @@ export class Workers {
       throw error;
     }
     const effective = await this.readBack(childID, agentModel, resolved.notes);
-    if (effective)
+    if (typeof effective === "string" && effective !== "")
       await this.deps.store.updateWorker(run.id, childID, (worker) => ({
         ...worker,
         model: effective,
@@ -1563,14 +1638,15 @@ export class Workers {
     run: RunRecord,
     { resolved, model, agent, agentModel }: WorkerModel,
     place: Checkout,
-    permissions: ReadonlyArray<PermissionRule>,
+    permissions: readonly PermissionRule[],
     signal: AbortSignal,
   ) {
     await this.assertDepth(caller.id);
     signal.throwIfAborted();
-    const reason = place.sha
-      ? "its linked move could not be confirmed"
-      : "it has a separate temporary output directory";
+    const reason =
+      typeof place.sha === "string" && place.sha !== ""
+        ? "its linked move could not be confirmed"
+        : "it has a separate temporary output directory";
     const effectiveModel = model ?? agentModel;
     const sessionID = newSessionID();
     const now = Date.now();
@@ -1587,10 +1663,16 @@ export class Workers {
       ...(effectiveModel ? { model: formatRef(effectiveModel) } : {}),
       linked: false,
       directory: place.directory,
-      ...(place.branch ? { branch: place.branch } : {}),
-      ...(input.ref ? { ref: input.ref } : {}),
-      ...(place.sha ? { sha: place.sha } : {}),
-      ...(input.readOnly ? { readOnly: true } : {}),
+      ...(typeof place.branch === "string" && place.branch !== ""
+        ? { branch: place.branch }
+        : {}),
+      ...(typeof input.ref === "string" && input.ref !== ""
+        ? { ref: input.ref }
+        : {}),
+      ...(typeof place.sha === "string" && place.sha !== ""
+        ? { sha: place.sha }
+        : {}),
+      ...(input.readOnly === true ? { readOnly: true } : {}),
       createdWorktree: place.created,
       boot: boot(),
       state: "pending",
@@ -1654,7 +1736,7 @@ export class Workers {
       agentModel,
       resolved.notes,
     );
-    if (effective)
+    if (typeof effective === "string" && effective !== "")
       await this.deps.store.updateWorker(run.id, sessionID, (worker) => ({
         ...worker,
         model: effective,
@@ -1667,8 +1749,12 @@ export class Workers {
         directory: place.directory,
         model: effective ?? null,
         independent: true,
-        ...(place.sha ? { sha: place.sha } : {}),
-        ...(place.branch ? { branch: place.branch } : {}),
+        ...(typeof place.sha === "string" && place.sha !== ""
+          ? { sha: place.sha }
+          : {}),
+        ...(typeof place.branch === "string" && place.branch !== ""
+          ? { branch: place.branch }
+          : {}),
       },
       content: [
         `The worker is running in an independent session (sessionID: ${sessionID}) at ${place.directory}, because ${reason}.`,
@@ -1678,7 +1764,9 @@ export class Workers {
           run,
           resolved,
           effective,
-          place.sha ? `${place.directory} at ${place.sha}` : place.directory,
+          typeof place.sha === "string" && place.sha !== ""
+            ? `${place.directory} at ${place.sha}`
+            : place.directory,
         ),
       ].join("\n"),
     };
@@ -1761,24 +1849,25 @@ export class Workers {
         let effective = toRef(session.model);
         if (!effective && rejected.size > 0) {
           const agent = session.agent ?? worker.agent;
-          const agentModel = worker.directory
-            ? toRef(
-                (
-                  await this.deps.location(
-                    worker.directory,
-                    agent,
-                    context.signal,
-                  )
-                ).agent.model,
-              )
-            : toRef(
-                (
-                  await this.ctx.agent.get(
-                    { agentID: agent },
-                    { signal: context.signal },
-                  )
-                ).data.model,
-              );
+          const agentModel =
+            typeof worker.directory === "string" && worker.directory !== ""
+              ? toRef(
+                  (
+                    await this.deps.location(
+                      worker.directory,
+                      agent,
+                      context.signal,
+                    )
+                  ).agent.model,
+                )
+              : toRef(
+                  (
+                    await this.ctx.agent.get(
+                      { agentID: agent },
+                      { signal: context.signal },
+                    )
+                  ).data.model,
+                );
           effective = agentModel ?? recordedModel(worker);
         }
         assertModelNotExcluded(effective, rejected);
@@ -1826,11 +1915,17 @@ export class Workers {
       throw new Error(
         this.deps.options.hosts.length === 0
           ? "BLOCKED: No remote OpenCode host is configured for this required placement."
-          : `BLOCKED: No host named ${input.host}. Configured: ${this.deps.options.hosts.map((entry) => entry.name).join(", ")}.`,
+          : `BLOCKED: No host named ${String(input.host)}. Configured: ${this.deps.options.hosts.map((entry) => entry.name).join(", ")}.`,
       );
     await this.assertSubagent(context, input.agent);
     await this.assertDepth(caller.id);
-    if (!input.ref || !input.sha || !FULL_SHA.test(input.sha))
+    if (
+      typeof input.ref !== "string" ||
+      input.ref === "" ||
+      typeof input.sha !== "string" ||
+      input.sha === "" ||
+      !FULL_SHA.test(input.sha)
+    )
       throw new Error(
         "BLOCKED: A remote worker needs a pushed ref and the full expected commit SHA.",
       );
@@ -1881,7 +1976,9 @@ export class Workers {
         projectID: location.project.id,
         from: location.directory,
         branch: input.sha,
-        ...(input.name ? { name: input.name } : {}),
+        ...(typeof input.name === "string" && input.name !== ""
+          ? { name: input.name }
+          : {}),
       });
       place = { projectID: location.project.id, directory };
       releaseFetchedRef = undefined;
@@ -1896,7 +1993,7 @@ export class Workers {
         description: input.description,
         ...(input.role ? { role: input.role } : {}),
         ...(input.seat !== undefined ? { seat: input.seat } : {}),
-        ...(input.readOnly ? { readOnly: true } : {}),
+        ...(input.readOnly === true ? { readOnly: true } : {}),
         placement: "host",
         linked: false,
         host: { name: host.name, url: host.url },
@@ -1960,7 +2057,9 @@ export class Workers {
           (entry) =>
             entry.providerID === model.providerID &&
             entry.id === model.id &&
-            (!model.variant || entry.variants.includes(model.variant)),
+            (typeof model.variant !== "string" ||
+              model.variant === "" ||
+              entry.variants.includes(model.variant)),
         )
       )
         throw new Error(
@@ -1978,7 +2077,7 @@ export class Workers {
         "git branch --show-current",
         signal,
       );
-      if (!branch && !input.readOnly) {
+      if (!branch && input.readOnly !== true) {
         branch = `pstack/${sessionID.slice(4)}`;
         await this.remoteShell(
           client,
@@ -2075,7 +2174,9 @@ export class Workers {
     if (current?.status !== "active")
       throw new Error(`Run ${run.id} is no longer active.`);
     const caller = await this.ctx.session.get({ sessionID });
-    if ((await workerBoundary(this.ctx, this.deps.store, caller))?.held)
+    if (
+      (await workerBoundary(this.ctx, this.deps.store, caller))?.held === true
+    )
       throw new Error("The spawning worker is held.");
     signal.throwIfAborted();
   }
@@ -2102,15 +2203,15 @@ export class Workers {
     const value = await client.rpc(PstackRpc).identity({}, at);
     if (
       !isRecord(value) ||
-      value.version !== release.version ||
-      value.upstream !== release.upstream ||
-      value.workerProtocol !== release.workerProtocol ||
-      typeof value.workerRules !== "string"
+      value["version"] !== release.version ||
+      value["upstream"] !== release.upstream ||
+      value["workerProtocol"] !== release.workerProtocol ||
+      typeof value["workerRules"] !== "string"
     )
       throw new Error(
         "the host location must load the same pstack version, upstream revision and worker protocol",
       );
-    return value.workerRules;
+    return value["workerRules"];
   }
 
   /** A fresh location can have an empty catalog until its providers finish loading. */
@@ -2190,7 +2291,7 @@ export class Workers {
         .find(
           (entry) => entry?.[2] && repositoryKey(entry[2]) === expected,
         )?.[1];
-      if (!remote)
+      if (typeof remote !== "string" || remote === "")
         throw new Error(
           "the host checkout has no fetch remote matching the caller's push repository",
         );
@@ -2245,13 +2346,13 @@ export class Workers {
     );
     if (!host)
       throw new Error(
-        `Host ${worker.host?.name} for worker ${worker.id} is no longer configured at its original URL.`,
+        `Host ${String(worker.host?.name)} for worker ${worker.id} is no longer configured at its original URL.`,
       );
     return this.client(host);
   }
 
   private remoteLocation(worker: WorkerRecord) {
-    if (!worker.directory)
+    if (typeof worker.directory !== "string" || worker.directory === "")
       throw new Error(`Remote worker ${worker.id} has no recorded location.`);
     return { location: { directory: worker.directory } };
   }
@@ -2296,13 +2397,18 @@ export class Workers {
         const page = await this.ctx.session.list({
           parentID: parent,
           limit: 100,
-          ...(cursor ? { cursor } : {}),
+          ...(typeof cursor === "string" && cursor !== "" ? { cursor } : {}),
         });
         for (const session of page.data) {
           if (session.parentID !== parent || session.time.created < created)
             continue;
           const scope = workerScope(session.metadata);
-          if (scope?.runID && scope.runID !== runID) continue;
+          if (
+            typeof scope?.runID === "string" &&
+            scope?.runID !== "" &&
+            scope.runID !== runID
+          )
+            continue;
           add({
             id: session.id,
             runID,
@@ -2327,7 +2433,7 @@ export class Workers {
     const session = await this.ctx.session.get({ sessionID });
     const marker = workerScope(session.metadata);
     if (
-      !marker?.remote ||
+      marker?.remote !== true ||
       marker.runID !== runID ||
       session.location.directory !== this.ctx.location.directory
     )
@@ -2379,7 +2485,7 @@ export class Workers {
       );
       if (failures.length === 0)
         await this.deps.store.putWorkerHold(input.sessionID, false);
-      else if (prior?.held) {
+      else if (prior?.held === true) {
         const remoteChildren = children.filter(
           (child) => child.host !== undefined,
         );
@@ -2580,7 +2686,9 @@ export class Workers {
   private async waitForWatch(listening: Promise<void>, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const wait = new AbortController();
-    const forward = () => wait.abort(signal?.reason);
+    const forward = () => {
+      wait.abort(signal?.reason);
+    };
     signal?.addEventListener("abort", forward, { once: true });
     try {
       await Promise.race([
@@ -2613,7 +2721,7 @@ export class Workers {
       this.remote.set(worker.id, watching);
       const transcript = () =>
         client.session.context({ sessionID: worker.id }) as Promise<
-          ReadonlyArray<TranscriptMessage>
+          readonly TranscriptMessage[]
         >;
       let backoffMs = 1_000;
       const listen = async () => {
@@ -2663,9 +2771,9 @@ export class Workers {
           backoffMs = Math.min(backoffMs * 2, 15_000);
         }
       })()
-        .catch((error: unknown) =>
-          console.warn(`pstack: remote watch for ${worker.id} stopped`, error),
-        )
+        .catch((error: unknown) => {
+          console.warn(`pstack: remote watch for ${worker.id} stopped`, error);
+        })
         .finally(() => {
           ready();
           if (this.remote.get(worker.id)?.controller === controller)
@@ -2711,20 +2819,25 @@ export class Workers {
     worker: WorkerRecord,
     error: WorkerSessionError | undefined,
   ) {
-    if (!error || !worker.model) return undefined;
+    if (
+      error === undefined ||
+      worker.model === undefined ||
+      !isModelRejection(error)
+    )
+      return undefined;
     try {
-      if (isModelRejection(error)) {
-        const run = await this.deps.store.recordRejectedModel(
-          worker.runID,
-          worker.model,
-        );
-        if (!run) throw new Error(`Run ${worker.runID} no longer exists.`);
-      }
+      const run = await this.deps.store.recordRejectedModel(
+        worker.runID,
+        worker.model,
+      );
+      if (run === undefined)
+        throw new Error(`Run ${worker.runID} no longer exists.`);
     } catch (cause) {
       const diagnostic = `Could not record rejected model ${worker.model}: ${errorText(cause)}`;
       console.warn(`pstack: ${diagnostic}`);
       return diagnostic;
     }
+    return undefined;
   }
 
   private async settleLinked(
@@ -2739,16 +2852,18 @@ export class Workers {
     await this.deps.store.updateWorker(worker.runID, worker.id, (current) => ({
       ...current,
       ...(current.state === "running" ? { state } : {}),
-      ...(diagnostic ? { notes: [...(current.notes ?? []), diagnostic] } : {}),
+      ...(typeof diagnostic === "string" && diagnostic !== ""
+        ? { notes: [...(current.notes ?? []), diagnostic] }
+        : {}),
     }));
   }
 
   private async relayWorkerEvent(
     worker: WorkerRecord,
-    read: () => Promise<ReadonlyArray<TranscriptMessage>>,
+    read: () => Promise<readonly TranscriptMessage[]>,
     event: WorkerSessionEvent,
   ) {
-    let messages: ReadonlyArray<TranscriptMessage> = [];
+    let messages: readonly TranscriptMessage[] = [];
     let transcriptFailure: string | undefined;
     try {
       messages = await roundOf(read);
@@ -2761,17 +2876,17 @@ export class Workers {
 
   private async relayFinished(
     worker: WorkerRecord,
-    messages: ReadonlyArray<TranscriptMessage>,
+    messages: readonly TranscriptMessage[],
     event?: WorkerSessionEvent,
     transcriptFailure?: string,
   ) {
     const round = finishedRound(messages);
     const key = round?.id ?? event?.id;
-    if (!key) return;
+    if (typeof key !== "string" || key === "") return;
     const current = await this.deps.store.getWorker(worker.runID, worker.id);
     if (
       !current ||
-      current.relayed?.includes(key) ||
+      current.relayed?.includes(key) === true ||
       current.state === "removed" ||
       current.state === "lost"
     )
@@ -2792,12 +2907,14 @@ export class Workers {
       (note) => note !== undefined,
     );
     const reply = round ? round.reply : lastReply(messages);
-    const failure = error?.message
-      ? `\n(The round ended with an error: ${error.message})`
-      : "";
-    const report = transcriptFailure
-      ? "(The worker transcript is unavailable.)"
-      : reply || "(The worker ended without a reply.)";
+    const failure =
+      typeof error?.message === "string" && error?.message !== ""
+        ? `\n(The round ended with an error: ${error.message})`
+        : "";
+    const report =
+      typeof transcriptFailure === "string" && transcriptFailure !== ""
+        ? "(The worker transcript is unavailable.)"
+        : reply || "(The worker ended without a reply.)";
     await this.ctx.session.synthetic({
       sessionID: current.parentID,
       id: relayMessageID(
@@ -2844,14 +2961,24 @@ export class Workers {
         await client.session
           .remove({ sessionID: worker.id })
           .catch(ignoreSessionNotFound);
-        if (worker.createdWorktree && worker.directory && worker.projectID)
+        if (
+          worker.createdWorktree === true &&
+          typeof worker.directory === "string" &&
+          worker.directory !== "" &&
+          typeof worker.projectID === "string" &&
+          worker.projectID !== ""
+        )
           await client.worktree.remove({
             projectID: worker.projectID,
             directory: worker.directory,
             force: false,
           });
       } else {
-        if (worker.createdWorktree && worker.directory) {
+        if (
+          worker.createdWorktree === true &&
+          typeof worker.directory === "string" &&
+          worker.directory !== ""
+        ) {
           const owner = await getSessionIfFound(this.ctx, run.sessionID);
           if (owner)
             await this.removeWorktree(owner.projectID, {
@@ -2907,11 +3034,9 @@ export class Workers {
           await this.setState(worker, "lost", "its session is gone");
           continue;
         }
-        let messages: ReadonlyArray<TranscriptMessage>;
+        let messages: readonly TranscriptMessage[];
         try {
-          messages = (await this.ctx.session.context({
-            sessionID: worker.id,
-          })) as ReadonlyArray<TranscriptMessage>;
+          messages = await this.ctx.session.context({ sessionID: worker.id });
         } catch (error) {
           if (isSessionNotFoundError(error)) {
             await this.setState(worker, "lost", "its session is gone");
@@ -2964,14 +3089,22 @@ export function isModelRejection(error: WorkerSessionError) {
     error.type === "UnsupportedModelError"
   )
     return true;
-  if (error.code && MODEL_REJECTION_CODES.has(error.code)) return true;
+  if (
+    typeof error.code === "string" &&
+    error.code !== "" &&
+    MODEL_REJECTION_CODES.has(error.code)
+  )
+    return true;
   const body = error.response?.body.trimStart();
-  if (error.type !== "provider.invalid-request" || !body?.startsWith("{"))
+  if (
+    error.type !== "provider.invalid-request" ||
+    body?.startsWith("{") !== true
+  )
     return false;
   const envelope: unknown = JSON.parse(body);
   if (!isRecord(envelope)) return false;
-  const detail = isRecord(envelope.error) ? envelope.error : envelope;
-  return [detail.code, detail.type].some(
+  const detail = isRecord(envelope["error"]) ? envelope["error"] : envelope;
+  return [detail["code"], detail["type"]].some(
     (value) => typeof value === "string" && MODEL_REJECTION_CODES.has(value),
   );
 }
@@ -3021,7 +3154,7 @@ export interface TranscriptMessage {
 
 const ROUND_STARTS = new Set(["user", "synthetic", "skill"]);
 
-export function finishedRound(messages: ReadonlyArray<TranscriptMessage>) {
+export function finishedRound(messages: readonly TranscriptMessage[]) {
   const start = messages.findLastIndex((message) =>
     ROUND_STARTS.has(message.type),
   );
@@ -3030,7 +3163,7 @@ export function finishedRound(messages: ReadonlyArray<TranscriptMessage>) {
   const end = after.findIndex((message) => message.type === "idle");
   if (end === -1) return undefined;
   const idle = after[end]!;
-  if (!idle.id) return undefined;
+  if (typeof idle.id !== "string" || idle.id === "") return undefined;
   const state: WorkerState =
     idle.outcome === "failed"
       ? "failed"
@@ -3047,7 +3180,7 @@ export function finishedRound(messages: ReadonlyArray<TranscriptMessage>) {
 }
 
 /** Reads a transcript until its finished round shows up: an event can arrive a moment before its idle message. */
-async function roundOf(read: () => Promise<ReadonlyArray<TranscriptMessage>>) {
+async function roundOf(read: () => Promise<readonly TranscriptMessage[]>) {
   let messages = await read();
   for (let attempt = 0; attempt < 5 && !finishedRound(messages); attempt++) {
     await delay(200);

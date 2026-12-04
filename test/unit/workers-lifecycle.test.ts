@@ -1,15 +1,16 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { after as afterAll, before as beforeAll, test, mock } from "node:test";
+import { expect } from "expect";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
-import { release } from "../../plugins/pstack/src/rpc.js";
+import { release } from "../../plugins/pstack/src/rpc.ts";
 import {
   boot,
   type Ctx,
   RunStore,
   type WorkerRecord,
-} from "../../plugins/pstack/src/run-state.js";
+} from "../../plugins/pstack/src/run-state.ts";
 import {
   finishedRound,
   type HostOption,
@@ -17,8 +18,9 @@ import {
   relayMessageID,
   type TranscriptMessage,
   Workers,
-} from "../../plugins/pstack/src/workers.js";
-import { MemoryStorage } from "./fakes.js";
+} from "../../plugins/pstack/src/workers.ts";
+import { MemoryStorage } from "./fakes.ts";
+import { capture } from "../process.ts";
 
 let root: string;
 let project: string;
@@ -26,17 +28,11 @@ let savedConfigHome: string | undefined;
 let worktrees = 0;
 
 async function git(cwd: string, ...args: string[]) {
-  const child = Bun.spawn(["git", "-C", cwd, ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
+  const { code, stdout, stderr } = await capture(["git", "-C", cwd, ...args], {
     env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" },
   });
-  const [out, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    child.exited,
-  ]);
-  if (code !== 0) throw new Error(`git ${args.join(" ")} failed`);
-  return out.trim();
+  if (code !== 0) throw new Error(`git ${args.join(" ")} failed: ${stderr}`);
+  return stdout.trim();
 }
 
 beforeAll(async () => {
@@ -44,7 +40,8 @@ beforeAll(async () => {
     await mkdtemp(path.join(tmpdir(), "oc-pstack-lifecycle-")),
   );
   project = path.join(root, "project");
-  await Bun.write(path.join(project, "README.md"), "fixture\n");
+  await mkdir(project);
+  await writeFile(path.join(project, "README.md"), "fixture\n");
   await git(project, "init", "-q", "-b", "main");
   await git(
     project,
@@ -66,13 +63,13 @@ beforeAll(async () => {
     "-m",
     "init",
   );
-  savedConfigHome = process.env.XDG_CONFIG_HOME;
-  process.env.XDG_CONFIG_HOME = path.join(root, "config");
+  savedConfigHome = process.env["XDG_CONFIG_HOME"];
+  process.env["XDG_CONFIG_HOME"] = path.join(root, "config");
 });
 
 afterAll(async () => {
-  if (savedConfigHome === undefined) delete process.env.XDG_CONFIG_HOME;
-  else process.env.XDG_CONFIG_HOME = savedConfigHome;
+  if (savedConfigHome === undefined) delete process.env["XDG_CONFIG_HOME"];
+  else process.env["XDG_CONFIG_HOME"] = savedConfigHome;
   await rm(root, { recursive: true, force: true });
 });
 
@@ -85,14 +82,14 @@ function world(move: Move) {
   const sessions = new Map<string, Record<string, unknown>>();
   const transcripts: Record<string, TranscriptMessage[]> = {};
   const log = {
-    created: [] as Array<Record<string, unknown>>,
+    created: [] as Record<string, unknown>[],
     removed: [] as string[],
-    moved: [] as Array<{ sessionID: string; directory: string }>,
-    prompted: [] as Array<{ sessionID: string; text: string }>,
-    synthetic: [] as Array<{ sessionID: string; id?: string; text: string }>,
-    tools: [] as Array<{ name: string; input: Record<string, unknown> }>,
+    moved: [] as { sessionID: string; directory: string }[],
+    prompted: [] as { sessionID: string; text: string }[],
+    synthetic: [] as { sessionID: string; id?: string; text: string }[],
+    tools: [] as { name: string; input: Record<string, unknown> }[],
     worktreesRemoved: [] as string[],
-    options: [] as Array<{ call: string; signal: AbortSignal | undefined }>,
+    options: [] as { call: string; signal: AbortSignal | undefined }[],
   };
   sessions.set("ses_parent", {
     id: "ses_parent",
@@ -118,19 +115,21 @@ function world(move: Move) {
       ) => {
         log.created.push(input);
         log.options.push({ call: "session.create", signal: options?.signal });
-        const parent = input.parentID
-          ? sessions.get(input.parentID as string)
+        const parent = input["parentID"]
+          ? sessions.get(input["parentID"] as string)
           : undefined;
         const session = {
-          id: input.id,
+          id: input["id"],
           projectID: "prj",
-          ...(input.parentID ? { parentID: input.parentID } : {}),
-          location: (input.location as object | undefined) ??
-            (parent?.location as object | undefined) ?? { directory: project },
-          ...(input.model ? { model: input.model } : {}),
+          ...(input["parentID"] ? { parentID: input["parentID"] } : {}),
+          location: (input["location"] as object | undefined) ??
+            (parent?.["location"] as object | undefined) ?? {
+              directory: project,
+            },
+          ...(input["model"] ? { model: input["model"] } : {}),
         };
-        sessions.set(input.id as string, session);
-        transcripts[input.id as string] = [];
+        sessions.set(input["id"] as string, session);
+        transcripts[input["id"] as string] = [];
         return session;
       },
       remove: async ({ sessionID }: { sessionID: string }) => {
@@ -208,7 +207,7 @@ function world(move: Move) {
       call: (name: string, input: Record<string, unknown>) => {
         log.tools.push({ name, input });
         const sessionID =
-          (input.sessionID as string | undefined) ?? "ses_native_child";
+          (input["sessionID"] as string | undefined) ?? "ses_native_child";
         if (!sessions.has(sessionID)) {
           sessions.set(sessionID, {
             id: sessionID,
@@ -275,11 +274,11 @@ test("a confirmed move places the linked child, then the native tool admits its 
     metadata: Record<string, unknown>;
   };
   const child = w.log.created[0]!;
-  expect(child.parentID).toBe("ses_parent");
+  expect(child["parentID"]).toBe("ses_parent");
   expect(w.log.moved).toEqual([
     {
-      sessionID: child.id as string,
-      directory: result.metadata.directory as string,
+      sessionID: child["id"] as string,
+      directory: result.metadata["directory"] as string,
     },
   ]);
   expect(w.log.tools).toEqual([
@@ -291,12 +290,12 @@ test("a confirmed move places the linked child, then the native tool admits its 
         prompt: expect.stringMatching(
           /^Read .+\/worker\.md before anything else\.\nYou are a subagent spawned by another session\.\ndo the task$/,
         ),
-        sessionID: child.id,
+        sessionID: child["id"],
       },
     },
   ]);
   expect(w.log.removed).toEqual([]);
-  const record = await w.store.workerForSession(child.id as string);
+  const record = await w.store.workerForSession(child["id"] as string);
   expect(record).toMatchObject({
     placement: "worktree",
     linked: true,
@@ -325,18 +324,20 @@ test("a move OpenCode admits but does not apply in time falls back to an indepen
     content: string;
   };
   const [linked, independent] = w.log.created;
-  const target = result.metadata.directory as string;
-  expect(w.log.removed).toEqual([linked!.id as string]);
+  const target = result.metadata["directory"] as string;
+  expect(w.log.removed).toEqual([linked!["id"] as string]);
   expect(w.log.tools).toEqual([]);
-  expect(await w.store.workerForSession(linked!.id as string)).toMatchObject({
-    state: "removed",
-    reason: "its move into the checkout was not confirmed in time",
-  });
-  expect(independent!.parentID).toBeUndefined();
-  expect(independent!.location).toEqual({ directory: target });
-  expect(independent!.metadata).toEqual({
+  expect(await w.store.workerForSession(linked!["id"] as string)).toMatchObject(
+    {
+      state: "removed",
+      reason: "its move into the checkout was not confirmed in time",
+    },
+  );
+  expect(independent!["parentID"]).toBeUndefined();
+  expect(independent!["location"]).toEqual({ directory: target });
+  expect(independent!["metadata"]).toEqual({
     pstack: {
-      runID: result.metadata.runID,
+      runID: result.metadata["runID"],
       parentID: "ses_parent",
       ownerID: "ses_parent",
       depth: 1,
@@ -345,20 +346,20 @@ test("a move OpenCode admits but does not apply in time falls back to an indepen
       directory: target,
     },
   });
-  expect(independent!.permissions).toEqual([
+  expect(independent!["permissions"]).toEqual([
     { action: "shell", resource: "*", effect: "ask" },
     { action: "question", resource: "*", effect: "deny" },
   ]);
   expect(w.log.prompted).toEqual([
     {
-      sessionID: independent!.id as string,
+      sessionID: independent!["id"] as string,
       text: expect.stringMatching(
         /^Read .+\/worker\.md before anything else\.\nYou are a subagent spawned by another session\.\ndo the task$/,
       ),
     },
   ]);
   expect(
-    await w.store.workerForSession(independent!.id as string),
+    await w.store.workerForSession(independent!["id"] as string),
   ).toMatchObject({
     placement: "independent",
     linked: false,
@@ -389,11 +390,11 @@ test("a move OpenCode refuses fails the spawn, removes the child and the worktre
   ).rejects.toThrow("OpenCode could not place the worker in");
   const [child] = w.log.created;
   expect(w.log.created).toHaveLength(1);
-  expect(w.log.removed).toEqual([child!.id as string]);
+  expect(w.log.removed).toEqual([child!["id"] as string]);
   expect(w.log.worktreesRemoved).toHaveLength(1);
   expect(w.log.prompted).toEqual([]);
   expect(w.log.tools).toEqual([]);
-  expect(await w.store.workerForSession(child!.id as string)).toMatchObject({
+  expect(await w.store.workerForSession(child!["id"] as string)).toMatchObject({
     state: "removed",
     reason: "OpenCode refused the placement",
   });
@@ -421,7 +422,7 @@ test("an independent worker's rounds reach its parent exactly once, however many
   const w = world("never");
   const workers = w.workers();
   await workers.spawn(spawnInput({ worktree: true }), w.context);
-  const worker = w.log.created[1]!.id as string;
+  const worker = w.log.created[1]!["id"] as string;
   const record = (await w.store.workerForSession(worker))!;
   const event = (type: string, id: string) => ({
     id,
@@ -489,26 +490,23 @@ test("a failed exclusion write is visible to the parent even though the unlinked
     { type: "idle", id: "msg_done", outcome: "failed", error },
   ];
   const failure = new Error("storage unavailable");
-  const record = spyOn(w.store, "recordRejectedModel").mockRejectedValueOnce(
-    failure,
-  );
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const record = mock.method(w.store, "recordRejectedModel");
+  record.mock.mockImplementationOnce(() => Promise.reject(failure));
+  const warn = mock.method(console, "warn", () => undefined);
   try {
-    await w
-      .workers()
-      .onEvent({
-        id: "evt_failed",
-        type: "session.execution.failed",
-        created: 2,
-        data: { sessionID: workerID, error },
-      });
+    await w.workers().onEvent({
+      id: "evt_failed",
+      type: "session.execution.failed",
+      created: 2,
+      data: { sessionID: workerID, error },
+    });
     const settled = await w.store.getWorker(run.id, workerID);
     expect(settled?.state).toBe("failed");
     expect(settled?.notes?.join("\n")).toContain(failure.message);
     expect(w.log.synthetic[0]?.text).toContain(failure.message);
   } finally {
-    warn.mockRestore();
-    record.mockRestore();
+    warn.mock.restore();
+    record.mock.restore();
   }
 });
 
@@ -516,12 +514,12 @@ test("an unlinked worker still reports its execution error when the transcript i
   const w = world("never");
   const workers = w.workers();
   await workers.spawn(spawnInput({ worktree: true }), w.context);
-  const sessionID = String(w.log.created.at(-1)?.id);
+  const sessionID = String(w.log.created.at(-1)?.["id"]);
   const context = w.ctx.session.context;
   w.ctx.session.context = async () => {
     throw new Error("transcript unavailable");
   };
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const warn = mock.method(console, "warn", () => undefined);
   const event = {
     id: "evt_failed",
     type: "session.execution.failed",
@@ -541,7 +539,7 @@ test("an unlinked worker still reports its execution error when the transcript i
     expect((await w.store.workerForSession(sessionID))?.state).toBe("failed");
   } finally {
     w.ctx.session.context = context;
-    warn.mockRestore();
+    warn.mock.restore();
   }
   w.transcripts[sessionID]!.push(
     ...finished("late transcript", "msg_late", "failed"),
@@ -598,7 +596,7 @@ test("a linked worker can record a structured model rejection without rereading 
   });
   const workers = w.workers();
   await workers.spawn(spawnInput({ readOnly: true }), w.context);
-  const id = String(w.log.created[0]?.id);
+  const id = String(w.log.created[0]?.["id"]);
   const worker = (await w.store.workerForSession(id))!;
   w.ctx.session.context = async () => {
     throw new Error("transcript unavailable");
@@ -647,7 +645,7 @@ test("a new worker cannot silently inherit a rejected model from its agent or pa
 test("a round that finished while no process watched is relayed when the next one starts", async () => {
   const w = world("never");
   await w.workers().spawn(spawnInput({ worktree: true }), w.context);
-  const worker = w.log.created[1]!.id as string;
+  const worker = w.log.created[1]!["id"] as string;
   w.transcripts[worker]!.push(...finished("done while down", "msg_idle_down"));
   const record = (await w.store.workerForSession(worker))!;
   await w.workers().reconcile([(await w.store.getRun(record.runID))!]);
@@ -721,7 +719,7 @@ test("a native child that finished before spawn returned is recorded as finished
   };
   await w.workers().spawn(spawnInput({ readOnly: true }), context as never);
   expect(
-    (await w.store.workerForSession(w.log.created[0]!.id as string))?.state,
+    (await w.store.workerForSession(w.log.created[0]!["id"] as string))?.state,
   ).toBe("idle");
 });
 
@@ -732,9 +730,10 @@ test("a read-only worker's session denies the OpenCode tools that change state w
   ];
   const judge = world("apply");
   await judge.workers().spawn(spawnInput({ readOnly: true }), judge.context);
-  const rules = judge.log.created[0]!.permissions as Array<
-    Record<string, string>
-  >;
+  const rules = judge.log.created[0]!["permissions"] as Record<
+    string,
+    string
+  >[];
   expect(rules.slice(0, 2)).toEqual(caller);
   // The permission hook never sees these tools. A deny rule on a tool's action removes it, directly and in Code Mode.
   for (const action of [
@@ -756,7 +755,7 @@ test("a read-only worker's session denies the OpenCode tools that change state w
 
   const writer = world("apply");
   await writer.workers().spawn(spawnInput({ worktree: true }), writer.context);
-  expect(writer.log.created[0]!.permissions).toEqual(caller);
+  expect(writer.log.created[0]!["permissions"]).toEqual(caller);
 });
 
 test("a refused native subagent call reaches OpenCode as the same error, so a plain rejection still ends the step", async () => {
@@ -805,8 +804,8 @@ test("the next process removes a spawn an earlier one cut short before the brief
     parentID: "ses_parent",
     location: { directory: project },
   });
-  w.transcripts.ses_orphan = [];
-  w.transcripts.ses_inflight = [];
+  w.transcripts["ses_orphan"] = [];
+  w.transcripts["ses_inflight"] = [];
   await w.store.putWorker({
     ...base,
     id: "ses_orphan",
@@ -852,7 +851,7 @@ test("a transient lookup failure keeps an interrupted spawn for the next start i
     parentID: "ses_parent",
     location: { directory: project },
   });
-  w.transcripts.ses_cut = [];
+  w.transcripts["ses_cut"] = [];
   await w.store.putWorker({
     id: "ses_cut",
     runID: run.id,
@@ -869,16 +868,16 @@ test("a transient lookup failure keeps an interrupted spawn for the next start i
     updated: 1,
   });
   const get = w.ctx.session.get;
-  w.ctx.session.get = (async (input: { sessionID: string }) => {
+  w.ctx.session.get = async (input: { sessionID: string }) => {
     if (input.sessionID === "ses_parent") throw new Error("storage busy");
     return get(input);
-  }) as typeof get;
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  };
+  const warn = mock.method(console, "warn", () => undefined);
   try {
     await w.workers().reconcile([run]);
   } finally {
     w.ctx.session.get = get;
-    warn.mockRestore();
+    warn.mock.restore();
   }
   expect((await w.store.workerForSession("ses_cut"))?.state).toBe("placed");
   expect(w.log.removed).toEqual([]);
@@ -908,7 +907,7 @@ test("the next process removes a remote spawn an earlier one cut short, and retr
       },
     },
   }));
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const warn = mock.method(console, "warn", () => undefined);
   try {
     const run = await w.store.createRun("ses_parent");
     await w.store.putWorker({
@@ -956,8 +955,8 @@ test("the next process removes a remote spawn an earlier one cut short, and retr
       reason: "its spawn was interrupted before the brief",
     });
   } finally {
-    spy.mockRestore();
-    warn.mockRestore();
+    spy.mock.restore();
+    warn.mock.restore();
   }
 });
 
@@ -971,11 +970,11 @@ test("a native child whose session or transcript cannot be read after spawn is r
         w.ctx.session.context = async () => {
           throw new Error("transcript store offline");
         };
-        w.ctx.session.get = (async (request: { sessionID: string }) => {
+        w.ctx.session.get = async (request: { sessionID: string }) => {
           if (request.sessionID === input.sessionID)
             throw new Error("session store offline");
           return get(request);
-        }) as typeof get;
+        };
         return Effect.succeed({
           content: "started",
           metadata: { sessionID: input.sessionID, status: "running" },
@@ -1031,10 +1030,11 @@ test("a finished round is the first idle after the newest prompt, with the reply
 
 test("checkout resolves relative revisions once in the parent checkout when creating a worktree", async () => {
   const repo = path.join(root, "relative-rev-repo");
-  await Bun.write(path.join(repo, "file.txt"), "one\n");
+  await mkdir(repo);
+  await writeFile(path.join(repo, "file.txt"), "one\n");
   await git(repo, "init", "-q", "-b", "main");
   const commit = async (content: string, message: string) => {
-    await Bun.write(path.join(repo, "file.txt"), content);
+    await writeFile(path.join(repo, "file.txt"), content);
     await git(
       repo,
       "-c",
@@ -1071,11 +1071,8 @@ test("checkout resolves relative revisions once in the parent checkout when crea
     permissions: [{ action: "shell", resource: "*", effect: "ask" }],
   });
   const origWorktreeCreate = w.ctx.worktree.create;
-  w.ctx.worktree.create = async (
-    input: { branch?: string },
-    options?: { signal?: AbortSignal },
-  ) => {
-    if (!input.branch) return origWorktreeCreate(input as never, options);
+  w.ctx.worktree.create = async (input, options) => {
+    if (input.branch === undefined) return origWorktreeCreate(input, options);
     const directory = path.join(root, `wt-rel-${++worktrees}`);
     await git(
       repo,
@@ -1093,22 +1090,23 @@ test("checkout resolves relative revisions once in the parent checkout when crea
     .spawn(spawnInput({ worktree: true, ref: "HEAD~1" }), w.context)) as {
     metadata: Record<string, unknown>;
   };
-  expect(result.metadata.sha).toBe(c2);
+  expect(result.metadata["sha"]).toBe(c2);
   expect(
-    await git(String(result.metadata.directory), "rev-parse", "HEAD"),
+    await git(String(result.metadata["directory"]), "rev-parse", "HEAD"),
   ).toBe(c2);
 });
 
 const mockRemoteClient = (factory: (host: HostOption) => unknown) =>
-  spyOn(
+  mock.method(
     Workers.prototype as unknown as { client: (host: HostOption) => unknown },
     "client",
-  ).mockImplementation(factory);
+    factory,
+  );
 
 test("completing a run holds idle remote workers recursively without prompting idle sessions", async () => {
   const w = world("apply");
-  const interrupts: Array<{ sessionID: string; resume?: boolean }> = [];
-  const remoteControls: Array<Record<string, unknown>> = [];
+  const interrupts: { sessionID: string; resume?: boolean }[] = [];
+  const remoteControls: Record<string, unknown>[] = [];
   (
     w.ctx.session as unknown as {
       interrupt: (input: {
@@ -1307,7 +1305,7 @@ test("completing a run holds idle remote workers recursively without prompting i
       },
     ]);
   } finally {
-    spy.mockRestore();
+    spy.mock.restore();
   }
 });
 
@@ -1378,28 +1376,30 @@ test("watchRemote bounds waits on an existing watch and honors cancellation", as
       await Promise.race([
         shortWatch.watchRemote(worker),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("first watch timed out")), 400),
+          setTimeout(() => {
+            reject(new Error("first watch timed out"));
+          }, 400),
         ),
       ]);
       await Promise.race([
         shortWatch.watchRemote(worker),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("existing watch timed out")), 400),
+          setTimeout(() => {
+            reject(new Error("existing watch timed out"));
+          }, 400),
         ),
       ]);
       const acExisting = new AbortController();
-      setTimeout(
-        () => acExisting.abort(new Error("cancelled existing watch wait")),
-        15,
-      );
+      setTimeout(() => {
+        acExisting.abort(new Error("cancelled existing watch wait"));
+      }, 15);
       await expect(
         Promise.race([
           shortWatch.watchRemote(worker, acExisting.signal),
           new Promise((_, reject) =>
-            setTimeout(
-              () => reject(new Error("existing cancellation ignored")),
-              400,
-            ),
+            setTimeout(() => {
+              reject(new Error("existing cancellation ignored"));
+            }, 400),
           ),
         ]),
       ).rejects.toThrow("cancelled existing watch wait");
@@ -1422,12 +1422,16 @@ test("watchRemote bounds waits on an existing watch and honors cancellation", as
       });
       try {
         const ac2 = new AbortController();
-        setTimeout(() => ac2.abort(new Error("caller cancelled watch")), 15);
+        setTimeout(() => {
+          ac2.abort(new Error("caller cancelled watch"));
+        }, 15);
         await expect(
           Promise.race([
             cancelWatch.watchRemote(worker, ac2.signal),
             new Promise((_, reject) =>
-              setTimeout(() => reject(new Error("cancellation ignored")), 400),
+              setTimeout(() => {
+                reject(new Error("cancellation ignored"));
+              }, 400),
             ),
           ]),
         ).rejects.toThrow("caller cancelled watch");
@@ -1439,7 +1443,7 @@ test("watchRemote bounds waits on an existing watch and honors cancellation", as
       shortWatch.dispose();
     }
   } finally {
-    spy.mockRestore();
+    spy.mock.restore();
   }
 });
 
@@ -1631,13 +1635,14 @@ test("followUpUnlinked surfaces descendant resume failures before admitting prom
   } finally {
     parentWorkers.dispose();
     hostAWorkers.dispose();
-    spy.mockRestore();
+    spy.mock.restore();
   }
 });
 
 test("spawnOnHost reports cleanup failures for private ref and verification session without masking primary error", async () => {
   const repo = path.join(root, "remote-cleanup-repo");
-  await Bun.write(path.join(repo, "README.md"), "remote\n");
+  await mkdir(repo);
+  await writeFile(path.join(repo, "README.md"), "remote\n");
   await git(repo, "init", "-q", "-b", "main");
   await git(
     repo,
@@ -1682,12 +1687,7 @@ test("spawnOnHost reports cleanup failures for private ref and verification sess
 
   const shellOutputs = new Map<
     string,
-    Array<{
-      id: string;
-      type: string;
-      exit: number;
-      output?: { output: string };
-    }>
+    { id: string; type: string; exit: number; output?: { output: string } }[]
   >();
   const spy = mockRemoteClient(() => ({
     server: { info: async () => ({ version: "2.4.3" }) },
@@ -1837,6 +1837,6 @@ test("spawnOnHost reports cleanup failures for private ref and verification sess
       "'refs/tags/v1.0:",
     );
   } finally {
-    spy.mockRestore();
+    spy.mock.restore();
   }
 });

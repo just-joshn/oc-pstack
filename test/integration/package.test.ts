@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { after as afterAll, before as beforeAll, test } from "node:test";
+import { expect } from "expect";
 import {
   mkdir,
   mkdtemp,
@@ -15,13 +16,12 @@ import {
   call,
   eventually,
   PACKAGE_ROOT,
-  REPO_ROOT,
   promptAndWait,
   run,
   type Server,
   startServer,
   toolCalls,
-} from "./harness.js";
+} from "./harness.ts";
 
 const PINNED = {
   "@opencode/ai": "2.4.3",
@@ -37,277 +37,328 @@ let installed: string;
 let server: Server | undefined;
 
 const env = () => ({
-  PATH: process.env.PATH ?? "",
-  HOME: process.env.HOME ?? "",
-  BUN_INSTALL_CACHE_DIR: path.join(REPO_ROOT, ".tmp", "bun-install-cache"),
+  PATH: process.env["PATH"] ?? "",
+  HOME: process.env["HOME"] ?? "",
+  npm_config_cache: path.join(work, "npm-cache"),
 });
 
-beforeAll(async () => {
-  work = await mkdtemp(path.join(await realpath(tmpdir()), "oc-pstack-pkg-"));
-  await run(
-    "bun",
-    ["pm", "pack", "--destination", work, "--quiet"],
-    PACKAGE_ROOT,
-    env(),
-  );
-  tarball = path.join(
-    work,
-    (await readdir(work)).find((name) => name.endsWith(".tgz"))!,
-  );
-  const app = path.join(work, "app");
-  await mkdir(app);
-  await writeFile(
-    path.join(app, "package.json"),
-    JSON.stringify({ name: "consumer", private: true, type: "module" }),
-  );
-  await run("bun", ["add", tarball], app, env());
-  installed = await realpath(
-    path.join(app, "node_modules", "@justjoshn", "opencode-pstack"),
-  );
-}, 300_000);
+beforeAll(
+  async () => {
+    work = await mkdtemp(path.join(await realpath(tmpdir()), "oc-pstack-pkg-"));
+    await run(
+      "npm",
+      ["pack", "--pack-destination", work, "--quiet", "--ignore-scripts"],
+      PACKAGE_ROOT,
+      env(),
+    );
+    tarball = path.join(
+      work,
+      (await readdir(work)).find((name) => name.endsWith(".tgz"))!,
+    );
+    const app = path.join(work, "app");
+    await mkdir(app);
+    await writeFile(
+      path.join(app, "package.json"),
+      JSON.stringify({ name: "consumer", private: true, type: "module" }),
+    );
+    await run(
+      "npm",
+      ["install", "--ignore-scripts", "--strict-peer-deps", tarball],
+      app,
+      env(),
+    );
+    installed = await realpath(
+      path.join(app, "node_modules", "@justjoshn", "opencode-pstack"),
+    );
+  },
+  { timeout: 300_000 },
+);
 
 afterAll(async () => {
   await server?.stop();
   if (work) await rm(work, { recursive: true, force: true });
 });
 
-test("the tarball ships the plugin, the vendored resources, the commands, the licenses, and the release docs", async () => {
-  const listing = (await run("tar", ["-tzf", tarball], work, env()))
-    .split("\n")
-    .map((line) => line.replace(/^package\//, ""));
-  const top = new Set(listing.map((file) => file.split("/")[0]));
-  expect([...top].toSorted()).toEqual(
-    [
-      "CHANGELOG.md",
-      "CONFORMANCE.md",
-      "LICENSE",
-      "LICENSES",
-      "README.md",
-      "agents",
-      "assets",
-      "automations",
-      "commands",
-      "docs",
-      "index.ts",
-      "package.json",
+test(
+  "the tarball ships the plugin, the vendored resources, the commands, the licenses, and the release docs",
+  { timeout: 60_000 },
+  async () => {
+    const listing = (await run("tar", ["-tzf", tarball], work, env()))
+      .split("\n")
+      .map((line) => line.replace(/^package\//, ""));
+    const top = new Set(listing.map((file) => file.split("/")[0]));
+    expect([...top].toSorted()).toEqual(
+      [
+        "CHANGELOG.md",
+        "CONFORMANCE.md",
+        "LICENSE",
+        "LICENSES",
+        "README.md",
+        "agents",
+        "assets",
+        "automations",
+        "commands",
+        "docs",
+        "index.ts",
+        "package.json",
+        "skills",
+        "src",
+      ].toSorted(),
+    );
+    expect(listing.some((file) => file.includes("node_modules/"))).toBe(false);
+    expect(listing).toContain("skills/poteto-mode/SKILL.md");
+    expect(listing).toContain("commands/poteto-mode.md");
+    expect(listing).toContain("skills/poteto-mode/references/watch-pr.md");
+    expect(listing).toContain("skills/create-skill/SKILL.md");
+    expect(listing).toContain("skills/create-skill/validate.ts");
+    expect(listing).toContain("automations/benny/check-verdict.ts");
+    expect(listing).toContain("skills/poteto-mode/scripts/bun.lock");
+    expect(listing).toContain("skills/poteto-mode/scripts/package.json");
+    expect(listing).toContain("skills/poteto-mode/scripts/bootstrap.ts");
+    expect(listing).toContain("LICENSES/pstack/LICENSE");
+    expect(listing).toContain("LICENSES/cursor-team-kit/LICENSE");
+  },
+);
+
+test(
+  "the packed watch-pr entry point bootstraps from its lock and exposes the pinned flags",
+  { timeout: 60_000 },
+  async () => {
+    const watcher = path.join(
+      installed,
       "skills",
-      "src",
-    ].toSorted(),
-  );
-  expect(listing.some((file) => file.includes("node_modules/"))).toBe(false);
-  expect(listing).toContain("skills/poteto-mode/SKILL.md");
-  expect(listing).toContain("commands/poteto-mode.md");
-  expect(listing).toContain("skills/poteto-mode/references/watch-pr.md");
-  expect(listing).toContain("skills/create-skill/SKILL.md");
-  expect(listing).toContain("skills/create-skill/validate.ts");
-  expect(listing).toContain("automations/benny/check-verdict.ts");
-  expect(listing).toContain("skills/poteto-mode/scripts/bun.lock");
-  expect(listing).toContain("skills/poteto-mode/scripts/package.json");
-  expect(listing).toContain("skills/poteto-mode/scripts/bootstrap.ts");
-  expect(listing).toContain("LICENSES/pstack/LICENSE");
-  expect(listing).toContain("LICENSES/cursor-team-kit/LICENSE");
-}, 60_000);
+      "poteto-mode",
+      "scripts",
+      "watch-pr",
+      "watch-pr",
+    );
+    const help = await run("bun", [watcher, "--help"], work, env());
+    for (const option of [
+      "--status-only",
+      "--queued-stack",
+      "--stack-prs",
+      "--max-query-errors",
+    ])
+      expect(help).toContain(option);
+  },
+);
 
-test("the packed watch-pr entry point bootstraps from its lock and exposes the pinned flags", async () => {
-  const watcher = path.join(
-    installed,
-    "skills",
-    "poteto-mode",
-    "scripts",
-    "watch-pr",
-    "watch-pr",
-  );
-  const help = await run("bun", [watcher, "--help"], work, env());
-  for (const option of [
-    "--status-only",
-    "--queued-stack",
-    "--stack-prs",
-    "--max-query-errors",
-  ])
-    expect(help).toContain(option);
-}, 60_000);
+test(
+  "the installed package resolves the pinned OpenCode 2.4.3 packages, and the CLI is 2.4.3",
+  { timeout: 60_000 },
+  async () => {
+    const app = path.join(work, "app");
+    for (const [name, version] of Object.entries(PINNED)) {
+      const manifest = JSON.parse(
+        await readFile(
+          path.join(app, "node_modules", name, "package.json"),
+          "utf8",
+        ),
+      ) as {
+        version: string;
+      };
+      expect(manifest.version).toBe(version);
+    }
+    expect(await run("opencode", ["--version"], work, env())).toContain(
+      "2.4.3",
+    );
+  },
+);
 
-test("the installed package resolves the pinned OpenCode 2.4.3 packages, and the CLI is 2.4.3", async () => {
-  const app = path.join(work, "app");
-  for (const [name, version] of Object.entries(PINNED)) {
-    const manifest = JSON.parse(
-      await readFile(
-        path.join(app, "node_modules", name, "package.json"),
-        "utf8",
+test(
+  "OpenCode loads the installed copy, registers its skills from there, and runs its tools",
+  { timeout: 120_000 },
+  async () => {
+    server = await startServer({ plugin: installed });
+    const plugin = await eventually(async () =>
+      (await server!.client.plugin.list(at(server!))).data.find(
+        (entry) => entry.id === "pstack",
       ),
-    ) as {
-      version: string;
+    );
+    expect(plugin.state).toEqual({ status: "active" });
+    const skill = (await server.client.skill.list(at(server))).data.find(
+      (entry) => entry.id === "poteto-mode",
+    );
+    expect(skill?.path).toBe(
+      path.join(installed, "skills", "poteto-mode", "SKILL.md"),
+    );
+    expect(skill?.autoinvoke).toBe(false);
+
+    const session = await server.client.session.create({
+      ...at(server),
+      title: "installed",
+    });
+    await promptAndWait(
+      server,
+      session.id,
+      call("pstack_models", { action: "detect" }),
+    );
+    const [detect] = await toolCalls(server, session.id, "pstack_models");
+    expect(detect?.state.status).toBe("completed");
+    await promptAndWait(
+      server,
+      session.id,
+      call("skill", { id: "poteto-mode" }),
+    );
+    const [loaded] = await toolCalls(server, session.id, "skill");
+    expect(loaded?.state.status).toBe("completed");
+    expect(loaded?.state.metadata?.["directory"]).toBe(
+      path.join(installed, "skills", "poteto-mode"),
+    );
+
+    await server.client.session.command({
+      sessionID: session.id,
+      name: "poteto-mode",
+      text: "--on",
+    });
+    const entry = await eventually(async () =>
+      (
+        await server!.client.experimental.session.instructions.entry.list({
+          sessionID: session.id,
+        })
+      ).find((item) => item.key === "pstack-mode"),
+    );
+    expect(String(entry.value)).toContain("load the `poteto-mode` skill by ID");
+  },
+);
+
+test(
+  "the shipped authoring adapter checks metadata, supporting files, and cross-skill links",
+  { timeout: 60_000 },
+  async () => {
+    const skills = path.join(work, ".opencode", "skills");
+    const author = path.join(skills, "new-skill");
+    const other = path.join(skills, "existing");
+    await mkdir(author, { recursive: true });
+    await mkdir(other, { recursive: true });
+    await writeFile(path.join(other, "SKILL.md"), "# Existing\n");
+    await writeFile(path.join(author, "notes.md"), "Reference\n");
+    const file = path.join(author, "SKILL.md");
+    const script = path.join(
+      installed,
+      "skills",
+      "create-skill",
+      "validate.ts",
+    );
+    await writeFile(
+      file,
+      "---\nname: New skill\ndescription: Use for an audit\n---\n[notes](notes.md) and [existing](../existing/SKILL.md)\n",
+    );
+    expect(await run("bun", [script, file], work, env())).toContain(
+      "Validated",
+    );
+    await writeFile(
+      file,
+      "---\nname: New skill\n---\n[notes](missing.md) and [existing](../wrong/SKILL.md)\n",
+    );
+    await expect(run("bun", [script, file], work, env())).rejects.toThrow(
+      /description[\s\S]*missing\.md[\s\S]*\.\.\/wrong\/SKILL\.md/,
+    );
+    await mkdir(path.join(author, "references"));
+    await writeFile(path.join(author, "references", "notes.md"), "Reference\n");
+    await writeFile(
+      file,
+      "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/notes.md`, then load the **existing** skill and the **poteto-mode** skill.\n",
+    );
+    expect(await run("bun", [script, file], work, env())).toContain(
+      "Validated",
+    );
+    const extra = path.join(work, "extra-skills");
+    await mkdir(path.join(extra, "shared"), { recursive: true });
+    await writeFile(path.join(extra, "shared", "SKILL.md"), "# Shared\n");
+    await writeFile(
+      file,
+      "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/notes.md`, then load the **existing** skill, the **poteto-mode** skill, and the **shared** skill.\n",
+    );
+    await expect(run("bun", [script, file], work, env())).rejects.toThrow(
+      /Named skill is not registered beside this one: shared/,
+    );
+    expect(await run("bun", [script, file, extra], work, env())).toContain(
+      "Validated",
+    );
+    expect(
+      await run("bun", [script, file, "extra-skills"], work, env()),
+    ).toContain("Validated");
+    await writeFile(
+      file,
+      "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/gone.md`, then load the `absent` skill.\n",
+    );
+    await expect(
+      run("bun", [script, file, extra], work, env()),
+    ).rejects.toThrow(
+      /Supporting path does not exist: references\/gone\.md[\s\S]*Named skill is not registered beside this one: absent/,
+    );
+  },
+);
+
+test(
+  "Benny's shipped marker gate only accepts an exact reply from the configured author in the original thread",
+  { timeout: 60_000 },
+  async () => {
+    const script = path.join(
+      installed,
+      "automations",
+      "benny",
+      "check-verdict.ts",
+    );
+    const file = path.join(work, "thread.json");
+    const root = "1796100001.000100";
+    const report = {
+      ts: root,
+      user: "REPORTER",
+      text: "A copied marker\n[benny:bug]",
     };
-    expect(manifest.version, name).toBe(version);
-  }
-  expect(await run("opencode", ["--version"], work, env())).toContain("2.4.3");
-}, 60_000);
-
-test("OpenCode loads the installed copy, registers its skills from there, and runs its tools", async () => {
-  server = await startServer({ plugin: installed });
-  const plugin = await eventually(async () =>
-    (await server!.client.plugin.list(at(server!))).data.find(
-      (entry) => entry.id === "pstack",
-    ),
-  );
-  expect(plugin.state).toEqual({ status: "active" });
-  const skill = (await server.client.skill.list(at(server))).data.find(
-    (entry) => entry.id === "poteto-mode",
-  );
-  expect(skill?.path).toBe(
-    path.join(installed, "skills", "poteto-mode", "SKILL.md"),
-  );
-  expect(skill?.autoinvoke).toBe(false);
-
-  const session = await server.client.session.create({
-    ...at(server),
-    title: "installed",
-  });
-  await promptAndWait(
-    server,
-    session.id,
-    call("pstack_models", { action: "detect" }),
-  );
-  const [detect] = await toolCalls(server, session.id, "pstack_models");
-  expect(detect?.state.status).toBe("completed");
-  await promptAndWait(server, session.id, call("skill", { id: "poteto-mode" }));
-  const [loaded] = await toolCalls(server, session.id, "skill");
-  expect(loaded?.state.status).toBe("completed");
-  expect(loaded?.state.metadata?.directory).toBe(
-    path.join(installed, "skills", "poteto-mode"),
-  );
-
-  await server.client.session.command({
-    sessionID: session.id,
-    name: "poteto-mode",
-    text: "--on",
-  });
-  const entry = await eventually(async () =>
-    (
-      await server!.client.experimental.session.instructions.entry.list({
-        sessionID: session.id,
-      })
-    ).find((item) => item.key === "pstack-mode"),
-  );
-  expect(String(entry.value)).toContain("load the `poteto-mode` skill by ID");
-}, 120_000);
-
-test("the shipped authoring adapter checks metadata, supporting files, and cross-skill links", async () => {
-  const skills = path.join(work, ".opencode", "skills");
-  const author = path.join(skills, "new-skill");
-  const other = path.join(skills, "existing");
-  await mkdir(author, { recursive: true });
-  await mkdir(other, { recursive: true });
-  await writeFile(path.join(other, "SKILL.md"), "# Existing\n");
-  await writeFile(path.join(author, "notes.md"), "Reference\n");
-  const file = path.join(author, "SKILL.md");
-  const script = path.join(installed, "skills", "create-skill", "validate.ts");
-  await writeFile(
-    file,
-    "---\nname: New skill\ndescription: Use for an audit\n---\n[notes](notes.md) and [existing](../existing/SKILL.md)\n",
-  );
-  expect(await run("bun", [script, file], work, env())).toContain("Validated");
-  await writeFile(
-    file,
-    "---\nname: New skill\n---\n[notes](missing.md) and [existing](../wrong/SKILL.md)\n",
-  );
-  await expect(run("bun", [script, file], work, env())).rejects.toThrow(
-    /description[\s\S]*missing\.md[\s\S]*\.\.\/wrong\/SKILL\.md/,
-  );
-  await mkdir(path.join(author, "references"));
-  await writeFile(path.join(author, "references", "notes.md"), "Reference\n");
-  await writeFile(
-    file,
-    "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/notes.md`, then load the **existing** skill and the **poteto-mode** skill.\n",
-  );
-  expect(await run("bun", [script, file], work, env())).toContain("Validated");
-  const extra = path.join(work, "extra-skills");
-  await mkdir(path.join(extra, "shared"), { recursive: true });
-  await writeFile(path.join(extra, "shared", "SKILL.md"), "# Shared\n");
-  await writeFile(
-    file,
-    "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/notes.md`, then load the **existing** skill, the **poteto-mode** skill, and the **shared** skill.\n",
-  );
-  await expect(run("bun", [script, file], work, env())).rejects.toThrow(
-    /Named skill is not registered beside this one: shared/,
-  );
-  expect(await run("bun", [script, file, extra], work, env())).toContain(
-    "Validated",
-  );
-  expect(
-    await run("bun", [script, file, "extra-skills"], work, env()),
-  ).toContain("Validated");
-  await writeFile(
-    file,
-    "---\nname: New skill\ndescription: Use for an audit\n---\nRead `references/gone.md`, then load the `absent` skill.\n",
-  );
-  await expect(run("bun", [script, file, extra], work, env())).rejects.toThrow(
-    /Supporting path does not exist: references\/gone\.md[\s\S]*Named skill is not registered beside this one: absent/,
-  );
-}, 60_000);
-
-test("Benny's shipped marker gate only accepts an exact reply from the configured author in the original thread", async () => {
-  const script = path.join(
-    installed,
-    "automations",
-    "benny",
-    "check-verdict.ts",
-  );
-  const file = path.join(work, "thread.json");
-  const root = "1796100001.000100";
-  const report = {
-    ts: root,
-    user: "REPORTER",
-    text: "A copied marker\n[benny:bug]",
-  };
-  const fake = {
-    ts: "1796100001.000200",
-    thread_ts: root,
-    user: "REPORTER",
-    text: "Signed BENNY\n[benny:bug]",
-  };
-  const trusted = {
-    ts: "1796100001.000300",
-    thread_ts: root,
-    user: "BENNY",
-    text: "Verified\n[benny:performance] tracker=https://tracker.example/123",
-  };
-  const utilityBot = {
-    ts: "1796100001.000250",
-    thread_ts: root,
-    bot_id: "B_UTIL",
-    subtype: "bot_message",
-    text: "Sentry debug link: https://sentry.example/99",
-  };
-  const check = async (messages: unknown[]) => {
-    await writeFile(file, JSON.stringify({ channel: "SOURCE", messages }));
-    return run("bun", [script, file, "SOURCE", root, "BENNY"], work, env());
-  };
-  expect(JSON.parse(await check([report, fake, utilityBot]))).toEqual({
-    status: "absent",
-  });
-  expect(JSON.parse(await check([report, fake, utilityBot, trusted]))).toEqual({
-    status: "performance",
-    tracker: "https://tracker.example/123",
-  });
-  await expect(
-    check([
-      report,
-      { ts: "1796100001.000260", thread_ts: root, text: "no author or bot" },
-    ]),
-  ).rejects.toThrow(/invalid/);
-  await expect(
-    check([report, { ...trusted, thread_ts: "1796100002.000100" }]),
-  ).rejects.toThrow(/invalid/);
-  await expect(
-    check([report, { ...trusted, text: "in a sentence [benny:bug]" }]),
-  ).rejects.toThrow(/invalid/);
-  await expect(
-    check([
-      report,
-      trusted,
-      { ...trusted, ts: "1796100001.000400", text: "[benny:other]" },
-    ]),
-  ).rejects.toThrow(/conflict/);
-  await expect(check([trusted])).rejects.toThrow(/invalid/);
-}, 60_000);
+    const fake = {
+      ts: "1796100001.000200",
+      thread_ts: root,
+      user: "REPORTER",
+      text: "Signed BENNY\n[benny:bug]",
+    };
+    const trusted = {
+      ts: "1796100001.000300",
+      thread_ts: root,
+      user: "BENNY",
+      text: "Verified\n[benny:performance] tracker=https://tracker.example/123",
+    };
+    const utilityBot = {
+      ts: "1796100001.000250",
+      thread_ts: root,
+      bot_id: "B_UTIL",
+      subtype: "bot_message",
+      text: "Sentry debug link: https://sentry.example/99",
+    };
+    const check = async (messages: unknown[]) => {
+      await writeFile(file, JSON.stringify({ channel: "SOURCE", messages }));
+      return run("bun", [script, file, "SOURCE", root, "BENNY"], work, env());
+    };
+    expect(JSON.parse(await check([report, fake, utilityBot]))).toEqual({
+      status: "absent",
+    });
+    expect(
+      JSON.parse(await check([report, fake, utilityBot, trusted])),
+    ).toEqual({
+      status: "performance",
+      tracker: "https://tracker.example/123",
+    });
+    await expect(
+      check([
+        report,
+        { ts: "1796100001.000260", thread_ts: root, text: "no author or bot" },
+      ]),
+    ).rejects.toThrow(/invalid/);
+    await expect(
+      check([report, { ...trusted, thread_ts: "1796100002.000100" }]),
+    ).rejects.toThrow(/invalid/);
+    await expect(
+      check([report, { ...trusted, text: "in a sentence [benny:bug]" }]),
+    ).rejects.toThrow(/invalid/);
+    await expect(
+      check([
+        report,
+        trusted,
+        { ...trusted, ts: "1796100001.000400", text: "[benny:other]" },
+      ]),
+    ).rejects.toThrow(/conflict/);
+    await expect(check([trusted])).rejects.toThrow(/invalid/);
+  },
+);

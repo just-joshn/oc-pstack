@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { test } from "node:test";
+import { expect } from "expect";
 import {
   mkdir,
   mkdtemp,
@@ -9,14 +10,15 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parse } from "yaml";
 import {
   loadAgents,
   loadSkills,
-  PACKAGE_ROOT,
   parseFrontmatter,
-} from "../../plugins/pstack/src/resources.js";
+} from "../../plugins/pstack/src/resources.ts";
+import { PACKAGE_ROOT } from "../paths.ts";
 
-async function vendoredFiles() {
+test("the frontmatter reader matches direct YAML parsing on every vendored skill and agent", async () => {
   const skills = (
     await readdir(path.join(PACKAGE_ROOT, "skills"), { withFileTypes: true })
   )
@@ -25,20 +27,17 @@ async function vendoredFiles() {
   const agents = (await readdir(path.join(PACKAGE_ROOT, "agents")))
     .filter((name) => name.endsWith(".md"))
     .map((name) => path.join(PACKAGE_ROOT, "agents", name));
-  return [...skills, ...agents];
-}
-
-test("the frontmatter reader matches a full YAML parser on every vendored skill and agent", async () => {
-  const files = await vendoredFiles();
-  expect(files.length).toBe(63 + 2);
+  const files = [...skills, ...agents];
+  expect(files).toHaveLength(65);
   for (const file of files) {
     const source = await readFile(file, "utf8");
     const block = /^---\n([\s\S]*?)\n---\n/.exec(source);
-    expect(block, file).not.toBeNull();
-    const expected = Bun.YAML.parse(block![1]!) as Record<string, unknown>;
+    if (block?.[1] === undefined)
+      throw new Error(`Missing frontmatter in ${file}`);
+    const expected: unknown = parse(block[1]);
     const { data, body } = parseFrontmatter(source);
-    expect(data, file).toEqual(expected);
-    expect(body, file).toBe(source.slice(block![0].length));
+    expect(data).toEqual(expected);
+    expect(body).toBe(source.slice(block[0].length));
   }
 });
 
@@ -46,12 +45,21 @@ test("folded and literal block scalars keep YAML's chomping", () => {
   const source =
     "---\nfolded: >-\n  one\n  two\n\n  three\nliteral: |\n  keep\n  lines\nquoted: 'it''s'\nlist: [\"a\", \"b\"]\nflag: true\n---\nbody\n";
   const { data, body } = parseFrontmatter(source);
-  expect<unknown>(data).toEqual(Bun.YAML.parse(source.split("---\n")[1]!));
+  expect(data).toEqual({
+    folded: "one two\nthree",
+    literal: "keep\nlines\n",
+    quoted: "it's",
+    list: ["a", "b"],
+    flag: true,
+  });
   expect(body).toBe("body\n");
 });
 
 test("the loaders return every vendored skill and native agent profile", async () => {
-  const [skills, agents] = await Promise.all([loadSkills(), loadAgents()]);
+  const [skills, agents] = await Promise.all([
+    loadSkills(PACKAGE_ROOT),
+    loadAgents(PACKAGE_ROOT),
+  ]);
   expect(skills).toHaveLength(63);
   expect(skills.some((skill) => skill.id === "create-skill")).toBe(true);
   expect(skills.find((skill) => skill.id === "poteto-mode")).toMatchObject({
@@ -72,9 +80,9 @@ test("the loaders return every vendored skill and native agent profile", async (
     "poteto-agent",
   ]);
   for (const { id, config } of agents) {
-    expect(config.mode, id).toBe("subagent");
-    expect(config.model, id).toBeUndefined();
-    expect(config.permissions, id).toContainEqual({
+    expect(config.mode).toBe("subagent");
+    expect(config.model).toBeUndefined();
+    expect(config.permissions).toContainEqual({
       action: "question",
       resource: "*",
       effect: "deny",

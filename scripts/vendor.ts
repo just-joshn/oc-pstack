@@ -1,15 +1,16 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * Vendors the pinned upstream pstack and Cursor Team Kit files into this package.
  *
- *   bun scripts/vendor.ts --fetch            clone the pinned commit, then refresh upstream/snapshot from it
- *   bun scripts/vendor.ts --from <checkout>  refresh upstream/snapshot from a checkout of the pinned commit
- *   bun scripts/vendor.ts                    rebuild the shipped tree from the snapshot and the substitution manifest
+ *   npm run vendor -- --fetch            clone the pinned commit, then refresh upstream/snapshot from it
+ *   npm run vendor -- --from <checkout>  refresh upstream/snapshot from a checkout of the pinned commit
+ *   npm run vendor                       rebuild the shipped tree from the snapshot and the substitution manifest
  *
  * upstream/snapshot holds the exact upstream bytes. Every difference from it is one of the ordered exact-match
  * substitutions in upstream/substitutions.yaml. Any Cursor runtime token left in a shipped file must be covered by an
  * explicit allow entry, so no difference from upstream is silent.
  */
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmod,
@@ -23,8 +24,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
+import { format, resolveConfig } from "prettier";
+import { parse } from "yaml";
 
-export const ROOT = path.resolve(import.meta.dir, "..");
+export const ROOT = path.resolve(import.meta.dirname, "..");
 const REVISIONS = path.join(ROOT, "upstream", "revisions.json");
 const SUBSTITUTIONS = path.join(ROOT, "upstream", "substitutions.yaml");
 const SNAPSHOT = path.join(ROOT, "upstream", "snapshot");
@@ -124,7 +128,7 @@ const encoder = new TextEncoder();
 
 export const blobSha = (bytes: Uint8Array) =>
   createHash("sha1")
-    .update(`blob ${bytes.byteLength}\0`)
+    .update(`blob ${String(bytes.byteLength)}\0`)
     .update(bytes)
     .digest("hex");
 
@@ -175,7 +179,7 @@ function decode(bytes: Uint8Array, source: string) {
 function lineAndColumn(text: string, index: number) {
   const before = text.slice(0, index);
   const line = before.split("\n").length;
-  return `${line}:${index - before.lastIndexOf("\n")}`;
+  return `${String(line)}:${String(index - before.lastIndexOf("\n"))}`;
 }
 
 function mask(text: string, match: string) {
@@ -196,7 +200,7 @@ export function applyRules(
     const found = occurrences(current, find);
     if (found !== rule.count) {
       problems.push(
-        `${source}: rule ${rule.id} expected ${rule.count} match(es), found ${found}`,
+        `${source}: rule ${rule.id} expected ${String(rule.count)} match(es), found ${String(found)}`,
       );
       continue;
     }
@@ -244,7 +248,7 @@ export function scan(
     const found = occurrences(masked, match);
     if (found !== allow.count)
       problems.push(
-        `${destination}: allow entry ${JSON.stringify(match)} expected ${allow.count}, found ${found}`,
+        `${destination}: allow entry ${JSON.stringify(match)} expected ${String(allow.count)}, found ${String(found)}`,
       );
     if (
       !compiled.some(({ regex }) =>
@@ -273,7 +277,7 @@ export async function loadRevisions(): Promise<Revisions> {
 }
 
 export async function loadSubstitutions(): Promise<Substitutions> {
-  return Bun.YAML.parse(await readFile(SUBSTITUTIONS, "utf8")) as Substitutions;
+  return parse(await readFile(SUBSTITUTIONS, "utf8")) as Substitutions;
 }
 
 export async function build(
@@ -359,15 +363,13 @@ export async function build(
   return { outputs, files, problems };
 }
 
-async function run(command: string[], cwd = ROOT) {
-  const child = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0)
-    throw new Error(`${command.join(" ")} failed (${code}): ${stderr.trim()}`);
+const exec = promisify(execFile);
+
+async function run([command, ...args]: [string, ...string[]], cwd = ROOT) {
+  const { stdout } = await exec(command, args, {
+    cwd,
+    maxBuffer: 16 * 1024 * 1024,
+  });
   return stdout;
 }
 
@@ -583,7 +585,7 @@ async function main(argv: string[]) {
         ? await snapshotFrom(path.resolve(argv[from + 1] ?? "."), revisions)
         : await fetchPinned(revisions);
     console.log(
-      `snapshot: ${count} upstream files at ${revisions.upstream.commit}`,
+      `snapshot: ${String(count)} upstream files at ${revisions.upstream.commit}`,
     );
   }
   const substitutions = await loadSubstitutions();
@@ -591,16 +593,23 @@ async function main(argv: string[]) {
   revisions.files = result.files;
   if (result.problems.length > 0) {
     for (const problem of result.problems) console.error(problem);
-    console.error(`${result.problems.length} problem(s)`);
+    console.error(`${String(result.problems.length)} problem(s)`);
     process.exit(1);
   }
   const counts = { verbatim: 0, adapted: 0, excluded: 0 };
   for (const file of result.files) counts[file.disposition!]++;
   const removed = await writeTree(result, previous);
-  await writeFile(REVISIONS, `${JSON.stringify(revisions, null, 2)}\n`);
-  console.log(`wrote ${result.outputs.size} files (${removed} stale removed)`);
+  const settings = await resolveConfig(REVISIONS, { editorconfig: true });
+  const updated = await format(JSON.stringify(revisions), {
+    ...settings,
+    filepath: REVISIONS,
+  });
+  await writeFile(REVISIONS, updated);
   console.log(
-    `built: ${counts.verbatim} verbatim, ${counts.adapted} adapted, ${counts.excluded} excluded, ${substitutions.rules.length} substitutions`,
+    `wrote ${String(result.outputs.size)} files (${String(removed)} stale removed)`,
+  );
+  console.log(
+    `built: ${String(counts.verbatim)} verbatim, ${String(counts.adapted)} adapted, ${String(counts.excluded)} excluded, ${String(substitutions.rules.length)} substitutions`,
   );
 }
 

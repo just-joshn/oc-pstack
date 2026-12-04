@@ -1,11 +1,12 @@
-import { expect, test } from "bun:test";
+import { test } from "node:test";
+import { expect } from "expect";
 import {
   boot,
   keys,
   RunStore,
   type WorkerRecord,
-} from "../../plugins/pstack/src/run-state.js";
-import { fakeCtx, MemoryStorage } from "./fakes.js";
+} from "../../plugins/pstack/src/run-state.ts";
+import { fakeCtx, MemoryStorage } from "./fakes.ts";
 
 const worker = (
   runID: string,
@@ -69,9 +70,7 @@ test("a session's run is found through its mode, its worker record, its metadata
     "ses_grandchild",
     "ses_marked",
   ])
-    expect((await store.runForSession(ctx, sessionID))?.id, sessionID).toBe(
-      run.id,
-    );
+    expect((await store.runForSession(ctx, sessionID))?.id).toBe(run.id);
   expect(await store.runForSession(ctx, "ses_stranger")).toBeUndefined();
   expect(await store.runForSession(ctx, "ses_gone")).toBeUndefined();
   expect(

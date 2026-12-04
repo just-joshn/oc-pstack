@@ -157,7 +157,7 @@ chart it comes from.
 | Forge / watcher              | `watch-pr`'s sources, `package.json`, `bun.lock` and `tsconfig.json` are byte-identical to the pinned revision. `references/watch-pr.md` documents its flags, defaults, verdicts and exit codes.                                                                                                                                                                                                                                                                                                                                    |
 | Benny                        | Dormant pack; not registered as skills. The gates are unchanged; the plugin entry is the local package path.                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
-### Verification for this revision
+### Verification before the npm migration
 
 - `bun test test/unit`: 168 pass, including `flowcharts.test.ts` (all 42 charts verbatim and in order, layout,
   skills, commands, agents, configuration example, default models) and `worktree-audit.test.ts`.

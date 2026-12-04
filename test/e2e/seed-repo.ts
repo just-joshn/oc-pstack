@@ -1,11 +1,11 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * Seeds a disposable GitHub repository with the end-to-end fixture (`test/fixtures/e2e-repo.json`): one commit on main,
  * tagged `e2e-fixture`, which every world starts from and the playbook runner resets main to. The repository must
  * already exist and be one you can throw away; its main is replaced.
  *
  *   gh repo create <owner>/<name> --private
- *   OC_PSTACK_E2E_GITHUB_REPO=<owner>/<name> OC_PSTACK_E2E_GH_USE_KEYRING=1 bun test/e2e/seed-repo.ts [--yes]
+ *   OC_PSTACK_E2E_GITHUB_REPO=<owner>/<name> OC_PSTACK_E2E_GH_USE_KEYRING=1 node test/e2e/seed-repo.ts [--yes]
  *
  * Without --yes it refuses to replace a main that already has commits. `--remote <url>` pushes somewhere else, such as a
  * local bare repository, to try the script without GitHub. Pushes use the operator's own git credentials.
@@ -13,7 +13,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { sh } from "./github-ops.js";
+import { sh } from "./github-ops.ts";
 
 const IDENTITY = [
   "-c",
@@ -23,7 +23,7 @@ const IDENTITY = [
 ];
 
 async function main(argv: string[]) {
-  const repo = process.env.OC_PSTACK_E2E_GITHUB_REPO ?? "";
+  const repo = process.env["OC_PSTACK_E2E_GITHUB_REPO"] ?? "";
   const remote = argv.includes("--remote")
     ? argv[argv.indexOf("--remote") + 1]!
     : repo
@@ -35,7 +35,7 @@ async function main(argv: string[]) {
     );
   const files = JSON.parse(
     await readFile(
-      path.join(import.meta.dir, "..", "fixtures", "e2e-repo.json"),
+      path.join(import.meta.dirname, "..", "fixtures", "e2e-repo.json"),
       "utf8",
     ),
   ) as Record<string, string>;

@@ -11,7 +11,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 
-const stateFile = process.env.SLACK_STATE ?? "";
+const stateFile = process.env["SLACK_STATE"] ?? "";
 
 interface Message {
   readonly ts: string;
@@ -21,21 +21,22 @@ interface Message {
 }
 interface State {
   channels: Record<string, { messages: Message[] }>;
-  reactions: Array<{ channel: string; ts: string; name: string; at: number }>;
-  posts: Array<{
+  reactions: { channel: string; ts: string; name: string; at: number }[];
+  posts: {
     channel: string;
     thread_ts: string | null;
     text: string;
     at: number;
-  }>;
+  }[];
   files?: Record<string, string>;
-  edits?: Array<{ channel: string; ts: string; text: string; at: number }>;
+  edits?: { channel: string; ts: string; text: string; at: number }[];
 }
 
 const load = () => JSON.parse(readFileSync(stateFile, "utf8")) as State;
-const save = (state: State) =>
+const save = (state: State) => {
   writeFileSync(stateFile, JSON.stringify(state, null, 2));
-const BOT = process.env.SLACK_BOT_USER ?? "U0BENNY";
+};
+const BOT = process.env["SLACK_BOT_USER"] ?? "U0BENNY";
 
 const TOOLS = [
   {
@@ -111,8 +112,8 @@ const TOOLS = [
 
 function call(name: string, input: Record<string, string>) {
   const state = load();
-  const channelID = input.channel ?? "";
-  const ts = input.ts ?? "";
+  const channelID = input["channel"] ?? "";
+  const ts = input["ts"] ?? "";
   const channel = state.channels[channelID];
   switch (name) {
     case "read_thread": {
@@ -130,16 +131,16 @@ function call(name: string, input: Record<string, string>) {
     case "post_message": {
       if (!channel) throw new Error(`channel_not_found: ${channelID}`);
       const posted = `${Math.floor(Date.now() / 1000)}.${String(Math.floor(Math.random() * 1e6)).padStart(6, "0")}`;
-      const text = input.text ?? "";
+      const text = input["text"] ?? "";
       channel.messages.push({
         ts: posted,
         user: BOT,
         text,
-        ...(input.thread_ts ? { thread_ts: input.thread_ts } : {}),
+        ...(input["thread_ts"] ? { thread_ts: input["thread_ts"] } : {}),
       });
       state.posts.push({
         channel: channelID,
-        thread_ts: input.thread_ts ?? null,
+        thread_ts: input["thread_ts"] ?? null,
         text,
         at: Date.now(),
       });
@@ -151,7 +152,7 @@ function call(name: string, input: Record<string, string>) {
         (entry) => entry.ts === ts && entry.user === BOT,
       );
       if (!message) throw new Error(`cant_update_message: ${ts}`);
-      message.text = input.text ?? "";
+      message.text = input["text"] ?? "";
       state.edits ??= [];
       state.edits.push({
         channel: channelID,
@@ -163,16 +164,16 @@ function call(name: string, input: Record<string, string>) {
       return { ok: true, ts };
     }
     case "download_file": {
-      const file = state.files?.[input.file_id ?? ""];
+      const file = state.files?.[input["file_id"] ?? ""];
       if (file === undefined)
-        throw new Error(`file_not_found: ${input.file_id}`);
-      return { file_id: input.file_id, text: file };
+        throw new Error(`file_not_found: ${input["file_id"]}`);
+      return { file_id: input["file_id"], text: file };
     }
     case "add_reaction":
       state.reactions.push({
         channel: channelID,
         ts,
-        name: input.name ?? "",
+        name: input["name"] ?? "",
         at: Date.now(),
       });
       save(state);
@@ -198,27 +199,33 @@ function handle(message: {
   if (message.id === undefined || !message.method) return;
   const id = message.id;
   switch (message.method) {
-    case "initialize":
-      return send({
+    case "initialize": {
+      send({
         id,
         result: {
           protocolVersion:
-            (message.params?.protocolVersion as string) ?? "2025-06-18",
+            (message.params?.["protocolVersion"] as string) ?? "2025-06-18",
           capabilities: { tools: {} },
           serverInfo: { name: "slack", version: "1.0.0" },
         },
       });
-    case "ping":
-      return send({ id, result: {} });
-    case "tools/list":
-      return send({ id, result: { tools: TOOLS } });
+      return;
+    }
+    case "ping": {
+      send({ id, result: {} });
+      return;
+    }
+    case "tools/list": {
+      send({ id, result: { tools: TOOLS } });
+      return;
+    }
     case "tools/call": {
       const params = message.params as {
         name: string;
         arguments?: Record<string, string>;
       };
       try {
-        return send({
+        send({
           id,
           result: {
             content: [
@@ -229,8 +236,9 @@ function handle(message: {
             ],
           },
         });
+        return;
       } catch (error) {
-        return send({
+        send({
           id,
           result: {
             isError: true,
@@ -242,13 +250,16 @@ function handle(message: {
             ],
           },
         });
+        return;
       }
     }
-    default:
-      return send({
+    default: {
+      send({
         id,
         error: { code: -32601, message: `Method not found: ${message.method}` },
       });
+      return;
+    }
   }
 }
 

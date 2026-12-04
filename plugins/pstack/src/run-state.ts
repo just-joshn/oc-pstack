@@ -17,7 +17,7 @@ import { isSessionNotFoundError } from "@opencode/client";
 import type { Plugin } from "@opencode/plugin";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
 import { Schema } from "effect";
-import { UPSTREAM_REVISION } from "./rpc.js";
+import { UPSTREAM_REVISION } from "./rpc.ts";
 
 export type Ctx = Plugin.Context;
 
@@ -27,7 +27,7 @@ export type Ctx = Plugin.Context;
  * without a restart. The process ID and the process start time do not.
  */
 export const boot = () =>
-  `${process.pid}-${Math.round(performance.timeOrigin)}`;
+  `${String(process.pid)}-${String(Math.round(performance.timeOrigin))}`;
 
 export type Mode = "one-shot" | "persistent";
 
@@ -208,22 +208,27 @@ export async function getSessionIfFound(ctx: Ctx, sessionID: string) {
 
 export function workerScope(metadata: Record<string, unknown> | undefined) {
   const marker = metadata?.["pstack"];
-  if (!isRecord(marker) || typeof marker.parentID !== "string")
+  if (!isRecord(marker) || typeof marker["parentID"] !== "string")
     return undefined;
-  const depth = typeof marker.depth === "number" ? marker.depth : undefined;
+  const depth =
+    typeof marker["depth"] === "number" ? marker["depth"] : undefined;
   const remote =
-    typeof marker.remote === "boolean" ? marker.remote : depth !== undefined;
+    typeof marker["remote"] === "boolean"
+      ? marker["remote"]
+      : depth !== undefined;
   return {
-    parentID: marker.parentID,
-    ...(typeof marker.runID === "string" ? { runID: marker.runID } : {}),
-    ...(typeof marker.ownerID === "string" ? { ownerID: marker.ownerID } : {}),
-    ...(typeof marker.directory === "string"
-      ? { directory: marker.directory }
+    parentID: marker["parentID"],
+    ...(typeof marker["runID"] === "string" ? { runID: marker["runID"] } : {}),
+    ...(typeof marker["ownerID"] === "string"
+      ? { ownerID: marker["ownerID"] }
+      : {}),
+    ...(typeof marker["directory"] === "string"
+      ? { directory: marker["directory"] }
       : {}),
     ...(depth !== undefined ? { depth } : {}),
     remote,
-    readOnly: marker.readOnly === true,
-    held: marker.held === true,
+    readOnly: marker["readOnly"] === true,
+    held: marker["held"] === true,
   };
 }
 
@@ -238,12 +243,13 @@ export async function workerBoundary(
   let current = session;
   for (let depth = 0; current && depth < 64; depth++) {
     const marker = workerScope(current.metadata);
-    const local = marker?.remote
-      ? {
-          ...marker,
-          held: (await store.workerHold(current.id))?.held ?? marker.held,
-        }
-      : marker;
+    const local =
+      marker?.remote === true
+        ? {
+            ...marker,
+            held: (await store.workerHold(current.id))?.held ?? marker.held,
+          }
+        : marker;
     if (local) {
       const directory = scope?.directory ?? local.directory;
       scope = scope
@@ -256,8 +262,14 @@ export async function workerBoundary(
         : local;
     }
     const parentID: string | undefined =
-      current.parentID ?? (local?.remote ? undefined : local?.parentID);
-    if (!parentID || parentID === current.id) break;
+      current.parentID ??
+      (local?.remote === true ? undefined : local?.parentID);
+    if (
+      typeof parentID !== "string" ||
+      parentID === "" ||
+      parentID === current.id
+    )
+      break;
     current = await getSessionIfFound(ctx, parentID);
   }
   return scope;
@@ -286,7 +298,11 @@ export class RunStore {
   >();
   private workerScan: Promise<void> | undefined;
 
-  constructor(private readonly storage: Storage) {}
+  private readonly storage: Storage;
+
+  constructor(storage: Storage) {
+    this.storage = storage;
+  }
 
   private async read<T>(key: string): Promise<T | undefined> {
     const value = await this.storage.get(key);
@@ -297,14 +313,14 @@ export class RunStore {
     return this.storage.set(key, toJson(value));
   }
 
-  async scan<T>(prefix: string): Promise<Array<{ key: string; value: T }>> {
-    const entries: Array<{ key: string; value: T }> = [];
+  async scan<T>(prefix: string): Promise<{ key: string; value: T }[]> {
+    const entries: { key: string; value: T }[] = [];
     let after: string | undefined;
     do {
       const page = await this.storage.scan({
         prefix,
         limit: 200,
-        ...(after ? { after } : {}),
+        ...(typeof after === "string" && after !== "" ? { after } : {}),
       });
       for (const entry of page.entries)
         if (isRecord(entry.value))
@@ -393,7 +409,10 @@ export class RunStore {
   ensureRun(sessionID: string) {
     return this.withModeChange(sessionID, async () => {
       const mode = await this.getMode(sessionID);
-      const existing = mode?.runID ? await this.getRun(mode.runID) : undefined;
+      const existing =
+        typeof mode?.runID === "string" && mode?.runID !== ""
+          ? await this.getRun(mode.runID)
+          : undefined;
       if (existing && OPEN_STATUSES.has(existing.status)) return existing;
       const run = await this.createRun(sessionID);
       await this.putMode(sessionID, {
@@ -456,7 +475,7 @@ export class RunStore {
     let current: string | undefined = sessionID;
     for (let depth = 0; current !== undefined && depth < 16; depth++) {
       const mode = await this.getMode(current);
-      if (mode?.runID) {
+      if (typeof mode?.runID === "string" && mode?.runID !== "") {
         const run = await this.getRun(mode.runID);
         if (run) return run;
       }
@@ -467,8 +486,8 @@ export class RunStore {
         current,
       );
       const marker = session?.metadata?.["pstack"];
-      if (isRecord(marker) && typeof marker.runID === "string") {
-        const run = await this.getRun(marker.runID);
+      if (isRecord(marker) && typeof marker["runID"] === "string") {
+        const run = await this.getRun(marker["runID"]);
         if (run) return run;
       }
       current = session?.parentID ?? undefined;
@@ -596,7 +615,7 @@ export class RunStore {
         )
       )
         throw new Error(
-          `This run already has an armed ${automation.trigger}. Disarm it before replacing it.`,
+          `This run already has an armed ${String(automation.trigger)}. Disarm it before replacing it.`,
         );
       await this.putAutomation(runID, automation);
     });
@@ -789,9 +808,7 @@ export interface RunHooks {
     input: RunInput,
     context: ToolContext,
   ) => Promise<{ content: string; metadata: { automationID: string } }>;
-  readonly auditWorkers: (
-    run: RunRecord,
-  ) => Promise<{
+  readonly auditWorkers: (run: RunRecord) => Promise<{
     descendants: readonly WorkerRecord[];
     unreachable: readonly string[];
   }>;
@@ -827,8 +844,8 @@ export function reportedProgress(
       typeof value[field] === "string" ? [[field, value[field]]] : [],
     ),
   );
-  const receipts = Array.isArray(value.receipts)
-    ? value.receipts.filter(
+  const receipts = Array.isArray(value["receipts"])
+    ? value["receipts"].filter(
         (receipt): receipt is string => typeof receipt === "string",
       )
     : [];
@@ -849,11 +866,11 @@ function pick<K extends string>(
 
 export function describeRun(run: RunRecord) {
   return [
-    `Run ${run.id} (${run.status}${run.reason ? `: ${run.reason}` : ""}), owned by session ${run.sessionID}`,
+    `Run ${run.id} (${run.status}${typeof run.reason === "string" && run.reason !== "" ? `: ${run.reason}` : ""}), owned by session ${run.sessionID}`,
     ...RUN_FIELDS.flatMap((field) =>
-      run[field] ? [`${field}: ${run[field]}`] : [],
+      (run[field] ?? "") !== "" ? [`${field}: ${String(run[field])}`] : [],
     ),
-    `idle continuation: ${run.wake.idle ? "armed" : "off"}, round ${run.wake.round}${run.wake.quiet ? ` (quiet: ${run.wake.quiet})` : ""}`,
+    `idle continuation: ${run.wake.idle ? "armed" : "off"}, round ${String(run.wake.round)}${typeof run.wake.quiet === "string" && run.wake.quiet !== "" ? ` (quiet: ${run.wake.quiet})` : ""}`,
   ].join("\n");
 }
 
@@ -886,7 +903,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       (current) => ({
         ...current,
         status,
-        ...(reason ? { reason } : {}),
+        ...(typeof reason === "string" && reason !== "" ? { reason } : {}),
         wake: { ...current.wake, idle: false },
       }),
       run,
@@ -958,15 +975,18 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
     const scope = workerScope(session?.metadata);
     if (
       session &&
-      scope?.remote &&
-      scope.runID &&
+      scope?.remote === true &&
+      typeof scope.runID === "string" &&
+      scope.runID !== "" &&
       (input.run === undefined || scope.runID === input.run)
     ) {
       const progress = reportedProgress(session.metadata);
       const receipts = [
         ...new Set([
           ...(progress.receipts ?? []),
-          ...(input.receipt ? [input.receipt] : []),
+          ...(typeof input.receipt === "string" && input.receipt !== ""
+            ? [input.receipt]
+            : []),
         ]),
       ];
       const update = { ...progress, ...pick(input, WORKER_FIELDS), receipts };
@@ -978,12 +998,13 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
         content: `Recorded for remote worker ${session.id} in run ${scope.runID}: ${JSON.stringify(update)}`,
       };
     }
-    const run = input.run
-      ? await store.getRun(input.run)
-      : await store.runForSession(ctx, context.sessionID);
+    const run =
+      typeof input.run === "string" && input.run !== ""
+        ? await store.getRun(input.run)
+        : await store.runForSession(ctx, context.sessionID);
     if (!run)
       throw new Error(
-        input.run
+        typeof input.run === "string" && input.run !== ""
           ? `No pstack run ${input.run}.`
           : "No pstack run in this session. Start one with action start.",
       );
@@ -1012,7 +1033,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
         const next = await store.updateWorker(run.id, worker.id, (current) => ({
           ...current,
           ...pick(input, WORKER_FIELDS),
-          ...(input.receipt
+          ...(typeof input.receipt === "string" && input.receipt !== ""
             ? {
                 receipts: [
                   ...new Set([...(current.receipts ?? []), input.receipt]),
@@ -1040,7 +1061,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           `workers: ${allWorkers.length === 0 ? "none" : ""}`,
           ...allWorkers.map(
             (entry) =>
-              `- ${entry.id} ${entry.agent} "${entry.description}" ${entry.state}${entry.reason ? ` (${entry.reason})` : ""}, ${entry.placement}${entry.host ? ` on ${entry.host.name}` : ""}, parent ${entry.parentID}${entry.model ? `, ${entry.model}` : ""}${entry.role ? `, role ${entry.role}` : ""}${entry.directory ? `, ${entry.directory}` : ""}${entry.branch ? `, branch ${entry.branch}` : ""}${entry.sha ? ` at ${entry.sha}` : ""}${entry.deadline ? `, deadline ${new Date(entry.deadline).toISOString()}` : ""}${entry.phase ? `, phase ${entry.phase}` : ""}${entry.checkpoint ? `, checkpoint ${entry.checkpoint}` : ""}${entry.trail ? `, trail ${entry.trail}` : ""}, updated ${new Date(entry.updated).toISOString()}`,
+              `- ${entry.id} ${entry.agent} "${entry.description}" ${entry.state}${typeof entry.reason === "string" && entry.reason !== "" ? ` (${entry.reason})` : ""}, ${entry.placement}${entry.host ? ` on ${entry.host.name}` : ""}, parent ${entry.parentID}${typeof entry.model === "string" && entry.model !== "" ? `, ${entry.model}` : ""}${typeof entry.role === "string" && entry.role !== "" ? `, role ${entry.role}` : ""}${typeof entry.directory === "string" && entry.directory !== "" ? `, ${entry.directory}` : ""}${typeof entry.branch === "string" && entry.branch !== "" ? `, branch ${entry.branch}` : ""}${typeof entry.sha === "string" && entry.sha !== "" ? ` at ${entry.sha}` : ""}${entry.deadline ? `, deadline ${new Date(entry.deadline).toISOString()}` : ""}${typeof entry.phase === "string" && entry.phase !== "" ? `, phase ${entry.phase}` : ""}${typeof entry.checkpoint === "string" && entry.checkpoint !== "" ? `, checkpoint ${entry.checkpoint}` : ""}${typeof entry.trail === "string" && entry.trail !== "" ? `, trail ${entry.trail}` : ""}, updated ${new Date(entry.updated).toISOString()}`,
           ),
           ...allWorkers.flatMap((entry) =>
             (entry.receipts ?? []).map(
@@ -1055,7 +1076,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           `automations: ${automations.length === 0 ? "none" : ""}`,
           ...automations.map(
             (entry) =>
-              `- ${entry.id} ${entry.state}: ${entry.purpose}${entry.reason ? ` (${entry.reason})` : ""}`,
+              `- ${entry.id} ${entry.state}: ${entry.purpose}${typeof entry.reason === "string" && entry.reason !== "" ? ` (${entry.reason})` : ""}`,
           ),
           `verdicts: ${verdicts.length === 0 ? "none" : ""}`,
           ...verdicts.map(
@@ -1091,16 +1112,16 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
       case "schedule": {
         if (!owner || run.status !== "active")
           throw new Error("Only the active run's owner can schedule a wake.");
-        if (!input.trigger || !input.purpose?.trim())
+        if (!input.trigger || (input.purpose?.trim() ?? "") === "")
           throw new Error("schedule needs a trigger and a purpose.");
         return hooks.schedule(run, input, context);
       }
       case "automation": {
         if (!owner)
           throw new Error("Only the run's owner can record or disarm a wake.");
-        if (!input.automation)
+        if (typeof input.automation !== "string" || input.automation === "")
           throw new Error("automation needs the automation ID.");
-        if (input.disarm) {
+        if (input.disarm === true) {
           await hooks.disarmAutomation(
             run,
             input.automation,
@@ -1127,11 +1148,15 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
             "The run's owner records independent verdicts from the workers' evidence.",
           );
         if (
-          !input.patch ||
-          !input.head ||
-          !input.verifier ||
+          typeof input.patch !== "string" ||
+          input.patch === "" ||
+          typeof input.head !== "string" ||
+          input.head === "" ||
+          typeof input.verifier !== "string" ||
+          input.verifier === "" ||
           !input.result ||
-          !input.evidence
+          typeof input.evidence !== "string" ||
+          input.evidence === ""
         )
           throw new Error(
             "verdict needs patch, head, verifier, result and evidence.",
@@ -1173,7 +1198,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           );
         if (
           (input.action === "complete" || input.action === "block") &&
-          !input.reason
+          (typeof input.reason !== "string" || input.reason === "")
         )
           throw new Error(
             input.action === "complete"

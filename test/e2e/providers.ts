@@ -4,20 +4,20 @@ import {
   catalogFrom,
   formatRef,
   type ModelRef,
-} from "../../plugins/pstack/src/models.js";
-import { at, startServer } from "../integration/harness.js";
+} from "../../plugins/pstack/src/models.ts";
+import { at, startServer } from "../integration/harness.ts";
 import {
   listed,
   probeText,
   verifyServerVersion,
   warmLocation,
-} from "./model.js";
-import type { ProviderWire } from "./provider-probe/index.js";
+} from "./model.ts";
+import type { ProviderWire } from "./provider-probe/index.ts";
 
 const groups = [
   {
     id: "anthropic",
-    credential: () => process.env.ANTHROPIC_API_KEY,
+    credential: () => process.env["ANTHROPIC_API_KEY"],
     credentialName: "ANTHROPIC_API_KEY",
     targets: [
       { id: "claude-fable-5-2", variant: "high" },
@@ -37,16 +37,17 @@ const groups = [
   {
     id: "google",
     credential: () =>
-      process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+      process.env["GEMINI_API_KEY"] ??
+      process.env["GOOGLE_GENERATIVE_AI_API_KEY"],
     credentialName: "GEMINI_API_KEY",
     targets: [{ id: "gemini-4-neon", variant: "xhigh" }],
   },
-] satisfies ReadonlyArray<{
+] satisfies readonly {
   id: string;
   credential: () => string | undefined;
   credentialName: string;
-  targets: ReadonlyArray<{ id: string; variant: string; fastOf?: string }>;
-}>;
+  targets: readonly { id: string; variant: string; fastOf?: string }[];
+}[];
 
 async function wire(serverRoot: string, ref: ModelRef) {
   const content = await readFile(
@@ -69,7 +70,7 @@ async function runGroup(group: (typeof groups)[number], catalogOnly: boolean) {
   const key = catalogOnly ? undefined : group.credential();
   const server = await startServer({
     model: `${group.id}/${group.targets[0]!.id}`,
-    plugin: path.join(import.meta.dir, "provider-probe"),
+    plugin: path.join(import.meta.dirname, "provider-probe"),
     // With no credential, inspect the public definitions without trying to use them. Configuring a provider, even with
     // an empty entry, enables it.
     ...(key ? {} : { config: { providers: { [group.id]: {} } } }),
@@ -178,7 +179,7 @@ async function runGroup(group: (typeof groups)[number], catalogOnly: boolean) {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.some((arg) => arg !== "--catalog-only"))
-    throw new Error("Usage: bun run test:e2e:providers [--catalog-only]");
+    throw new Error("Usage: npm run test:e2e:providers -- [--catalog-only]");
   const catalogOnly = args.includes("--catalog-only");
   const reports = (
     await Promise.all(groups.map((group) => runGroup(group, catalogOnly)))

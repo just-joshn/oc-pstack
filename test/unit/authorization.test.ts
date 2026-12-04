@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { test } from "node:test";
+import { expect } from "expect";
 import {
   mkdir,
   mkdtemp,
@@ -15,12 +16,12 @@ import {
   GRANT_ACTION,
   type PermissionEvaluation,
   UNCHECKED_WRITE_ACTIONS,
-} from "../../plugins/pstack/src/authorization.js";
+} from "../../plugins/pstack/src/authorization.ts";
 import {
   RunStore,
   type RunStatus,
-} from "../../plugins/pstack/src/run-state.js";
-import { fakeCtx, MemoryStorage } from "./fakes.js";
+} from "../../plugins/pstack/src/run-state.ts";
+import { fakeCtx, MemoryStorage } from "./fakes.ts";
 
 async function setup(status: RunStatus = "active") {
   const storage = new MemoryStorage();
@@ -118,7 +119,7 @@ for (const status of ["held", "stopped"] as const)
       "github_create_pull_request",
     ]) {
       const result = await decide(authorization, "ses_worker", action);
-      expect(result.effect, action).toBe("deny");
+      expect(result.effect).toBe("deny");
       expect(result.message).toBe(
         `pstack run ${run.id} is ${status}: zero writes until the operator releases it. Report where you stand and keep your brief.`,
       );
@@ -131,15 +132,13 @@ for (const status of ["held", "stopped"] as const)
       "todowrite",
       "pstack_run",
     ])
-      expect(
-        (await decide(authorization, "ses_worker", action)).effect,
-        action,
-      ).toBe("allow");
+      expect((await decide(authorization, "ses_worker", action)).effect).toBe(
+        "allow",
+      );
     for (const action of ["edit", "shell", "pstack_spawn"])
-      expect(
-        (await decide(authorization, "ses_owner", action)).effect,
-        action,
-      ).toBe("allow");
+      expect((await decide(authorization, "ses_owner", action)).effect).toBe(
+        "allow",
+      );
   });
 
 test("an active or paused run leaves every worker rule alone, and a session outside any run is untouched", async () => {

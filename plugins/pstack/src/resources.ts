@@ -13,8 +13,8 @@ import { Model, Skill } from "@opencode/plugin";
 import { ConfigAgent } from "@opencode/schema/config/agent";
 import { Schema } from "effect";
 import { parse } from "yaml";
-import { formatRef, type ModelRef } from "./models.js";
-import { type Ctx, isRecord } from "./run-state.js";
+import { formatRef, type ModelRef } from "./models.ts";
+import { type Ctx, isRecord } from "./run-state.ts";
 
 export const PACKAGE_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -32,8 +32,8 @@ export function parseFrontmatter(text: string): {
 } {
   const block =
     /^\uFEFF?---[ \t]*\r?\n((?:[\s\S]*?\r?\n)?)---[ \t]*(?:\r?\n|$)/.exec(text);
-  if (!block) return { data: {}, body: text };
-  const data: unknown = parse(block[1]!);
+  if (block?.[1] === undefined) return { data: {}, body: text };
+  const data: unknown = parse(block[1]);
   if (data !== null && !isRecord(data))
     throw new Error("Markdown frontmatter must be a YAML mapping");
   return { data: data ?? {}, body: text.slice(block[0].length) };
@@ -70,11 +70,9 @@ export async function loadSkills(root = PACKAGE_ROOT): Promise<Skill.Info[]> {
     )
     .toSorted((a, b) => a.name.localeCompare(b.name))) {
     const file = path.join(directory, entry.name, "SKILL.md");
-    const source = await readFile(file, "utf8").catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-      },
-    );
+    const source = await readFile(file, "utf8").catch((error: unknown) => {
+      if (!isRecord(error) || error["code"] !== "ENOENT") throw error;
+    });
     if (source === undefined) continue;
     const { data, body } = parseFrontmatter(source);
     const { name, description, metadata } = data;
@@ -89,7 +87,9 @@ export async function loadSkills(root = PACKAGE_ROOT): Promise<Skill.Info[]> {
       (isRecord(metadata)
         ? skillBoolean(metadata["opencode/autoinvoke"])
         : undefined) ??
-      (skillBoolean(data["disable-model-invocation"]) ? false : undefined);
+      (skillBoolean(data["disable-model-invocation"]) === true
+        ? false
+        : undefined);
     skills.push({
       id: Skill.ID.make(entry.name),
       name: Skill.Name.make(name ?? entry.name),
@@ -116,7 +116,9 @@ export async function loadAgents(
     const file = path.join(directory, entry.name);
     const { data, body } = parseFrontmatter(await readFile(file, "utf8"));
     const id =
-      typeof data.name === "string" ? data.name : path.basename(file, ".md");
+      typeof data["name"] === "string"
+        ? data["name"]
+        : path.basename(file, ".md");
     agents.push({ id, config: decodeAgent({ ...data, system: body.trim() }) });
   }
   return agents;
@@ -150,7 +152,7 @@ export function registerAgents(
     for (const agent of agents) {
       const { disabled, permissions, model, request, ...settings } =
         agent.config;
-      if (disabled || editor.get(agent.id)) continue;
+      if (disabled === true || editor.get(agent.id)) continue;
       const selected =
         modelFor(agent) ??
         (model && {
@@ -197,7 +199,9 @@ export async function registerCommands(
     for (const spec of owned)
       editor.add({
         name: spec.name,
-        ...(spec.description ? { description: spec.description } : {}),
+        ...(typeof spec.description === "string" && spec.description !== ""
+          ? { description: spec.description }
+          : {}),
         execute: spec.execute,
       });
   });
@@ -219,7 +223,10 @@ export async function findCollisions(
   },
   directory?: string,
 ): Promise<Collisions> {
-  const at = directory ? { location: { directory } } : undefined;
+  const at =
+    typeof directory === "string" && directory !== ""
+      ? { location: { directory } }
+      : undefined;
   const [skills, agents, commands] = await Promise.all([
     ctx.skill.list(at),
     ctx.agent.list(at),
@@ -363,9 +370,12 @@ export async function loadCommandFiles(
     .toSorted((a, b) => a.name.localeCompare(b.name))) {
     const file = path.join(directory, entry.name);
     const { data } = parseFrontmatter(await readFile(file, "utf8"));
-    if (typeof data.skill !== "string")
+    if (typeof data["skill"] !== "string")
       throw new Error(`${file}: a command file names its skill`);
-    files.push({ name: path.basename(entry.name, ".md"), skill: data.skill });
+    files.push({
+      name: path.basename(entry.name, ".md"),
+      skill: data["skill"],
+    });
   }
   return files;
 }
@@ -373,7 +383,7 @@ export async function loadCommandFiles(
 export function skillCommand(ctx: Ctx, skill: Skill.Info): CommandSpec {
   return {
     name: skill.id,
-    ...(skill.description
+    ...(typeof skill.description === "string" && skill.description !== ""
       ? { description: skill.description.split("\n")[0]!.slice(0, 160) }
       : {}),
     execute: async (input) => {

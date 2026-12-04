@@ -1,6 +1,6 @@
 import { appendFile } from "node:fs/promises";
 import { Plugin } from "@opencode/plugin";
-import { formatRef } from "../../../plugins/pstack/src/models.js";
+import { formatRef } from "../../../plugins/pstack/src/models.ts";
 
 export type ProviderWire =
   | {
@@ -34,7 +34,7 @@ function speeds(payload: string): string[] {
 export default Plugin.define({
   id: "oc-pstack-provider-probe",
   async setup(ctx) {
-    const file = process.env.OC_PSTACK_E2E_PROVIDER_WIRE;
+    const file = process.env["OC_PSTACK_E2E_PROVIDER_WIRE"];
     if (!file)
       throw new Error("Provider probe is missing its private wire log path.");
     const save = (entry: ProviderWire) =>

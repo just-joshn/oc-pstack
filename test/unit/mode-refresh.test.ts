@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
-import { ModeController, MODELS_ENTRY } from "../../plugins/pstack/src/mode.js";
-import { RunStore, type Ctx } from "../../plugins/pstack/src/run-state.js";
-import { MemoryStorage } from "./fakes.js";
+import { test } from "node:test";
+import { expect } from "expect";
+import { ModeController, MODELS_ENTRY } from "../../plugins/pstack/src/mode.ts";
+import { RunStore, type Ctx } from "../../plugins/pstack/src/run-state.ts";
+import { MemoryStorage } from "./fakes.ts";
 
 const sessionNotFound = (sessionID: string) =>
   Object.assign(new Error(`Session not found: ${sessionID}`), {
@@ -46,7 +47,7 @@ function setupMode(
 }
 
 test("refreshModelsEntries retains enrollment and surfaces actual errors on transient failures", async () => {
-  const puts: Array<{ sessionID: string; value: string }> = [];
+  const puts: { sessionID: string; value: string }[] = [];
   const transient = Object.assign(new Error("temporarily unavailable"), {
     _tag: "ServiceUnavailableError",
   });
@@ -80,7 +81,7 @@ test("refreshModelsEntries retains enrollment and surfaces actual errors on tran
 });
 
 test("refreshModelsEntries unenrolls sessions confirmed SessionNotFoundError without failing", async () => {
-  const puts: Array<{ sessionID: string; value: string }> = [];
+  const puts: { sessionID: string; value: string }[] = [];
   let gone = false;
 
   const { mode, setModels } = setupMode(async ({ sessionID, value }) => {
@@ -150,7 +151,7 @@ test("refreshModelsEntries surfaces AggregateError when multiple sessions fail t
 });
 
 test("a session given the role entry is still refreshed by the next process after a restart", async () => {
-  const puts: Array<{ sessionID: string; value: string }> = [];
+  const puts: { sessionID: string; value: string }[] = [];
   const before = setupMode(async ({ sessionID, value }) => {
     puts.push({ sessionID, value });
   });

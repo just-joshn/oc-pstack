@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { test } from "node:test";
+import { expect } from "expect";
 import { Message } from "@opencode/ai";
 import type {
   SessionContext,
@@ -8,9 +9,9 @@ import {
   MODE_SKILL,
   ModeController,
   parseModeArgs,
-} from "../../plugins/pstack/src/mode.js";
-import { RunStore } from "../../plugins/pstack/src/run-state.js";
-import { MemoryStorage } from "./fakes.js";
+} from "../../plugins/pstack/src/mode.ts";
+import { RunStore } from "../../plugins/pstack/src/run-state.ts";
+import { MemoryStorage } from "./fakes.ts";
 
 test("a task, --on with an optional task, --off with an optional message, or nothing", () => {
   expect(parseModeArgs("fix the flaky test")).toEqual({

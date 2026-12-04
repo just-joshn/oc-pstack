@@ -14,7 +14,7 @@
 import path from "node:path";
 import { Schema } from "effect";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
-import { canonicalPath } from "./models.js";
+import { canonicalPath } from "./models.ts";
 import {
   boot,
   type Ctx,
@@ -24,7 +24,7 @@ import {
   type RunRecord,
   type RunStore,
   workerBoundary,
-} from "./run-state.js";
+} from "./run-state.ts";
 
 export const GRANT_ACTION = "pstack_grant";
 
@@ -107,10 +107,13 @@ export interface PermissionEvaluation {
 export class Authorization {
   private readonly runs = new Map<string, { runID: string; at: number }>();
 
-  constructor(
-    private readonly ctx: Ctx,
-    private readonly store: RunStore,
-  ) {}
+  private readonly ctx: Ctx;
+  private readonly store: RunStore;
+
+  constructor(ctx: Ctx, store: RunStore) {
+    this.ctx = ctx;
+    this.store = store;
+  }
 
   private async runOf(sessionID: string): Promise<RunRecord | undefined> {
     const cached = this.runs.get(sessionID);
@@ -134,14 +137,18 @@ export class Authorization {
     if (event.effect === "deny") return;
     const session = await getSessionIfFound(this.ctx, event.sessionID);
     const scope = await workerBoundary(this.ctx, this.store, session);
-    if (scope?.readOnly && !READ_ONLY.has(event.action)) {
+    if (scope?.readOnly === true && !READ_ONLY.has(event.action)) {
       event.effect = "deny";
       event.message =
         "This pstack judge is read-only: no writes, shell, subagents, or MCP tools.";
       return;
     }
     const directory = scope?.directory;
-    if (directory && event.action === "edit") {
+    if (
+      typeof directory === "string" &&
+      directory !== "" &&
+      event.action === "edit"
+    ) {
       const checks = await Promise.all(
         event.resources.map((resource) => insideCanonical(directory, resource)),
       );
@@ -151,7 +158,7 @@ export class Authorization {
         return;
       }
     }
-    if (scope?.held && !HOLD_ALLOWED.has(event.action)) {
+    if (scope?.held === true && !HOLD_ALLOWED.has(event.action)) {
       event.effect = "deny";
       event.message =
         "This remote pstack worker is held: zero writes until the operator releases it.";
@@ -199,11 +206,11 @@ export class Authorization {
     if (!write && !sessionRead && tool !== "shell") return;
     const session = await this.ctx.session.get({ sessionID });
     const boundary = await workerBoundary(this.ctx, this.store, session);
-    if (boundary?.readOnly && (write || sessionRead))
+    if (boundary?.readOnly === true && (write || sessionRead))
       throw new Error(
         "This pstack judge is read-only: no writes, shell, subagents, session search, or MCP tools.",
       );
-    if (boundary?.held && write)
+    if (boundary?.held === true && write)
       throw new Error(
         "This remote pstack worker is held: zero writes until the operator releases it.",
       );
@@ -211,7 +218,7 @@ export class Authorization {
       const run = await this.frozenWorkerRun(sessionID);
       if (run) throw new Error(frozenMessage(run));
     }
-    if (boundary?.directory)
+    if (typeof boundary?.directory === "string" && boundary?.directory !== "")
       await this.checkStartingDirectory(
         boundary.directory,
         session.location.directory,
@@ -230,9 +237,9 @@ export class Authorization {
     const options = isRecord(input) ? input : {};
     const target =
       tool === "cd"
-        ? (options.path ?? options.directory ?? options.dir)
-        : typeof options.workdir === "string"
-          ? options.workdir
+        ? (options["path"] ?? options["directory"] ?? options["dir"])
+        : typeof options["workdir"] === "string"
+          ? options["workdir"]
           : cwd;
     if (typeof target !== "string") return;
     const resolved = isMachinePath(target) ? target : path.resolve(cwd, target);
@@ -245,7 +252,8 @@ export class Authorization {
   }
 
   forget(sessionID?: string) {
-    if (sessionID) this.runs.delete(sessionID);
+    if (typeof sessionID === "string" && sessionID !== "")
+      this.runs.delete(sessionID);
     else this.runs.clear();
   }
 
@@ -274,7 +282,11 @@ export class Authorization {
       throw new Error(
         "No pstack run in this session. A grant belongs to a run.",
       );
-    if (input.run && input.run !== run.id)
+    if (
+      typeof input.run === "string" &&
+      input.run !== "" &&
+      input.run !== run.id
+    )
       throw new Error("A grant belongs to the calling session's own run.");
     if (run.status !== "active")
       throw new Error(
@@ -292,13 +304,17 @@ export class Authorization {
       metadata: {
         run: run.id,
         action: input.action,
-        ...(input.note ? { note: input.note } : {}),
+        ...(typeof input.note === "string" && input.note !== ""
+          ? { note: input.note }
+          : {}),
       },
     });
     await this.store.addGrant(run.id, {
       action: input.action,
       items: input.items,
-      ...(input.note ? { note: input.note } : {}),
+      ...(typeof input.note === "string" && input.note !== ""
+        ? { note: input.note }
+        : {}),
       sessionID: context.sessionID,
       granted: Date.now(),
       boot: boot(),

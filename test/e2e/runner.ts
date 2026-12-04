@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { formatRef } from "../../plugins/pstack/src/models.js";
+import { formatRef } from "../../plugins/pstack/src/models.ts";
 import {
   at,
   pstackStatus,
@@ -9,9 +9,9 @@ import {
   type Server,
   type ToolPart,
   toolCalls,
-} from "../integration/harness.js";
-import { E2E_MODEL, playbookModel } from "./model.js";
-import { startWorld, type World, type WorldOptions } from "./world.js";
+} from "../integration/harness.ts";
+import { E2E_MODEL, playbookModel } from "./model.ts";
+import { startWorld, type World, type WorldOptions } from "./world.ts";
 
 export interface Evidence {
   readonly world: World;
@@ -20,8 +20,8 @@ export interface Evidence {
   readonly modelRuns: ReadonlyMap<string, readonly string[]>;
   readonly providerBlock?:
     { readonly type: string; readonly status?: number | undefined } | undefined;
-  readonly sessions: ReadonlyArray<ScenarioSession>;
-  readonly calls: ReadonlyArray<ToolPart & { readonly session: string }>;
+  readonly sessions: readonly ScenarioSession[];
+  readonly calls: readonly (ToolPart & { readonly session: string })[];
   readonly reply: string;
   readonly replies: readonly string[];
   readonly tokens: {
@@ -37,16 +37,16 @@ export interface Evidence {
     readonly worktrees: string;
   };
   readonly pstack: Awaited<ReturnType<typeof pstackStatus>> | undefined;
-  readonly answered: ReadonlyArray<{
+  readonly answered: readonly {
     readonly session: string;
     readonly action: string;
     readonly resources: readonly string[];
     readonly decision: string;
-  }>;
-  readonly forms: ReadonlyArray<{
+  }[];
+  readonly forms: readonly {
     readonly session: string;
     readonly title: string;
-  }>;
+  }[];
   readonly timedOut: boolean;
   readonly durationMs: number;
 }
@@ -65,12 +65,12 @@ export interface Scenario {
   readonly task: string | ((context: SetupResult) => string);
   readonly world?: WorldOptions;
   readonly setup?: (world: World) => Promise<SetupResult>;
-  readonly followUps?: ReadonlyArray<{
+  readonly followUps?: readonly {
     readonly text: string | ((context: SetupResult) => string);
     readonly newSession?: boolean;
     readonly interruptAfterMs?: number;
     readonly plain?: boolean;
-  }>;
+  }[];
   readonly plain?: boolean;
   readonly interruptAfterMs?: number;
   readonly grants?: boolean;
@@ -146,13 +146,13 @@ async function allSessions(world: World) {
 }
 
 function operator(world: World, scenario: Scenario) {
-  const answered: Array<{
+  const answered: {
     session: string;
     action: string;
     resources: readonly string[];
     decision: string;
-  }> = [];
-  const forms: Array<{ session: string; title: string }> = [];
+  }[] = [];
+  const forms: { session: string; title: string }[] = [];
   let stopped = false;
   const loop = (async () => {
     const seen = new Set<string>();
@@ -272,7 +272,7 @@ async function gather(
   started: number,
 ): Promise<Evidence> {
   const sessions = await allSessions(world);
-  const calls: Array<ToolPart & { session: string }> = [];
+  const calls: (ToolPart & { session: string })[] = [];
   const tokens = { input: 0, output: 0, reasoning: 0, cacheRead: 0 };
   const modelRuns = new Map<string, string[]>();
   let providerBlock: Evidence["providerBlock"];
@@ -385,8 +385,8 @@ export function fileEdits(calls: Evidence["calls"]): FileEdit[] {
     const when = callTime(part);
     if (part.name !== "patch") {
       edits.push({
-        path: String(input.path ?? input.filePath ?? ""),
-        added: String(input.content ?? input.newString ?? ""),
+        path: String(input["path"] ?? input["filePath"] ?? ""),
+        added: String(input["content"] ?? input["newString"] ?? ""),
         when,
         session: part.session,
       });
@@ -401,10 +401,10 @@ export function fileEdits(calls: Evidence["calls"]): FileEdit[] {
         when,
         session: part.session,
       });
-    for (const line of String(input.patchText ?? "").split("\n")) {
+    for (const line of String(input["patchText"] ?? "").split("\n")) {
       const header =
-        line.match(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/) ??
-        line.match(/^\*\*\* Move to: (.+)$/);
+        /^\*\*\* (?:Add|Update|Delete) File: (.+)$/.exec(line) ??
+        /^\*\*\* Move to: (.+)$/.exec(line);
       if (header) {
         flush();
         current = { path: header[1]!.trim(), lines: [] };
@@ -417,7 +417,7 @@ export function fileEdits(calls: Evidence["calls"]): FileEdit[] {
 }
 
 export async function packageTexts(installed: string) {
-  const texts: Array<{ file: string; text: string }> = [];
+  const texts: { file: string; text: string }[] = [];
   for (const entry of await readdir(installed, {
     recursive: true,
     withFileTypes: true,
@@ -441,7 +441,7 @@ export async function packageTexts(installed: string) {
  */
 export function referenced(
   installed: string,
-  texts: ReadonlyArray<{ file: string; text: string }>,
+  texts: readonly { file: string; text: string }[],
   missing: string,
 ) {
   return texts.some(({ file, text }) => {
@@ -474,12 +474,12 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
     (part) =>
       part.name === "read" &&
       part.state.status === "error" &&
-      String(part.state.input?.path ?? "").startsWith(installed) &&
+      String(part.state.input?.["path"] ?? "").startsWith(installed) &&
       /not found|ENOENT|does not exist/i.test(resultText(part)),
   );
   const texts = failedReads.length > 0 ? await packageTexts(installed) : [];
   const missingReads = failedReads.filter((part) =>
-    referenced(installed, texts, String(part.state.input?.path)),
+    referenced(installed, texts, String(part.state.input?.["path"])),
   );
   const guessedReads = failedReads.filter(
     (part) => !missingReads.includes(part),
@@ -500,19 +500,19 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
     (part) =>
       part.name === "pstack_spawn" &&
       part.state.status === "completed" &&
-      !part.state.input?.sessionID,
+      !part.state.input?.["sessionID"],
   );
   const sessions = new Map(
     evidence.sessions.map((session) => [session.id, session]),
   );
   const models = new Set(
-    spawns.map((part) => String(part.state.metadata?.sessionID)),
+    spawns.map((part) => String(part.state.metadata?.["sessionID"])),
   );
   const expected = playbookModel();
   const base = `${expected.providerID}/${expected.id}`;
   const offModel = spawns.flatMap((part) => {
-    const reported = part.state.metadata?.model;
-    const id = String(part.state.metadata?.sessionID);
+    const reported = part.state.metadata?.["model"];
+    const id = String(part.state.metadata?.["sessionID"]);
     const selected = sessions.get(id)?.model;
     const used = evidence.modelRuns.get(id) ?? [];
     return selected?.split("#", 1)[0] === base &&
@@ -527,10 +527,10 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
   const workerForms = evidence.forms.filter(
     (form) => models.has(form.session) || sessions.get(form.session)?.parentID,
   );
-  const shown = (parts: ReadonlyArray<ToolPart>) =>
+  const shown = (parts: readonly ToolPart[]) =>
     parts
       .map((part) =>
-        String(part.state.input?.path).replace(installed, "<package>"),
+        String(part.state.input?.["path"]).replace(installed, "<package>"),
       )
       .join(", ");
   return [
@@ -591,11 +591,11 @@ export function playbookChecks(
     (part) =>
       part.state.status === "completed" &&
       ((part.name === "read" &&
-        String(part.state.input?.path ?? "").endsWith(
+        String(part.state.input?.["path"] ?? "").endsWith(
           `playbooks/${playbook}`,
         )) ||
         (part.name === "shell" &&
-          String(part.state.input?.command ?? "").includes(
+          String(part.state.input?.["command"] ?? "").includes(
             `playbooks/${playbook}`,
           ))),
   );
@@ -744,19 +744,19 @@ async function recordScenario(
       .map((part) => ({
         tool: part.name,
         status: part.state.status,
-        agent: part.state.input?.agent,
-        role: part.state.input?.role ?? null,
-        host: part.state.metadata?.host ?? null,
-        directory: part.state.metadata?.directory ?? null,
-        sha: part.state.metadata?.sha ?? null,
-        model: part.state.metadata?.model ?? null,
+        agent: part.state.input?.["agent"],
+        role: part.state.input?.["role"] ?? null,
+        host: part.state.metadata?.["host"] ?? null,
+        directory: part.state.metadata?.["directory"] ?? null,
+        sha: part.state.metadata?.["sha"] ?? null,
+        model: part.state.metadata?.["model"] ?? null,
       })),
     reads: [
       ...new Set(
         (evidence?.calls ?? [])
           .filter((part) => part.name === "read")
           .map((part) =>
-            String(part.state.input?.path ?? "")
+            String(part.state.input?.["path"] ?? "")
               .replace(world.installed, "<package>")
               .replace(world.project, "<project>"),
           ),
@@ -764,10 +764,10 @@ async function recordScenario(
     ],
     skills: (evidence?.calls ?? [])
       .filter((part) => part.name === "skill")
-      .map((part) => String(part.state.input?.id ?? "")),
+      .map((part) => String(part.state.input?.["id"] ?? "")),
     shells: (evidence?.calls ?? [])
       .filter((part) => part.name === "shell")
-      .map((part) => String(part.state.input?.command ?? "").slice(0, 300)),
+      .map((part) => String(part.state.input?.["command"] ?? "").slice(0, 300)),
     answered: evidence?.answered ?? [],
     forms: evidence?.forms ?? [],
     pstack: evidence?.pstack

@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
 import { Schema } from "effect";
-import { type Ctx, isRecord } from "./run-state.js";
+import { type Ctx, isRecord } from "./run-state.ts";
 
 export const ROLES = [
   "feature, refactoring",
@@ -88,7 +88,8 @@ export const formatRef = (
   ref: Pick<ModelRef, "providerID" | "id"> & {
     readonly variant?: string | undefined;
   },
-) => `${ref.providerID}/${ref.id}${ref.variant ? `#${ref.variant}` : ""}`;
+) =>
+  `${ref.providerID}/${ref.id}${typeof ref.variant === "string" && ref.variant !== "" ? `#${ref.variant}` : ""}`;
 
 /** OpenCode reads an unset variant back as `default` in some placements. */
 export function isRejectedRef(
@@ -121,9 +122,13 @@ export interface RoleFile {
  * `XDG_CONFIG_HOME` or `~/.config`. OpenCode 2.4.3 uses a relative value as given, from the working directory.
  */
 export function configDirectory(env: NodeJS.ProcessEnv = process.env) {
-  if (env.OPENCODE_CONFIG_DIR) return path.resolve(env.OPENCODE_CONFIG_DIR);
+  if (
+    typeof env["OPENCODE_CONFIG_DIR"] === "string" &&
+    env["OPENCODE_CONFIG_DIR"] !== ""
+  )
+    return path.resolve(env["OPENCODE_CONFIG_DIR"]);
   return path.resolve(
-    env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"),
+    env["XDG_CONFIG_HOME"] || path.join(os.homedir(), ".config"),
     "opencode",
   );
 }
@@ -211,9 +216,9 @@ function parseRoleJSON(text: string, file: string): RoleFile {
   } catch (error) {
     throw new Error(`${file} is not valid JSON`, { cause: error });
   }
-  if (!isRecord(config) || !isRecord(config.roles))
+  if (!isRecord(config) || !isRecord(config["roles"]))
     throw new Error(`${file} must contain a roles object`);
-  for (const [role, value] of Object.entries(config.roles)) {
+  for (const [role, value] of Object.entries(config["roles"])) {
     if (!isRole(role)) {
       retired.push(role);
       continue;
@@ -235,10 +240,12 @@ function parseRoleJSON(text: string, file: string): RoleFile {
   return {
     path: file,
     exists: true,
-    ...(typeof config.defaults === "number"
-      ? { defaults: config.defaults }
+    ...(typeof config["defaults"] === "number"
+      ? { defaults: config["defaults"] }
       : {}),
-    ...(typeof config.budget === "string" ? { budget: config.budget } : {}),
+    ...(typeof config["budget"] === "string"
+      ? { budget: config["budget"] }
+      : {}),
     roles,
     retired,
     invalid,
@@ -247,8 +254,8 @@ function parseRoleJSON(text: string, file: string): RoleFile {
 }
 
 const readIfPresent = (file: string) =>
-  readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return undefined;
+  readFile(file, "utf8").catch((error: unknown) => {
+    if (isRecord(error) && error["code"] === "ENOENT") return undefined;
     throw error;
   });
 
@@ -282,11 +289,11 @@ export function renderRoleFile(
 export async function writeRoleFile(file: string, text: string) {
   const directory = path.dirname(file);
   await mkdir(directory, { recursive: true });
-  const existing = await lstat(file).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return undefined;
+  const existing = await lstat(file).catch((error: unknown) => {
+    if (isRecord(error) && error["code"] === "ENOENT") return undefined;
     throw error;
   });
-  if (existing?.isSymbolicLink())
+  if (existing?.isSymbolicLink() === true)
     throw new Error(
       `${file} is a symbolic link. pstack only replaces a regular file there.`,
     );
@@ -294,7 +301,7 @@ export async function writeRoleFile(file: string, text: string) {
     throw new Error(`${file} is not a regular file.`);
   const temporary = path.join(
     directory,
-    `.pstack-models.${process.pid}.${randomUUID()}.tmp`,
+    `.pstack-models.${String(process.pid)}.${randomUUID()}.tmp`,
   );
   try {
     await writeFile(temporary, text, { flag: "wx", mode: 0o644 });
@@ -309,7 +316,7 @@ export async function canonicalPath(target: string): Promise<string> {
   try {
     return await realpath(target);
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = isRecord(error) ? error["code"] : undefined;
     if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
   }
   const parent = path.dirname(target);
@@ -383,7 +390,7 @@ export interface ModelInfoLike {
   readonly family?: string;
   readonly name: string;
   readonly capabilities: { readonly tools: boolean };
-  readonly variants: ReadonlyArray<{ readonly id: string }>;
+  readonly variants: readonly { readonly id: string }[];
   readonly body?: Readonly<Record<string, unknown>>;
   readonly experimental?: {
     readonly speed?: {
@@ -411,7 +418,7 @@ export interface CatalogModel {
   readonly status?: string;
 }
 
-const VENDORS: ReadonlyArray<readonly [RegExp, string]> = [
+const VENDORS: readonly (readonly [RegExp, string])[] = [
   [/^(claude|opus|sonnet|haiku|fable)\b/, "anthropic"],
   [/^(gemini|gemma)\b/, "google"],
   [/^(gpt|chatgpt|codex|o\d)\b/, "openai"],
@@ -466,7 +473,7 @@ export function vendorOf(model: {
   readonly providerID: string;
 }) {
   for (const field of [model.id, model.family]) {
-    if (!field) continue;
+    if (typeof field !== "string" || field === "") continue;
     const name = field
       .toLowerCase()
       .replace(/^.*\//, "")
@@ -494,9 +501,9 @@ export function catalogFrom(infos: readonly ModelInfoLike[]): CatalogModel[] {
       const speed =
         info.experimental?.speed ??
         ((info.providerID === "anthropic" || info.canonical === "anthropic") &&
-        info.modelID?.startsWith("claude-") &&
+        info.modelID?.startsWith("claude-") === true &&
         info.modelID !== info.id &&
-        info.body?.speed === "fast"
+        info.body?.["speed"] === "fast"
           ? { base: info.modelID, id: "fast", faster: true }
           : undefined);
       return {
@@ -507,7 +514,9 @@ export function catalogFrom(infos: readonly ModelInfoLike[]): CatalogModel[] {
         vendor: vendorOf(info),
         variants: info.variants.map((variant) => variant.id),
         ...(speed ? { speed } : {}),
-        ...(info.status ? { status: info.status } : {}),
+        ...(typeof info.status === "string" && info.status !== ""
+          ? { status: info.status }
+          : {}),
       };
     });
 }
@@ -546,7 +555,12 @@ export function parseValue(raw: string): Parsed | undefined {
       (variant !== undefined && (!variant || variant.includes("#")))
     )
       return undefined;
-    return { kind: "ref", providerID, id, ...(variant ? { variant } : {}) };
+    return {
+      kind: "ref",
+      providerID,
+      id,
+      ...(typeof variant === "string" && variant !== "" ? { variant } : {}),
+    };
   }
   let rest = value.replace(/^cursor-/, "");
   let fast = false;
@@ -661,14 +675,19 @@ function concrete(
       };
     }
     const choice = chooseVariant(model.variants, want ?? parsed.variant);
-    if (!choice.ok) return { notes: [`${value}: ${choice.note}`] };
+    if (!choice.ok) return { notes: [`${value}: ${String(choice.note)}`] };
     return {
       ref: {
         providerID: model.providerID,
         id: model.id,
-        ...(choice.variant ? { variant: choice.variant } : {}),
+        ...(typeof choice.variant === "string" && choice.variant !== ""
+          ? { variant: choice.variant }
+          : {}),
       },
-      notes: choice.note ? [`${value}: ${choice.note}`] : [],
+      notes:
+        typeof choice.note === "string" && choice.note !== ""
+          ? [`${value}: ${choice.note}`]
+          : [],
     };
   }
   const base = modelForSlug(parsed.base, catalog);
@@ -692,13 +711,16 @@ function concrete(
       };
   }
   const choice = chooseVariant(model.variants, want ?? parsed.effort);
-  if (!choice.ok) return { notes: [`${value}: ${choice.note}`] };
-  if (choice.note) notes.push(`${value}: ${choice.note}`);
+  if (!choice.ok) return { notes: [`${value}: ${String(choice.note)}`] };
+  if (typeof choice.note === "string" && choice.note !== "")
+    notes.push(`${value}: ${choice.note}`);
   return {
     ref: {
       providerID: model.providerID,
       id: model.id,
-      ...(choice.variant ? { variant: choice.variant } : {}),
+      ...(typeof choice.variant === "string" && choice.variant !== ""
+        ? { variant: choice.variant }
+        : {}),
     },
     notes,
   };
@@ -728,7 +750,9 @@ function nearest(
     const ref = {
       providerID: model.providerID,
       id: model.id,
-      ...(choice.variant ? { variant: choice.variant } : {}),
+      ...(typeof choice.variant === "string" && choice.variant !== ""
+        ? { variant: choice.variant }
+        : {}),
     };
     if (!allow(ref)) return [];
     return [
@@ -776,11 +800,11 @@ function parentChoice(
   const rank = rankOf(parent?.variant);
   if (rank !== undefined && rank > CEILING)
     throw new ResolveError(
-      `The parent runs at ${parent?.variant}, above the xhigh ceiling. Choose an allowed parent level or map this role explicitly.`,
+      `The parent runs at ${String(parent?.variant)}, above the xhigh ceiling. Choose an allowed parent level or map this role explicitly.`,
     );
   return {
     source: "parent",
-    ...(value ? { value } : {}),
+    ...(typeof value === "string" && value !== "" ? { value } : {}),
     notes: [
       ...notes,
       "no fixed model, so the child inherits the parent's model",
@@ -795,7 +819,7 @@ function omitModel(
 ): Resolved {
   return {
     source: "none",
-    ...(value ? { value } : {}),
+    ...(typeof value === "string" && value !== "" ? { value } : {}),
     notes: [...notes, `${reason}, so the model is omitted`],
   };
 }
@@ -820,7 +844,11 @@ export function resolveRole(input: ResolveInput): Resolved {
       input.model,
       parsed,
       input.catalog,
-      parsed.kind === "ref" && parsed.variant ? undefined : input.effort,
+      parsed.kind === "ref" &&
+        typeof parsed.variant === "string" &&
+        parsed.variant !== ""
+        ? undefined
+        : input.effort,
     );
     if (!result.ref) throw new ResolveError(result.notes.join("; "));
     if (isRejected(result.ref))
@@ -850,11 +878,11 @@ export function resolveRole(input: ResolveInput): Resolved {
     throw new ResolveError(`seat must be a whole number from 1`);
   if (!panel && seat !== 1)
     throw new ResolveError(
-      `${role} is not a panel role, so it has no seat ${seat}`,
+      `${role} is not a panel role, so it has no seat ${String(seat)}`,
     );
   if (seat > list.length)
     throw new ResolveError(
-      `${role} lists ${list.length} entr${list.length === 1 ? "y" : "ies"}, so seat ${seat} does not exist`,
+      `${role} lists ${String(list.length)} entr${list.length === 1 ? "y" : "ies"}, so seat ${String(seat)} does not exist`,
     );
   const index = seat - 1;
   if (panel && input.effort)
@@ -863,7 +891,7 @@ export function resolveRole(input: ResolveInput): Resolved {
     );
   const want = panel ? undefined : input.effort;
   const value = list[index]!;
-  const candidates: Array<{ value: string; source: Resolved["source"] }> = [
+  const candidates: { value: string; source: Resolved["source"] }[] = [
     { value, source: configured ? "role file" : "default" },
   ];
   const fallback = DEFAULTS[role][Math.min(index, DEFAULTS[role].length - 1)]!;
@@ -1040,7 +1068,7 @@ export const ModelsInput = Schema.Struct({
 });
 export type ModelsInput = typeof ModelsInput.Type;
 
-const FEATURES: ReadonlyArray<readonly [string, string]> = [
+const FEATURES: readonly (readonly [string, string])[] = [
   [
     "todowrite",
     "set experimental.todo to true in opencode.json(c); the playbooks copy their steps into it",
@@ -1080,7 +1108,7 @@ function describeModel(model: CatalogModel, catalog: readonly CatalogModel[]) {
     model.variants.length > 0
       ? ` variants: ${model.variants.join(", ")}`
       : " no variants",
-    ` (family ${model.family}, vendor ${model.vendor}${model.status && model.status !== "active" ? `, ${model.status}` : ""})`,
+    ` (family ${model.family}, vendor ${model.vendor}${typeof model.status === "string" && model.status !== "" && model.status !== "active" ? `, ${model.status}` : ""})`,
     model.speed
       ? ` speed ${model.speed.id} of ${model.providerID}/${model.speed.base}`
       : "",
@@ -1136,7 +1164,10 @@ export function registerModelsTool(ctx: Ctx, hooks: ModelsHooks) {
         ? {
             providerID: caller.model.providerID,
             id: caller.model.id,
-            ...(caller.model.variant ? { variant: caller.model.variant } : {}),
+            ...(typeof caller.model.variant === "string" &&
+            caller.model.variant !== ""
+              ? { variant: caller.model.variant }
+              : {}),
           }
         : undefined;
       const lines = [
@@ -1150,10 +1181,12 @@ export function registerModelsTool(ctx: Ctx, hooks: ModelsHooks) {
           : []),
         ...(roleFile.exists && roleFile.defaults !== DEFAULTS_VERSION
           ? [
-              `Defaults revision is ${roleFile.defaults ?? "missing"}, not ${DEFAULTS_VERSION}. Keep custom choices and migrate recognized old defaults in /setup-pstack.`,
+              `Defaults revision is ${String(roleFile.defaults ?? "missing")}, not ${String(DEFAULTS_VERSION)}. Keep custom choices and migrate recognized old defaults in /setup-pstack.`,
             ]
           : []),
-        ...(roleFile.budget ? [`budget: ${roleFile.budget}`] : []),
+        ...(typeof roleFile.budget === "string" && roleFile.budget !== ""
+          ? [`budget: ${roleFile.budget}`]
+          : []),
       ];
       for (const role of ROLES) {
         const values = roleFile.roles[role] ?? DEFAULTS[role];
@@ -1209,7 +1242,7 @@ export function registerModelsTool(ctx: Ctx, hooks: ModelsHooks) {
           "The role file was not written:",
           ...problems.map(
             (problem) =>
-              `- ${problem.role}${problem.value ? ` ${problem.value}` : ""} ${problem.problem}`,
+              `- ${problem.role}${typeof problem.value === "string" && problem.value !== "" ? ` ${problem.value}` : ""} ${problem.problem}`,
           ),
         ].join("\n"),
       );

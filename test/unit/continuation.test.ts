@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { test } from "node:test";
+import { expect } from "expect";
 import { Message } from "@opencode/ai";
 import type {
   SessionContext,
@@ -9,9 +10,9 @@ import { Effect } from "effect";
 import {
   Continuation,
   continuationText,
-} from "../../plugins/pstack/src/continuation.js";
-import { RunStore } from "../../plugins/pstack/src/run-state.js";
-import { type FakeMessage, fakeCtx, MemoryStorage } from "./fakes.js";
+} from "../../plugins/pstack/src/continuation.ts";
+import { RunStore } from "../../plugins/pstack/src/run-state.ts";
+import { type FakeMessage, fakeCtx, MemoryStorage } from "./fakes.ts";
 
 async function setup(
   options: {
@@ -79,14 +80,14 @@ test("an armed run gets one continuation per state transition", async () => {
     round: 1,
   });
 
-  messages.ses_owner!.push(textRound);
+  messages["ses_owner"]!.push(textRound);
   await continuation.idle("ses_owner", []);
   expect(synthetic).toHaveLength(1);
   expect((await store.getRun(run.id))?.wake.quiet).toContain(
     "made no tool call",
   );
 
-  messages.ses_owner!.push(toolRound);
+  messages["ses_owner"]!.push(toolRound);
   await continuation.idle("ses_owner", []);
   expect(synthetic).toHaveLength(2);
   expect((await store.getRun(run.id))?.wake.round).toBe(2);
@@ -95,20 +96,20 @@ test("an armed run gets one continuation per state transition", async () => {
 test("a quiet run continues after new user input or a worker report, even when the reply is text only", async () => {
   const { continuation, synthetic, store, run, messages } = await setup();
   await continuation.idle("ses_owner", []);
-  messages.ses_owner!.push(textRound);
+  messages["ses_owner"]!.push(textRound);
   await continuation.idle("ses_owner", []);
   expect((await store.getRun(run.id))?.wake.quiet).toContain(
     "made no tool call",
   );
 
-  messages.ses_owner!.push({ type: "user", text: "keep going" }, textRound);
+  messages["ses_owner"]!.push({ type: "user", text: "keep going" }, textRound);
   await continuation.idle("ses_owner", []);
   expect(synthetic).toHaveLength(2);
 
-  messages.ses_owner!.push(textRound);
+  messages["ses_owner"]!.push(textRound);
   await continuation.idle("ses_owner", []);
   expect(synthetic).toHaveLength(2);
-  messages.ses_owner!.push(
+  messages["ses_owner"]!.push(
     {
       type: "synthetic",
       text: "<pstack-worker-result>",
@@ -191,51 +192,60 @@ test("closing a run deletes its recorded automations and disarms its idle wake",
   expect((await store.getRun(run.id))?.wake.idle).toBe(false);
 });
 
-test("a native wake already queued before a hold cannot cause a tool call", async () => {
-  const { continuation, store, run } = await setup();
-  await continuation.record(run, "aut_a", "heartbeat");
-  const native = (): SessionPrompt => ({
-    sessionID: "ses_owner" as SessionPrompt["sessionID"],
-    messageID: "msg_native" as SessionPrompt["messageID"],
-    delivery: "steer",
-    metadata: { automation: { id: "aut_a" } },
-    prompt: { text: "Check CI." },
-  });
-  const admitted = native();
-  await continuation.prepareWake(admitted);
-  expect(admitted.delivery).toBe("queue");
-  expect(admitted.prompt.text).toBe("Check CI.");
-  const metadata = admitted.metadata;
-  expect(metadata?.["pstack-wake"]).toMatchObject({
-    runID: run.id,
-    automationID: "aut_a",
-  });
-  const turn = () =>
-    ({
-      sessionID: "ses_owner",
-      messages: [
-        {
-          ...Message.user("Work forward from this tick."),
-          metadata,
+test(
+  "a native wake already queued before a hold cannot cause a tool call",
+  { timeout: 10_000 },
+  async () => {
+    const { continuation, store, run } = await setup();
+    await continuation.record(run, "aut_a", "heartbeat");
+    const native = (): SessionPrompt => ({
+      sessionID: "ses_owner" as SessionPrompt["sessionID"],
+      messageID: "msg_native" as SessionPrompt["messageID"],
+      delivery: "steer",
+      metadata: { automation: { id: "aut_a" } },
+      prompt: { text: "Check CI." },
+    });
+    const admitted = native();
+    await continuation.prepareWake(admitted);
+    expect(admitted.delivery).toBe("queue");
+    expect(admitted.prompt.text).toBe("Check CI.");
+    const metadata = admitted.metadata;
+    expect(metadata?.["pstack-wake"]).toMatchObject({
+      runID: run.id,
+      automationID: "aut_a",
+    });
+    const turn = () =>
+      ({
+        sessionID: "ses_owner",
+        messages: [
+          {
+            ...Message.user("Work forward from this tick."),
+            metadata,
+          },
+        ],
+        tools: {
+          shell: { description: "Run shell", input: { type: "object" } },
         },
-      ],
-      tools: { shell: { description: "Run shell", input: { type: "object" } } },
-    }) as unknown as SessionContext;
-  const active = turn();
-  await continuation.checkQueuedWake(active);
-  expect(Object.keys(active.tools)).toEqual(["shell"]);
+      }) as unknown as SessionContext;
+    const active = turn();
+    await continuation.checkQueuedWake(active);
+    expect(Object.keys(active.tools)).toEqual(["shell"]);
 
-  await store.updateRun(run.id, (current) => ({ ...current, status: "held" }));
-  await expect(continuation.prepareWake(native())).rejects.toThrow(
-    "no longer armed",
-  );
-  const held = turn();
-  await continuation.checkQueuedWake(held);
-  expect(Object.keys(held.tools)).toEqual([]);
-  expect(JSON.stringify(held.messages)).toContain(
-    "This queued pstack wake was cancelled",
-  );
-}, 10_000);
+    await store.updateRun(run.id, (current) => ({
+      ...current,
+      status: "held",
+    }));
+    await expect(continuation.prepareWake(native())).rejects.toThrow(
+      "no longer armed",
+    );
+    const held = turn();
+    await continuation.checkQueuedWake(held);
+    expect(Object.keys(held.tools)).toEqual([]);
+    expect(JSON.stringify(held.messages)).toContain(
+      "This queued pstack wake was cancelled",
+    );
+  },
+);
 
 test("a native timer deleted outside pstack does not block a replacement", async () => {
   const { continuation, ctx, store, run, automations } = await setup();
@@ -359,58 +369,64 @@ test("deletion stops the run and its workers even when deleting a wake fails", a
   ).toBeUndefined();
 });
 
-test("a continuation round that has started keeps its steps and tools after its run closes or its wake turns off", async () => {
-  // OpenCode runs the context hook again for each tool-driven step of the same round.
-  const steps = [
-    Message.assistant([
-      {
-        type: "tool-call",
+test(
+  "a continuation round that has started keeps its steps and tools after its run closes or its wake turns off",
+  { timeout: 10_000 },
+  async () => {
+    // OpenCode runs the context hook again for each tool-driven step of the same round.
+    const steps = [
+      Message.assistant([
+        {
+          type: "tool-call",
+          id: "call_1",
+          name: "pstack_run",
+          input: { action: "complete" },
+        },
+      ]),
+      Message.tool({
         id: "call_1",
         name: "pstack_run",
-        input: { action: "complete" },
-      },
-    ]),
-    Message.tool({
-      id: "call_1",
-      name: "pstack_run",
-      result: { type: "text", value: "Recorded." },
-    }),
-  ];
-  const round = (wake: Record<string, unknown>) =>
-    ({
-      sessionID: "ses_owner",
-      messages: [
-        { ...Message.user("Work forward from this tick."), metadata: wake },
-        ...steps,
-      ],
-      tools: { shell: { description: "Run shell", input: { type: "object" } } },
-    }) as unknown as SessionContext;
+        result: { type: "text", value: "Recorded." },
+      }),
+    ];
+    const round = (wake: Record<string, unknown>) =>
+      ({
+        sessionID: "ses_owner",
+        messages: [
+          { ...Message.user("Work forward from this tick."), metadata: wake },
+          ...steps,
+        ],
+        tools: {
+          shell: { description: "Run shell", input: { type: "object" } },
+        },
+      }) as unknown as SessionContext;
 
-  const timer = await setup();
-  await timer.continuation.record(timer.run, "aut_a", "heartbeat");
-  const ticked = round({
-    "pstack-wake": { runID: timer.run.id, automationID: "aut_a" },
-  });
-  const completed = await timer.store.updateRun(timer.run.id, (current) => ({
-    ...current,
-    status: "complete",
-  }));
-  await timer.continuation.disarm(completed!, "run complete");
-  const before = JSON.stringify(ticked.messages);
-  await timer.continuation.checkQueuedWake(ticked);
-  expect(JSON.stringify(ticked.messages)).toBe(before);
-  expect(Object.keys(ticked.tools)).toEqual(["shell"]);
+    const timer = await setup();
+    await timer.continuation.record(timer.run, "aut_a", "heartbeat");
+    const ticked = round({
+      "pstack-wake": { runID: timer.run.id, automationID: "aut_a" },
+    });
+    const completed = await timer.store.updateRun(timer.run.id, (current) => ({
+      ...current,
+      status: "complete",
+    }));
+    await timer.continuation.disarm(completed!, "run complete");
+    const before = JSON.stringify(ticked.messages);
+    await timer.continuation.checkQueuedWake(ticked);
+    expect(JSON.stringify(ticked.messages)).toBe(before);
+    expect(Object.keys(ticked.tools)).toEqual(["shell"]);
 
-  const idle = await setup();
-  const continued = round({ source: "pstack", runID: idle.run.id, round: 1 });
-  await idle.store.updateRun(idle.run.id, (current) => ({
-    ...current,
-    wake: { ...current.wake, idle: false },
-  }));
-  await idle.continuation.checkQueuedWake(continued);
-  expect(continued.messages).toHaveLength(3);
-  expect(Object.keys(continued.tools)).toEqual(["shell"]);
-}, 10_000);
+    const idle = await setup();
+    const continued = round({ source: "pstack", runID: idle.run.id, round: 1 });
+    await idle.store.updateRun(idle.run.id, (current) => ({
+      ...current,
+      wake: { ...current.wake, idle: false },
+    }));
+    await idle.continuation.checkQueuedWake(continued);
+    expect(continued.messages).toHaveLength(3);
+    expect(Object.keys(continued.tools)).toEqual(["shell"]);
+  },
+);
 
 test("the continuation names the run, its goal, predicate and phase, and pstack's own stop rules", () => {
   const text = continuationText({

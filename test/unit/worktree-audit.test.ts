@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, test } from "node:test";
+import { expect } from "expect";
+import { spawnSync } from "node:child_process";
 import {
   mkdir,
   mkdtemp,
@@ -9,10 +11,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PACKAGE_ROOT } from "../paths.ts";
 
-const audit = path.resolve(
-  import.meta.dir,
-  "../../plugins/pstack/skills/poteto-mode/scripts/worktree-audit.sh",
+const audit = path.join(
+  PACKAGE_ROOT,
+  "skills/poteto-mode/scripts/worktree-audit.sh",
 );
 
 let root: string;
@@ -22,12 +25,13 @@ let bin: string;
 let env: Record<string, string>;
 
 const git = (cwd: string, ...args: string[]) => {
-  const result = Bun.spawnSync(["git", "-C", cwd, ...args], { env });
-  if (!result.success) throw new Error(result.stderr.toString());
+  const result = spawnSync("git", ["-C", cwd, ...args], { env });
+  if (result.status !== 0)
+    throw new Error(result.stderr.toString(), { cause: result.error });
   return result.stdout.toString().trim();
 };
 const runAudit = (...args: string[]) =>
-  Bun.spawnSync(["bash", audit, ...args, repo], { env });
+  spawnSync("bash", [audit, ...args, repo], { env });
 const row = (output: string, worktree: string) =>
   output.split("\n").find((line) => line.endsWith(`\t${worktree}`)) ??
   `no row for ${worktree}\n${output}`;
@@ -56,7 +60,7 @@ beforeEach(async () => {
     GIT_AUTHOR_EMAIL: "fixture@example.invalid",
     GIT_COMMITTER_NAME: "fixture",
     GIT_COMMITTER_EMAIL: "fixture@example.invalid",
-    PATH: `${bin}:${process.env.PATH ?? ""}`,
+    PATH: `${bin}:${process.env["PATH"] ?? ""}`,
   };
   await mkdir(repo);
   await mkdir(bin);
@@ -96,7 +100,7 @@ test("the audit resolves the configured remote's base without fetching or writin
   expect(row(result.stdout.toString(), worktree)).toContain("\tsafe\t");
 
   const missing = runAudit("-b", "forge/missing");
-  expect(missing.success).toBe(false);
+  expect(missing.status).not.toBe(0);
   expect(missing.stderr.toString()).toContain(
     "base ref not found: refs/remotes/forge/missing (the audit does not fetch",
   );
@@ -104,7 +108,7 @@ test("the audit resolves the configured remote's base without fetching or writin
 
   git(repo, "config", "--unset", "branch.local.remote");
   const ambiguous = runAudit();
-  expect(ambiguous.success).toBe(false);
+  expect(ambiguous.status).not.toBe(0);
   expect(ambiguous.stderr.toString()).toContain("pass -b <actual-base-ref>");
 });
 

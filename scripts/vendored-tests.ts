@@ -3,18 +3,19 @@
  * It is a canonical path: on macOS `os.tmpdir()` sits behind the `/var` symlink, and the statechart launcher test
  * builds a relative symlink that only resolves from the canonical folder.
  */
+import { spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const ROOT = path.resolve(import.meta.dir, "..");
+const ROOT = path.resolve(import.meta.dirname, "..");
 
 interface Suite {
   readonly name: string;
   readonly source: string;
   readonly cwd: string;
-  readonly install: readonly string[];
-  readonly test: readonly string[];
+  readonly install: readonly [string, ...string[]];
+  readonly test: readonly [string, ...string[]];
 }
 
 const SUITES: readonly Suite[] = [
@@ -31,7 +32,7 @@ const SUITES: readonly Suite[] = [
     name: "statechart",
     source: "plugins/pstack/skills/statechart",
     cwd: "scripts",
-    install: ["bun", "install"],
+    install: ["npm", "install", "--ignore-scripts"],
     test: [
       "node",
       "--disable-warning=ExperimentalWarning",
@@ -41,17 +42,23 @@ const SUITES: readonly Suite[] = [
   },
 ];
 
-const exec = (
-  command: readonly string[],
+function exec(
+  [command, ...args]: readonly [string, ...string[]],
   cwd: string,
-  env: Record<string, string | undefined>,
-) =>
-  Bun.spawn([...command], { cwd, env, stdout: "inherit", stderr: "inherit" })
-    .exited;
+  env: NodeJS.ProcessEnv,
+) {
+  return new Promise<number>((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, stdio: "inherit" });
+    child.once("error", reject);
+    child.once("close", (code) => {
+      resolve(code ?? 1);
+    });
+  });
+}
 
 async function main() {
   const temp = await realpath(tmpdir());
-  const results: Array<{ name: string; code: number }> = [];
+  const results: { name: string; code: number }[] = [];
   for (const suite of SUITES) {
     const work = await mkdtemp(path.join(temp, `oc-pstack-${suite.name}-`));
     const copy = path.join(work, "suite");
@@ -78,7 +85,7 @@ async function main() {
   console.log("");
   for (const result of results)
     console.log(
-      `${result.code === 0 ? "pass" : "FAIL"} ${result.name} (exit ${result.code})`,
+      `${result.code === 0 ? "pass" : "FAIL"} ${result.name} (exit ${String(result.code)})`,
     );
   process.exit(results.every((result) => result.code === 0) ? 0 : 1);
 }

@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, test } from "node:test";
+import { expect } from "expect";
 import {
   lstat,
   mkdtemp,
@@ -32,7 +33,7 @@ import {
   validateRoles,
   vendorOf,
   writeRoleFile,
-} from "../../plugins/pstack/src/models.js";
+} from "../../plugins/pstack/src/models.ts";
 
 const LADDER = ["low", "medium", "high", "xhigh", "max"];
 
@@ -216,7 +217,7 @@ describe("resolution", () => {
     for (const role of ROLES.filter(
       (entry) => !PANEL_ROLES.has(entry) && entry !== "swarm workers",
     ))
-      expect(ref(role), role).toMatchObject({
+      expect(ref(role)).toMatchObject({
         source: "default",
         text: "anthropic/claude-opus-5-5-fast#xhigh",
         notes: [],
@@ -303,7 +304,7 @@ describe("resolution", () => {
   });
 
   test("a budget renders into the role file and reads back", () => {
-    for (const budget of Object.keys(BUDGETS) as Array<keyof typeof BUDGETS>) {
+    for (const budget of Object.keys(BUDGETS) as (keyof typeof BUDGETS)[]) {
       const roles = Object.fromEntries(
         ROLES.map((role) => [
           role,

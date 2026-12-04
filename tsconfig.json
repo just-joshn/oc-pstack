@@ -1,27 +1,30 @@
 {
   "compilerOptions": {
-    "lib": ["ESNext"],
-    "target": "ESNext",
-    "module": "nodenext",
+    "target": "ES2025",
+    "lib": ["ES2025"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "moduleDetection": "force",
-    "types": ["bun"],
-    "moduleResolution": "nodenext",
-    "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": true,
-    "noEmit": true,
+    "types": ["node"],
     "strict": true,
-    "skipLibCheck": true,
-    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
-    "noImplicitOverride": true
+    "noPropertyAccessFromIndexSignature": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedSideEffectImports": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "forceConsistentCasingInFileNames": true,
+    "verbatimModuleSyntax": true,
+    "rewriteRelativeImportExtensions": true,
+    "allowJs": true,
+    "checkJs": true,
+    "skipLibCheck": false,
+    "noEmit": true
   },
-  "include": [
-    "plugins/pstack/index.ts",
-    "plugins/pstack/src",
-    "test",
-    "scripts",
-    "eslint.config.ts",
-    "plugins/pstack/skills/create-skill/validate.ts",
-    "plugins/pstack/automations/benny/check-verdict.ts"
-  ]
+  "files": ["plugins/pstack/src/node-webcrypto.d.ts"],
+  "include": ["**/*"],
+  "exclude": ["node_modules", "dist", ".test-dist", "coverage", ".git"]
 }

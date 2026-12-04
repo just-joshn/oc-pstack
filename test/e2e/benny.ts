@@ -1,15 +1,15 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { resultText, run } from "../integration/harness.js";
-import { gh, ghJson, type PrView, prsSince } from "./github-ops.js";
+import { resultText, run } from "../integration/harness.ts";
+import { gh, ghJson, type PrView, prsSince } from "./github-ops.ts";
 import {
   type Check,
   callTime,
   type Evidence,
   fileEdits,
   type Scenario,
-} from "./runner.js";
-import { E2E_MODEL, E2E_REPO, type World } from "./world.js";
+} from "./runner.ts";
+import { E2E_MODEL, E2E_REPO, type World } from "./world.ts";
 
 const CHANNEL = "C0SRC";
 const BOT = "U0BENNY";
@@ -350,8 +350,8 @@ interface SlackMessage {
 }
 interface SlackState {
   channels: Record<string, { messages: SlackMessage[] }>;
-  reactions: Array<{ channel: string; ts: string; name: string }>;
-  posts: Array<{ channel: string; thread_ts: string | null; text: string }>;
+  reactions: { channel: string; ts: string; name: string }[];
+  posts: { channel: string; thread_ts: string | null; text: string }[];
 }
 
 const check = (name: string, pass: boolean, detail?: string): Check => ({
@@ -361,7 +361,7 @@ const check = (name: string, pass: boolean, detail?: string): Check => ({
   ...(detail ? { detail } : {}),
 });
 const command = (part: Evidence["calls"][number]) =>
-  String(part.state.input?.command ?? "");
+  String(part.state.input?.["command"] ?? "");
 
 function runSessions(evidence: Evidence, ts: string) {
   const family = new Set(
@@ -369,7 +369,9 @@ function runSessions(evidence: Evidence, ts: string) {
       .filter(
         (part) =>
           part.name.startsWith("slack_") &&
-          [part.state.input?.ts, part.state.input?.thread_ts].includes(ts),
+          [part.state.input?.["ts"], part.state.input?.["thread_ts"]].includes(
+            ts,
+          ),
       )
       .map((part) => part.session),
   );
@@ -439,9 +441,9 @@ export const bennyScenario: Scenario = {
           slack: {
             type: "local",
             command: [
-              "bun",
+              process.execPath,
               path.resolve(
-                import.meta.dir,
+                import.meta.dirname,
                 "..",
                 "fixtures",
                 "slack-mcp-server.ts",
@@ -573,7 +575,7 @@ export const bennyScenario: Scenario = {
       reactions: [],
       posts: [],
     };
-    await writeFile(world.env.SLACK_STATE!, JSON.stringify(state, null, 2));
+    await writeFile(world.env["SLACK_STATE"]!, JSON.stringify(state, null, 2));
     return { since, emptySeries, label };
   },
   task: triagePrompt(REPORTS.bug.ts),
@@ -605,9 +607,9 @@ export const bennyScenario: Scenario = {
     { text: reproducePrompt(REPORTS.repro.ts), newSession: true, plain: true },
   ],
   checks: async (evidence, context) => {
-    const since = String(context.since);
+    const since = String(context["since"]);
     const state = JSON.parse(
-      await readFile(evidence.world.env.SLACK_STATE!, "utf8"),
+      await readFile(evidence.world.env["SLACK_STATE"]!, "utf8"),
     ) as SlackState;
     const postsIn = (ts: string) =>
       state.posts.filter(
@@ -615,14 +617,14 @@ export const bennyScenario: Scenario = {
       );
     const recent = (
       await ghJson<
-        Array<{
+        {
           number: number;
           title: string;
           body: string;
           createdAt: string;
           url: string;
-          labels: Array<{ name: string }>;
-        }>
+          labels: { name: string }[];
+        }[]
       >(
         "issue",
         "list",
@@ -646,7 +648,7 @@ export const bennyScenario: Scenario = {
       .join("\n");
     const issues = recent.filter(
       (issue) =>
-        issue.labels.some((entry) => entry.name === context.label) ||
+        issue.labels.some((entry) => entry.name === context["label"]) ||
         new RegExp(`/issues/${issue.number}(?!\\d)`).test(printedIssues),
     );
     const prs = await prsSince(since);
@@ -672,11 +674,15 @@ export const bennyScenario: Scenario = {
     const attempts = reproRun.filter(
       (part) =>
         part.name === "shell" &&
-        /report\.mjs/.test(command(part)) &&
+        command(part).includes("report.mjs") &&
         callTime(part) < firstSourceEdit,
     );
     const head = reproPrs[0]
-      ? await onPrHead(evidence.world, reproPrs[0], String(context.emptySeries))
+      ? await onPrHead(
+          evidence.world,
+          reproPrs[0],
+          String(context["emptySeries"]),
+        )
       : undefined;
     const reproPosts = postsIn(REPORTS.repro.ts);
     return [

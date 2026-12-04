@@ -5,21 +5,21 @@ import type {
   SessionContext,
   SessionPrompt,
 } from "@opencode/plugin/promise/session";
-import { requireTodo } from "./models.js";
+import { requireTodo } from "./models.ts";
 import {
   assertSkill,
   type CommandInput,
   type CommandSpec,
   skillRefused,
   withPromptText,
-} from "./resources.js";
+} from "./resources.ts";
 import {
   type Ctx,
   isRecord,
   OPEN_STATUSES,
   type RunRecord,
   type RunStore,
-} from "./run-state.js";
+} from "./run-state.ts";
 
 export const MODE_ENTRY = "pstack-mode";
 export const MODELS_ENTRY = "pstack-models";
@@ -33,10 +33,10 @@ const MODE_INSTRUCTION = [
   "If OpenCode denies the skill or it is unavailable, report that instead of reading a packaged copy directly.",
 ].join("\n");
 
-export type ModeArgs = {
+export interface ModeArgs {
   readonly kind: "on" | "off" | "task" | "empty";
   readonly rest: string;
-};
+}
 
 export function parseModeArgs(text: string): ModeArgs {
   const trimmed = text.trim();
@@ -66,10 +66,13 @@ export interface ModeDeps {
 }
 
 export class ModeController {
-  constructor(
-    private readonly ctx: Ctx,
-    private readonly deps: ModeDeps,
-  ) {}
+  private readonly ctx: Ctx;
+  private readonly deps: ModeDeps;
+
+  constructor(ctx: Ctx, deps: ModeDeps) {
+    this.ctx = ctx;
+    this.deps = deps;
+  }
 
   private putModeEntry(sessionID: string) {
     return this.ctx.session.instructions.entry.put({
@@ -120,7 +123,7 @@ export class ModeController {
 
   private async supersede(sessionID: string) {
     const mode = await this.deps.store.getMode(sessionID);
-    if (!mode?.runID) return mode;
+    if (typeof mode?.runID !== "string" || mode?.runID === "") return mode;
     const previous = await this.deps.store.getRun(mode.runID);
     if (previous?.stopCleanupPending) await this.deps.onRunClosed(previous);
     if (previous && OPEN_STATUSES.has(previous.status)) {
@@ -187,7 +190,9 @@ export class ModeController {
     await this.putModeEntry(sessionID);
     await this.deps.store.putMode(sessionID, {
       mode: "persistent",
-      ...(mode?.runID ? { runID: mode.runID } : {}),
+      ...(typeof mode?.runID === "string" && mode?.runID !== ""
+        ? { runID: mode.runID }
+        : {}),
     });
     await this.ensureModelsEntry(sessionID);
     if (rest !== "" || hasAttachments(input.prompt))
@@ -206,9 +211,10 @@ export class ModeController {
       key: MODELS_ENTRY,
     });
     await this.deps.store.clearModelsEntry(sessionID);
-    const run = mode?.runID
-      ? await this.deps.store.getRun(mode.runID)
-      : undefined;
+    const run =
+      typeof mode?.runID === "string" && mode?.runID !== ""
+        ? await this.deps.store.getRun(mode.runID)
+        : undefined;
     await this.deps.store.putMode(sessionID, {
       mode: null,
       ...(run ? { runID: run.id } : {}),
@@ -236,7 +242,8 @@ export class ModeController {
 
   async preparePrompt(event: SessionPrompt) {
     const skills = event.prompt.skills;
-    if (skills?.some((attachment) => attachment.id === MODE_SKILL)) return;
+    if (skills?.some((attachment) => attachment.id === MODE_SKILL) === true)
+      return;
     const mode = await this.deps.store.getMode(event.sessionID);
     if (mode?.mode !== "persistent") return;
     try {
@@ -274,9 +281,10 @@ export class ModeController {
           const mode = await this.deps.store.getMode(sessionID);
           if (!mode) return;
           if (mode.mode === null) {
-            const run = mode.runID
-              ? await this.deps.store.getRun(mode.runID)
-              : undefined;
+            const run =
+              typeof mode.runID === "string" && mode.runID !== ""
+                ? await this.deps.store.getRun(mode.runID)
+                : undefined;
             if (!run || !OPEN_STATUSES.has(run.status)) return;
           }
         }
@@ -325,18 +333,25 @@ export class ModeController {
    */
   async contextHook(event: SessionContext) {
     const mode = await this.deps.store.getMode(event.sessionID);
-    if (mode?.mode !== "one-shot" || !mode.runID) return;
+    if (
+      mode?.mode !== "one-shot" ||
+      typeof mode.runID !== "string" ||
+      mode.runID === ""
+    )
+      return;
     const run = await this.deps.store.getRun(mode.runID);
     if (!run || !OPEN_STATUSES.has(run.status)) return;
     const attached = event.messages.some((message) => {
       const marker = message.metadata?.["pstack"];
       return (
-        message.role === "user" && isRecord(marker) && marker.runID === run.id
+        message.role === "user" &&
+        isRecord(marker) &&
+        marker["runID"] === run.id
       );
     });
-    if (attached && mode.queued)
+    if (attached && mode.queued === true)
       await this.markDelivered(event.sessionID, run.id);
-    if (attached || mode.queued) return;
+    if (attached || mode.queued === true) return;
     event.messages.splice(
       Math.min(1, event.messages.length),
       0,
@@ -349,7 +364,7 @@ export class ModeController {
   private async markDelivered(sessionID: string, runID: string) {
     await this.deps.store.withModeChange(sessionID, async () => {
       const current = await this.deps.store.getMode(sessionID);
-      if (current?.runID === runID && current.queued)
+      if (current?.runID === runID && current.queued === true)
         await this.deps.store.putMode(sessionID, { mode: current.mode, runID });
     });
   }
@@ -357,9 +372,10 @@ export class ModeController {
   async forkHook(sessionID: string) {
     const session = await this.ctx.session.get({ sessionID });
     const source = session.fork?.sessionID ?? session.parentID;
-    const sourceMode = source
-      ? await this.deps.store.getMode(source)
-      : undefined;
+    const sourceMode =
+      typeof source === "string" && source !== ""
+        ? await this.deps.store.getMode(source)
+        : undefined;
     if (sourceMode?.mode === "persistent") {
       await this.putModeEntry(sessionID);
       await this.deps.store.putMode(sessionID, { mode: "persistent" });

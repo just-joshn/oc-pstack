@@ -19,19 +19,17 @@ import {
 export interface ChatMessage {
   readonly role: string;
   readonly content?: unknown;
-  readonly tool_calls?: ReadonlyArray<{
+  readonly tool_calls?: readonly {
     readonly id: string;
     readonly function: { readonly name: string; readonly arguments: string };
-  }>;
+  }[];
   readonly tool_call_id?: string;
 }
 
 export interface ChatRequest {
   readonly model: string;
   readonly messages: readonly ChatMessage[];
-  readonly tools?: ReadonlyArray<{
-    readonly function: { readonly name: string };
-  }>;
+  readonly tools?: readonly { readonly function: { readonly name: string } }[];
   readonly stream?: boolean;
 }
 
@@ -265,7 +263,12 @@ export async function startScriptedModel(): Promise<ScriptedModel> {
   });
   return Object.assign(model, {
     baseURL: `http://127.0.0.1:${port}/v1`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) =>
+        server.close(() => {
+          resolve();
+        }),
+      ),
   });
 }
 

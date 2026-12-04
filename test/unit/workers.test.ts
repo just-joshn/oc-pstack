@@ -1,10 +1,11 @@
-import { expect, test } from "bun:test";
+import { test } from "node:test";
+import { expect } from "expect";
 import {
   lastReply,
   newSessionID,
   parseWorkerOptions,
   relayMessageID,
-} from "../../plugins/pstack/src/workers.js";
+} from "../../plugins/pstack/src/workers.ts";
 
 test("a pre-recorded session ID has OpenCode's descending layout, so a retry adopts the same session", () => {
   const first = newSessionID();

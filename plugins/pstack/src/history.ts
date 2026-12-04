@@ -1,7 +1,7 @@
 import { Schema } from "effect";
-import { canonicalPath } from "./models.js";
-import { type Ctx, getSessionIfFound, type RunStore } from "./run-state.js";
-import { isBusy, type Workers } from "./workers.js";
+import { canonicalPath } from "./models.ts";
+import { type Ctx, getSessionIfFound, type RunStore } from "./run-state.ts";
+import { isBusy, type Workers } from "./workers.ts";
 
 const HistoryInput = Schema.Struct({
   action: Schema.Literals(["list", "context", "worktrees"]),
@@ -58,7 +58,9 @@ export function registerHistoryTool(
               project: projectID,
               archived: false,
               limit: 100,
-              ...(cursor ? { cursor } : {}),
+              ...(typeof cursor === "string" && cursor !== ""
+                ? { cursor }
+                : {}),
             });
             sessions.push(
               ...page.data.map((session) => ({
@@ -109,7 +111,11 @@ export function registerHistoryTool(
             }),
           };
         }
-        if (input.action === "context" && input.sessionID) {
+        if (
+          input.action === "context" &&
+          typeof input.sessionID === "string" &&
+          input.sessionID !== ""
+        ) {
           const worker = await store.workerForSession(input.sessionID);
           if (worker?.host) {
             if (worker.parentID !== caller.id) {
@@ -122,7 +128,11 @@ export function registerHistoryTool(
                   "The host session was not recorded by this project.",
                 );
             }
-            if (input.directory && input.directory !== worker.directory)
+            if (
+              typeof input.directory === "string" &&
+              input.directory !== "" &&
+              input.directory !== worker.directory
+            )
               throw new Error("The host worker is at a different directory.");
             return {
               content: JSON.stringify(await workers.remoteContext(worker)),
@@ -157,7 +167,9 @@ export function registerHistoryTool(
             directory: scopedDirectory,
             order: "desc",
             limit: 50,
-            ...(input.search ? { search: input.search } : {}),
+            ...(typeof input.search === "string" && input.search !== ""
+              ? { search: input.search }
+              : {}),
           });
           return {
             content: JSON.stringify({
@@ -169,7 +181,8 @@ export function registerHistoryTool(
             }),
           };
         }
-        if (!input.sessionID) throw new Error("context needs a sessionID.");
+        if (typeof input.sessionID !== "string" || input.sessionID === "")
+          throw new Error("context needs a sessionID.");
         const run = await store.runForSession(ctx, caller.id);
         const worker =
           (run ? await store.getWorker(run.id, input.sessionID) : undefined) ??

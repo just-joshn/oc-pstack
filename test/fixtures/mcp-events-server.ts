@@ -10,8 +10,8 @@
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
-const outbox = process.env.MCP_EVENTS_OUTBOX ?? "";
-const logFile = process.env.MCP_EVENTS_LOG ?? "";
+const outbox = process.env["MCP_EVENTS_OUTBOX"] ?? "";
+const logFile = process.env["MCP_EVENTS_LOG"] ?? "";
 const SUBSCRIPTION = "io.modelcontextprotocol/subscriptionId";
 
 type Id = string | number;
@@ -116,14 +116,14 @@ setInterval(() => {
 
 function handle(message: Message) {
   const params = { ...message.params };
-  delete params._meta;
+  delete params["_meta"];
   log({
     method: message.method,
     ...(message.id !== undefined ? { id: message.id } : {}),
     params,
   });
   if (message.method === "notifications/cancelled") {
-    streams.delete(params.requestId as Id);
+    streams.delete(params["requestId"] as Id);
     return;
   }
   if (message.id === undefined || message.method === undefined) return;
@@ -154,10 +154,10 @@ function handle(message: Message) {
     case "subscriptions/listen":
       // Held open: the client relists event types when told the list changed.
       return notify("notifications/subscriptions/acknowledged", id, {
-        notifications: params.notifications,
+        notifications: params["notifications"],
       });
     case "events/stream": {
-      const name = String(params.name);
+      const name = String(params["name"]);
       if (
         !TYPES.some(
           (type) => type.name === name && type.delivery.includes("push"),
@@ -166,11 +166,11 @@ function handle(message: Message) {
         return fail(id, -32602, `No push event ${name}`);
       streams.set(id, { name });
       const from =
-        typeof params.cursor === "string"
-          ? Number(params.cursor.slice(1))
+        typeof params["cursor"] === "string"
+          ? Number(params["cursor"].slice(1))
           : emitted.length;
       notify("notifications/events/active", id, {
-        cursor: params.cursor ?? `c${emitted.length}`,
+        cursor: params["cursor"] ?? `c${emitted.length}`,
         truncated: false,
         heartbeatMs: 30_000,
       });

@@ -1,20 +1,22 @@
-import { expect, test } from "bun:test";
+import { test } from "node:test";
+import { expect } from "expect";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { REPO_ROOT } from "../paths.ts";
 
 const watcherQueries = [
   ...readFileSync(
-    path.resolve(
-      import.meta.dir,
-      "../../plugins/pstack/skills/poteto-mode/scripts/watch-pr/github.ts",
+    path.join(
+      REPO_ROOT,
+      "plugins/pstack/skills/poteto-mode/scripts/watch-pr/github.ts",
     ),
     "utf8",
   ).matchAll(/^export const \w+_QUERY =\n {2}(".*");$/gm),
 ].map((match) => JSON.parse(match[1]!) as string);
 
-const wrapper = path.resolve(import.meta.dir, "..", "e2e", "gh-confined.ts");
+const wrapper = path.join(REPO_ROOT, "test/e2e/gh-confined.ts");
 const fakeGh = path.join(
   mkdtempSync(path.join(tmpdir(), "gh-confined-")),
   "gh",
@@ -26,7 +28,7 @@ writeFileSync(
 chmodSync(fakeGh, 0o755);
 
 function runConfined(args: string[], env: Record<string, string> = {}) {
-  const result = spawnSync("bun", [wrapper, ...args], {
+  const result = spawnSync(process.execPath, [wrapper, ...args], {
     encoding: "utf8",
     env: {
       ...process.env,

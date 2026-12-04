@@ -1,12 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, test } from "node:test";
+import { expect } from "expect";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import manifest from "../../plugins/pstack/package.json" with { type: "json" };
-import { DEFAULTS } from "../../plugins/pstack/src/models.js";
+import { DEFAULTS } from "../../plugins/pstack/src/models.ts";
+import { PACKAGE_ROOT as PLUGIN, REPO_ROOT } from "../paths.ts";
 
-const ROOT = path.resolve(import.meta.dir, "..", "..");
-const PLUGIN = path.join(ROOT, "plugins", "pstack");
-const SPEC = path.join(ROOT, "opencode-v2-native-pstack-flowcharts.md");
+const SPEC = path.join(REPO_ROOT, "test", "fixtures", "pstack-flowcharts.txt");
 
 interface Chart {
   readonly title: string;
@@ -201,7 +201,7 @@ test("the package layout, ID and manifest are the design's", async () => {
     "LICENSE",
     "LICENSES",
   ])
-    expect(entries.has(entry), entry).toBe(true);
+    expect(entries.has(entry)).toBe(true);
   expect(await readFile(path.join(PLUGIN, "index.ts"), "utf8")).toContain(
     'Plugin.define({ id: "pstack", setup })',
   );
@@ -255,7 +255,7 @@ test("documentation carries the native local configuration example verbatim", as
     path.join(PLUGIN, "README.md"),
     path.join(PLUGIN, "docs", "guide", "01-setup.md"),
   ])
-    expect(await readFile(file, "utf8"), file).toContain(example);
+    expect(await readFile(file, "utf8")).toContain(example);
 });
 
 test("the default role table is the design's policy table", () => {
@@ -268,5 +268,5 @@ test("the default role table is the design's policy table", () => {
   );
   expect(rows).toHaveLength(9);
   for (const { role, values } of rows)
-    expect(DEFAULTS[role as keyof typeof DEFAULTS], role).toEqual(values);
+    expect(DEFAULTS[role as keyof typeof DEFAULTS]).toEqual(values);
 });

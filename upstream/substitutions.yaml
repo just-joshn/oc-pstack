@@ -212,23 +212,9 @@ rules:
         - action: question
           resource: "*"
           effect: deny
-        - action: subagent
-          resource: "*"
-          effect: deny
       ---
 
       # Comment Sicko
-
-      # Thermo-Nuclear Code Quality Review
-    replace: |
-      mode: subagent
-      permissions:
-        - action: question
-          resource: "*"
-          effect: deny
-      ---
-
-      # Thermo-Nuclear Code Quality Review
 
   - id: setup-pstack.description
     file: pstack/skills/setup-pstack/SKILL.md
@@ -4313,15 +4299,6 @@ rules:
           resource: "*"
           effect: deny
       ---
-  - id: flowchart.r2.agents.comment-sicko.2
-    file: pstack/agents/comment-sicko.md
-    count: 1
-    spec: "opencode-v2-native-pstack-flowcharts.md"
-    why: "Adheres to the design: restores the scoped, read-only and evidence-preserving behavior it requires."
-    find: |-
-      # Thermo-Nuclear Code Quality Review
-    replace: |-
-      # Comment Sicko
   - id: flowchart.r2.agents.comment-sicko.3
     file: pstack/agents/comment-sicko.md
     count: 1

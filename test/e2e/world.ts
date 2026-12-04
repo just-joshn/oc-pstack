@@ -26,17 +26,17 @@ import {
   roleFilePath,
   ROLES,
   writeRoleFile,
-} from "../../plugins/pstack/src/models.js";
+} from "../../plugins/pstack/src/models.ts";
 import {
   PACKAGE_ROOT,
   REPO_ROOT,
   run,
   type Server,
   startServer,
-} from "../integration/harness.js";
-import { admitPlaybookModel, E2E_MODEL, playbookModel } from "./model.js";
+} from "../integration/harness.ts";
+import { admitPlaybookModel, E2E_MODEL, playbookModel } from "./model.ts";
 
-export const E2E_REPO = process.env.OC_PSTACK_E2E_GITHUB_REPO ?? "";
+export const E2E_REPO = process.env["OC_PSTACK_E2E_GITHUB_REPO"] ?? "";
 export { E2E_MODEL };
 
 let installed: Promise<string> | undefined;
@@ -48,22 +48,24 @@ export function installedPackage() {
       await mkdtemp(path.join(tmpdir(), "oc-pstack-e2e-pkg-")),
     );
     installFolder = work;
-    // A fallback for a plain script; `bun test` does not run exit handlers, so callers also dispose it themselves.
-    process.on("exit", () => rmSync(work, { recursive: true, force: true }));
+    // Keep cleanup for standalone scripts; test hooks also dispose the installation.
+    process.on("exit", () => {
+      rmSync(work, { recursive: true, force: true });
+    });
     const home = path.join(work, "home");
     await mkdir(home);
     const env = {
-      PATH: process.env.PATH ?? "",
+      PATH: process.env["PATH"] ?? "",
       HOME: home,
       XDG_CONFIG_HOME: path.join(home, ".config"),
       XDG_CACHE_HOME: path.join(home, ".cache"),
       XDG_DATA_HOME: path.join(home, ".local", "share"),
       XDG_STATE_HOME: path.join(home, ".local", "state"),
-      BUN_INSTALL_CACHE_DIR: path.join(work, "cache"),
+      npm_config_cache: path.join(work, "cache"),
     };
     await run(
-      "bun",
-      ["pm", "pack", "--destination", work, "--quiet"],
+      "npm",
+      ["pack", "--pack-destination", work, "--quiet", "--ignore-scripts"],
       PACKAGE_ROOT,
       env,
     );
@@ -77,7 +79,12 @@ export function installedPackage() {
       path.join(app, "package.json"),
       JSON.stringify({ name: "e2e-consumer", private: true, type: "module" }),
     );
-    await run("bun", ["add", tarball], app, env);
+    await run(
+      "npm",
+      ["install", "--ignore-scripts", "--strict-peer-deps", tarball],
+      app,
+      env,
+    );
     return realpath(
       path.join(app, "node_modules", "@justjoshn", "opencode-pstack"),
     );
@@ -122,17 +129,21 @@ function e2eRoles(variants: readonly string[]): Record<string, string[]> {
 async function confinedGitHub(root: string) {
   const bin = path.join(root, "bin");
   await mkdir(bin, { recursive: true });
-  const realGh = await realpath(Bun.which("gh") ?? "gh");
+  const realGh = await realpath(
+    await run("/bin/sh", ["-c", "command -v gh"], root, {
+      PATH: process.env["PATH"] ?? "",
+    }),
+  );
   const realHome = await realpath(userInfo().homedir);
   const ghConfig =
-    process.env.GH_CONFIG_DIR ?? path.join(realHome, ".config", "gh");
+    process.env["GH_CONFIG_DIR"] ?? path.join(realHome, ".config", "gh");
   const wrapper = path.join(bin, "gh");
   await writeFile(
     wrapper,
     [
       "#!/bin/sh",
       `OC_PSTACK_E2E_REPO=${JSON.stringify(E2E_REPO)} OC_PSTACK_E2E_REAL_GH=${JSON.stringify(realGh)} OC_PSTACK_E2E_GH_CONFIG=${JSON.stringify(ghConfig)} OC_PSTACK_E2E_REAL_HOME=${JSON.stringify(realHome)} \\`,
-      `  exec bun ${JSON.stringify(path.join(REPO_ROOT, "test", "e2e", "gh-confined.ts"))} "$@"`,
+      `  exec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(REPO_ROOT, "test", "e2e", "gh-confined.ts"))} "$@"`,
       "",
     ].join("\n"),
   );
@@ -174,7 +185,7 @@ export function confinementPermissions(realHome: string) {
 
 export interface WorldOptions {
   readonly projectFiles?: Record<string, string>;
-  readonly permissions?: ReadonlyArray<Record<string, unknown>>;
+  readonly permissions?: readonly Record<string, unknown>[];
   readonly config?: Record<string, unknown>;
   readonly env?: (root: string) => Record<string, string>;
   readonly roles?: Record<string, string[]>;
@@ -221,7 +232,7 @@ export async function startWorld(options: WorldOptions = {}): Promise<World> {
         ].join("\n");
       },
       env: (root) => ({
-        PATH: `${path.join(root, "bin")}:${process.env.PATH ?? ""}`,
+        PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
         ...options.env?.(root),
       }),
       config: {

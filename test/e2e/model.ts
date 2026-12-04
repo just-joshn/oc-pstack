@@ -6,11 +6,11 @@ import {
   formatRef,
   type ModelRef,
   parseValue,
-} from "../../plugins/pstack/src/models.js";
-import { at, type Server } from "../integration/harness.js";
-import { testOpenAICredential } from "./openai.js";
+} from "../../plugins/pstack/src/models.ts";
+import { at, type Server } from "../integration/harness.ts";
+import { testOpenAICredential } from "./openai.ts";
 
-const configured = process.env.OC_PSTACK_E2E_MODEL ?? "gpt-6-luna";
+const configured = process.env["OC_PSTACK_E2E_MODEL"] ?? "gpt-6-luna";
 export const E2E_MODEL = configured.includes("/")
   ? configured
   : `openai/${configured}`;

@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * A `gh` that only reaches one disposable repository, for model-driven end-to-end runs. It sits first on the test
  * server's PATH. The real `gh` runs with the operator's keyring login, so no token is ever in the model's environment.
@@ -16,9 +16,9 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
-const repo = (process.env.OC_PSTACK_E2E_REPO ?? "").toLowerCase();
-const realGh = process.env.OC_PSTACK_E2E_REAL_GH ?? "";
-const config = process.env.OC_PSTACK_E2E_GH_CONFIG ?? "";
+const repo = (process.env["OC_PSTACK_E2E_REPO"] ?? "").toLowerCase();
+const realGh = process.env["OC_PSTACK_E2E_REAL_GH"] ?? "";
+const config = process.env["OC_PSTACK_E2E_GH_CONFIG"] ?? "";
 const args = process.argv.slice(2);
 
 function refuse(reason: string): never {
@@ -100,7 +100,7 @@ const SHORT_API_FLAG = /^-i*([XHfFqtp])(.*)$/s;
 
 function parseApiArgs(apiArgs: readonly string[]) {
   const positionals: string[] = [];
-  const fields: Array<{ readonly raw: boolean; readonly spec: string }> = [];
+  const fields: { readonly raw: boolean; readonly spec: string }[] = [];
   let method = "GET";
   for (let index = 0; index < apiArgs.length; index++) {
     const arg = apiArgs[index]!;
@@ -222,7 +222,7 @@ function checkRepositoryCall(
 }
 
 function checkGraphql(
-  fields: ReadonlyArray<{ readonly raw: boolean; readonly spec: string }>,
+  fields: readonly { readonly raw: boolean; readonly spec: string }[],
 ) {
   const variables = new Map<string, string>();
   for (const field of fields) {
@@ -339,7 +339,7 @@ const env = {
   ...process.env,
   GH_CONFIG_DIR: config,
   GH_PROMPT_DISABLED: "1",
-  HOME: process.env.OC_PSTACK_E2E_REAL_HOME ?? process.env.HOME,
+  HOME: process.env["OC_PSTACK_E2E_REAL_HOME"] ?? process.env["HOME"],
 } as Record<string, string | undefined>;
 for (const name of [
   "GITHUB_TOKEN",

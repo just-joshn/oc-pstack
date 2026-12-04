@@ -12,14 +12,14 @@ import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { OpenCode } from "@opencode/client";
+import { PACKAGE_ROOT } from "../paths.ts";
 import {
   type ScriptedModel,
   scriptedProvider,
   startScriptedModel,
-} from "./scripted-model.js";
+} from "./scripted-model.ts";
 
-export const REPO_ROOT = path.resolve(import.meta.dir, "..", "..");
-export const PACKAGE_ROOT = path.join(REPO_ROOT, "plugins", "pstack");
+export { PACKAGE_ROOT, REPO_ROOT } from "../paths.ts";
 
 export type Client = ReturnType<typeof OpenCode.make>;
 
@@ -44,11 +44,11 @@ async function freePort() {
     const server = createServer();
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
-      server.close(() =>
+      server.close(() => {
         typeof address === "object" && address
           ? resolve(address.port)
-          : reject(new Error("no port")),
-      );
+          : reject(new Error("no port"));
+      });
     });
   });
 }
@@ -106,7 +106,7 @@ interface Prepared {
 async function prepare(options: StartOptions): Promise<Prepared> {
   // OpenCode discovers skills and config in every ancestor of a project, so a fixture under the real home would read
   // the user's own `.claude`, `.agents` and `.opencode` folders. The fixture must live outside it.
-  const base = await realpath(process.env.OC_PSTACK_TEST_TMP ?? tmpdir());
+  const base = await realpath(process.env["OC_PSTACK_TEST_TMP"] ?? tmpdir());
   const realHome = await realpath(homedir());
   if (base === realHome || base.startsWith(`${realHome}${path.sep}`))
     throw new Error(
@@ -118,7 +118,7 @@ async function prepare(options: StartOptions): Promise<Prepared> {
   const home = path.join(root, "home");
   const project = path.join(root, "project");
   const env: Record<string, string> = {
-    PATH: process.env.PATH ?? "",
+    PATH: process.env["PATH"] ?? "",
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, ".config"),
     XDG_DATA_HOME: path.join(home, ".local", "share"),
@@ -134,16 +134,16 @@ async function prepare(options: StartOptions): Promise<Prepared> {
     ...options.env?.(root),
   };
   for (const directory of [
-    env.XDG_CONFIG_HOME!,
-    env.XDG_DATA_HOME!,
-    env.XDG_STATE_HOME!,
-    env.XDG_CACHE_HOME!,
-    env.TMPDIR!,
+    env["XDG_CONFIG_HOME"]!,
+    env["XDG_DATA_HOME"]!,
+    env["XDG_STATE_HOME"]!,
+    env["XDG_CACHE_HOME"]!,
+    env["TMPDIR"]!,
     project,
   ])
     await mkdir(directory, { recursive: true });
   await writeFile(
-    env.GIT_CONFIG_GLOBAL!,
+    env["GIT_CONFIG_GLOBAL"]!,
     `[init]\n\tdefaultBranch = main\n${options.gitconfig?.(root) ?? ""}`,
   );
   for (const [file, content] of Object.entries(options.homeFiles ?? {})) {
@@ -173,7 +173,7 @@ async function prepare(options: StartOptions): Promise<Prepared> {
   const model = await startScriptedModel();
   const provider = options.model?.split("/", 1)[0] ?? "scripted";
   const configFile = path.join(
-    env.XDG_CONFIG_HOME!,
+    env["XDG_CONFIG_HOME"]!,
     "opencode",
     "opencode.jsonc",
   );
@@ -225,7 +225,7 @@ async function launchService(prepared: Prepared): Promise<Server> {
   await run("opencode", ["service", "start"], prepared.project, prepared.env);
   const state = JSON.parse(
     await readFile(
-      path.join(prepared.env.XDG_STATE_HOME!, "opencode", "service.json"),
+      path.join(prepared.env["XDG_STATE_HOME"]!, "opencode", "service.json"),
       "utf8",
     ),
   ) as { url: string; password: string; pid: number };
@@ -250,7 +250,7 @@ async function launchService(prepared: Prepared): Promise<Server> {
   const logs = () => {
     try {
       const directory = path.join(
-        prepared.env.XDG_DATA_HOME!,
+        prepared.env["XDG_DATA_HOME"]!,
         "opencode",
         "log",
       );
@@ -275,7 +275,7 @@ async function launchService(prepared: Prepared): Promise<Server> {
     stop: async () => {
       await stopService();
       await prepared.model.close();
-      if (process.env.OC_PSTACK_KEEP_TMP !== "1")
+      if (process.env["OC_PSTACK_KEEP_TMP"] !== "1")
         await rm(prepared.root, { recursive: true, force: true });
     },
   };
@@ -304,13 +304,14 @@ async function launch(prepared: Prepared): Promise<Server> {
   child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
   const exited = new Promise<void>((resolve) =>
-    child.on("exit", () => resolve()),
+    child.on("exit", () => {
+      resolve();
+    }),
   );
   const password = await new Promise<string>((resolve, reject) => {
-    const deadline = setTimeout(
-      () => reject(new Error(`server did not start:\n${output}`)),
-      60_000,
-    );
+    const deadline = setTimeout(() => {
+      reject(new Error(`server did not start:\n${output}`));
+    }, 60_000);
     const check = () => {
       const match = /server password (\S+)/.exec(output);
       if (match) {
@@ -319,9 +320,9 @@ async function launch(prepared: Prepared): Promise<Server> {
       } else setTimeout(check, 100);
     };
     check();
-    child.on("exit", (code) =>
-      reject(new Error(`server exited ${code}:\n${output}`)),
-    );
+    child.on("exit", (code) => {
+      reject(new Error(`server exited ${code}:\n${output}`));
+    });
   });
   const baseUrl = `http://127.0.0.1:${port}`;
   const client = OpenCode.make({
@@ -349,7 +350,7 @@ async function launch(prepared: Prepared): Promise<Server> {
     stop: async () => {
       await kill();
       await prepared.model.close();
-      if (process.env.OC_PSTACK_KEEP_TMP !== "1")
+      if (process.env["OC_PSTACK_KEEP_TMP"] !== "1")
         await rm(prepared.root, { recursive: true, force: true });
     },
   };
@@ -404,10 +405,10 @@ export interface ToolPart {
   readonly state: {
     readonly status: string;
     readonly input?: Record<string, unknown>;
-    readonly content?: ReadonlyArray<{
+    readonly content?: readonly {
       readonly type: string;
       readonly text?: string;
-    }>;
+    }[];
     readonly error?: unknown;
     readonly metadata?: Record<string, unknown>;
   };
@@ -422,10 +423,10 @@ export async function toolCalls(
   return messages.flatMap((message) =>
     message.type === "assistant"
       ? (
-          message.content as unknown as ReadonlyArray<{
+          message.content as unknown as readonly {
             readonly type: string;
             readonly name?: string;
-          }>
+          }[]
         ).filter(
           (part): part is ToolPart =>
             part.type === "tool" && (name === undefined || part.name === name),
@@ -484,12 +485,12 @@ export async function answerUntilIdle(
     .finally(() => {
       done = true;
     });
-  const answered: Array<{
+  const answered: {
     readonly sessionID: string;
     readonly action: string;
     readonly resources: readonly string[];
     readonly decision: Decision;
-  }> = [];
+  }[] = [];
   const seen = new Set<string>();
   while (!done) {
     for (const target of [sessionID, ...watch]) {
@@ -526,7 +527,7 @@ export async function pstackStatus(
   sessionID: string,
   directory = server.project,
 ) {
-  const { PstackRpc } = await import("../../plugins/pstack/src/rpc.js");
+  const { PstackRpc } = await import("../../plugins/pstack/src/rpc.ts");
   // Plugin RPC is served per location. `opencode serve` defaults to the folder it started in, but a managed background
   // service's default location has no pstack instance, so the call names the session's location.
   return (await server.client
@@ -540,7 +541,7 @@ export async function pstackStatus(
       wake: { idle: boolean; round: number; quiet?: string };
       [key: string]: unknown;
     } | null;
-    workers: Array<{
+    workers: {
       id: string;
       state: string;
       placement: string;
@@ -549,20 +550,20 @@ export async function pstackStatus(
       sha?: string;
       linked: boolean;
       [key: string]: unknown;
-    }>;
-    automations: Array<{
+    }[];
+    automations: {
       id: string;
       state: string;
       reason?: string;
       purpose: string;
-    }>;
-    verdicts: Array<{ result: string; patch: string; verifier: string }>;
-    grants: Array<{
+    }[];
+    verdicts: { result: string; patch: string; verifier: string }[];
+    grants: {
       action: string;
       items: string[];
       revoked?: number;
       boot: string;
-    }>;
+    }[];
     collisions: { skills: string[]; agents: string[]; commands: string[] };
   };
 }

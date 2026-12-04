@@ -1,8 +1,10 @@
 import { mkdtemp, realpath, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { resultText, run, type ToolPart } from "../integration/harness.js";
-import { E2E_REPO } from "./world.js";
+import { setTimeout as delay } from "node:timers/promises";
+import { resultText, run, type ToolPart } from "../integration/harness.ts";
+import { capture } from "../process.ts";
+import { E2E_REPO } from "./world.ts";
 
 const IDENTITY = [
   "-c",
@@ -13,25 +15,18 @@ const IDENTITY = [
 
 export const ghEnv = () => {
   const env = { ...process.env } as Record<string, string>;
-  if (process.env.OC_PSTACK_E2E_GH_USE_KEYRING === "1") {
-    delete env.GITHUB_TOKEN;
-    delete env.GH_TOKEN;
+  if (process.env["OC_PSTACK_E2E_GH_USE_KEYRING"] === "1") {
+    delete env["GITHUB_TOKEN"];
+    delete env["GH_TOKEN"];
   }
   return env;
 };
 
-export async function sh(command: string[], cwd: string) {
-  const child = Bun.spawn(command, {
+export async function sh(command: [string, ...string[]], cwd: string) {
+  const { stdout, stderr, code } = await capture(command, {
     cwd,
     env: ghEnv(),
-    stdout: "pipe",
-    stderr: "pipe",
   });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
   if (code !== 0)
     throw new Error(
       `${command.join(" ")} failed (${code}): ${stderr || stdout}`,
@@ -49,7 +44,7 @@ export async function gh(...args: string[]) {
       return await sh(["gh", ...args], tmpdir());
     } catch (error) {
       if (attempt >= 4 || !TRANSIENT.test(String(error))) throw error;
-      await Bun.sleep(5_000 * attempt);
+      await delay(5_000 * attempt);
     }
   }
 }
@@ -117,16 +112,16 @@ export interface PrView {
   readonly baseRefName: string;
   readonly headRefName: string;
   readonly headRefOid: string;
-  readonly comments: ReadonlyArray<{ readonly body: string }>;
-  readonly reviews: ReadonlyArray<{
+  readonly comments: readonly { readonly body: string }[];
+  readonly reviews: readonly {
     readonly body: string;
     readonly state: string;
-  }>;
-  readonly commits: ReadonlyArray<{ readonly messageHeadline: string }>;
-  readonly statusCheckRollup: ReadonlyArray<{
+  }[];
+  readonly commits: readonly { readonly messageHeadline: string }[];
+  readonly statusCheckRollup: readonly {
     readonly conclusion?: string;
     readonly status?: string;
-  }>;
+  }[];
 }
 
 const VIEW =
@@ -144,7 +139,7 @@ export const prView = (number: number) =>
   );
 
 export async function prsSince(since: string) {
-  const list = await ghJson<Array<{ number: number; createdAt: string }>>(
+  const list = await ghJson<{ number: number; createdAt: string }[]>(
     "pr",
     "list",
     "--repo",
@@ -166,14 +161,14 @@ export async function prsSince(since: string) {
 export async function worldPrs(
   since: string,
   world: { readonly project: string; readonly env: Record<string, string> },
-  calls: ReadonlyArray<ToolPart>,
+  calls: readonly ToolPart[],
 ) {
   const created = calls
     .filter(
       (part) =>
         part.name === "shell" &&
         /\bpr\s+create\b|\/pulls\b/.test(
-          String(part.state.input?.command ?? ""),
+          String(part.state.input?.["command"] ?? ""),
         ),
     )
     .map(resultText)
@@ -254,7 +249,7 @@ export async function settledChecks(number: number, timeout = 600_000) {
       view.statusCheckRollup.every((check) => check.status === "COMPLETED")
     )
       return view;
-    await Bun.sleep(5_000);
+    await delay(5_000);
   }
   throw new Error(`checks on #${number} did not settle`);
 }

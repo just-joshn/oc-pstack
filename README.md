@@ -2,7 +2,7 @@
 
 This repository develops **pstack for OpenCode V2.4.3**. The plugin package, `@justjoshn/opencode-pstack` (plugin ID
 `pstack`), lives in [`plugins/pstack/`](./plugins/pstack/README.md). Its specification is
-[`opencode-v2-native-pstack-flowcharts.md`](./opencode-v2-native-pstack-flowcharts.md).
+[pstack flowcharts used by the conformance tests](./test/fixtures/pstack-flowcharts.txt).
 
 ## Install
 
@@ -21,7 +21,7 @@ Add `@justjoshn/opencode-pstack` to your OpenCode config (`~/.config/opencode/op
 
 ### From a local checkout
 
-Run `bun install --frozen-lockfile` here, then add the package directory to your OpenCode config. From this directory:
+Use the Node.js version in `.node-version`. Run `npm ci` here, then add the package directory to your OpenCode config. From this directory:
 
 ```json
 {
@@ -47,11 +47,14 @@ for options and remote hosts.
 ## Checks
 
 ```sh
-bun run typecheck && bun run lint && bun run format:check
-bun run test               # unit, including the design adherence test
-bun run test:integration   # private OpenCode 2.4.3 servers
-bun run test:vendored      # upstream's own watch-pr and statechart suites
+npm run check              # formatting, types, lint, build, coverage, and audit
+npm test                   # unit tests
+npm run test:integration   # private OpenCode 2.4.3 servers and packed skills
+npm run test:vendored      # upstream watch-pr and statechart suites
+npm run hooks:install      # optional local Git hooks
 ```
+
+The upstream `watch-pr` suite and the packed skills exercised by integration still use Bun. Install Bun 1.4.5 for those tests.
 
 [CONFORMANCE.md](./plugins/pstack/CONFORMANCE.md) records what is verified and what is not.
 

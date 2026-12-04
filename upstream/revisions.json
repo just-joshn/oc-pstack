@@ -44,30 +44,15 @@
       "source": "pstack/LICENSE",
       "destination": "plugins/pstack/LICENSES/pstack/LICENSE"
     },
-    {
-      "source": "pstack/README.md",
-      "destination": "plugins/pstack/README.md"
-    },
-    {
-      "source": "pstack/assets/",
-      "destination": "plugins/pstack/assets/"
-    },
-    {
-      "source": "pstack/agents/",
-      "destination": "plugins/pstack/agents/"
-    },
+    { "source": "pstack/README.md", "destination": "plugins/pstack/README.md" },
+    { "source": "pstack/assets/", "destination": "plugins/pstack/assets/" },
+    { "source": "pstack/agents/", "destination": "plugins/pstack/agents/" },
     {
       "source": "pstack/automations/",
       "destination": "plugins/pstack/automations/"
     },
-    {
-      "source": "pstack/docs/",
-      "destination": "plugins/pstack/docs/"
-    },
-    {
-      "source": "pstack/skills/",
-      "destination": "plugins/pstack/skills/"
-    },
+    { "source": "pstack/docs/", "destination": "plugins/pstack/docs/" },
+    { "source": "pstack/skills/", "destination": "plugins/pstack/skills/" },
     {
       "source": "cursor-team-kit/.cursor-plugin/",
       "exclude": "Cursor marketplace manifest. Replaced by the npm package manifest and Plugin.define (spec section 2, plugin manifest row)."
@@ -479,7 +464,6 @@
         "comment-sicko.profile",
         "flowchart.agents.comment-sicko.1",
         "flowchart.r2.agents.comment-sicko.1",
-        "flowchart.r2.agents.comment-sicko.2",
         "flowchart.r2.agents.comment-sicko.3",
         "flowchart.r2.agents.comment-sicko.4",
         "flowchart.r2.agents.comment-sicko.5",
@@ -579,9 +563,7 @@
       "size": 5517,
       "disposition": "adapted",
       "destination": "plugins/pstack/automations/benny/skills/reproduce-and-fix-issues/references/control-adapter.md",
-      "rules": [
-        "control-adapter.path"
-      ]
+      "rules": ["control-adapter.path"]
     },
     {
       "source": "pstack/automations/benny/skills/reproduce-and-fix-issues/references/feature-map.example.md",
@@ -590,9 +572,7 @@
       "size": 5646,
       "disposition": "adapted",
       "destination": "plugins/pstack/automations/benny/skills/reproduce-and-fix-issues/references/feature-map.example.md",
-      "rules": [
-        "feature-map-example.path"
-      ]
+      "rules": ["feature-map-example.path"]
     },
     {
       "source": "pstack/automations/benny/skills/reproduce-and-fix-issues/references/verify-existing-fix.md",
@@ -655,10 +635,7 @@
       "size": 10307,
       "disposition": "adapted",
       "destination": "plugins/pstack/automations/benny/skills/triage-issue-reports/SKILL.md",
-      "rules": [
-        "benny-triage.top-level-trigger",
-        "benny-triage.trusted-dedupe"
-      ]
+      "rules": ["benny-triage.top-level-trigger", "benny-triage.trusted-dedupe"]
     },
     {
       "source": "pstack/automations/benny/skills/triage-issue-reports/references/routing.example.md",
@@ -667,9 +644,7 @@
       "size": 1892,
       "disposition": "adapted",
       "destination": "plugins/pstack/automations/benny/skills/triage-issue-reports/references/routing.example.md",
-      "rules": [
-        "routing-example.path"
-      ]
+      "rules": ["routing-example.path"]
     },
     {
       "source": "pstack/automations/benny/templates/configuration.example.yaml",
@@ -692,10 +667,7 @@
       "size": 1822,
       "disposition": "adapted",
       "destination": "plugins/pstack/automations/benny/templates/reproduce-automation-prompt.md",
-      "rules": [
-        "reproduce-template.source",
-        "reproduce-template.path"
-      ]
+      "rules": ["reproduce-template.source", "reproduce-template.path"]
     },
     {
       "source": "pstack/automations/benny/templates/triage-automation-prompt.md",
@@ -704,10 +676,7 @@
       "size": 1569,
       "disposition": "adapted",
       "destination": "plugins/pstack/automations/benny/templates/triage-automation-prompt.md",
-      "rules": [
-        "triage-template.source",
-        "triage-template.path"
-      ]
+      "rules": ["triage-template.source", "triage-template.path"]
     },
     {
       "source": "pstack/docs/guide/01-setup.md",
@@ -854,9 +823,7 @@
       "size": 2649,
       "disposition": "adapted",
       "destination": "plugins/pstack/docs/guide/README.md",
-      "rules": [
-        "guide-readme.invocation"
-      ]
+      "rules": ["guide-readme.invocation"]
     },
     {
       "source": "pstack/docs/guide/images/design.jpg",
@@ -929,10 +896,7 @@
       "size": 722,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/architect/SKILL.md",
-      "rules": [
-        "flowchart.skills.architect.1",
-        "flowchart.skills.architect.2"
-      ]
+      "rules": ["flowchart.skills.architect.1", "flowchart.skills.architect.2"]
     },
     {
       "source": "pstack/skills/arena/SKILL.md",
@@ -1030,9 +994,7 @@
       "size": 5626,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/create-formal-verification-skill/SKILL.md",
-      "rules": [
-        "create-formal-verification-skill.discovery"
-      ]
+      "rules": ["create-formal-verification-skill.discovery"]
     },
     {
       "source": "pstack/skills/create-verification-skill/SKILL.md",
@@ -1098,9 +1060,7 @@
       "size": 1207,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/how/SKILL.md",
-      "rules": [
-        "how.explore"
-      ]
+      "rules": ["how.explore"]
     },
     {
       "source": "pstack/skills/in-your-own-words/SKILL.md",
@@ -1158,9 +1118,7 @@
       "size": 4922,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/maintain-verification-skill/SKILL.md",
-      "rules": [
-        "maintain-verification-skill.root"
-      ]
+      "rules": ["maintain-verification-skill.root"]
     },
     {
       "source": "pstack/skills/make-bot-ui/SKILL.md",
@@ -1169,9 +1127,7 @@
       "size": 4649,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/make-bot-ui/SKILL.md",
-      "rules": [
-        "make-bot-ui.fail-closed"
-      ]
+      "rules": ["make-bot-ui.fail-closed"]
     },
     {
       "source": "pstack/skills/no-comments/SKILL.md",
@@ -1236,9 +1192,7 @@
       "size": 3166,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-help/references/prompting.md",
-      "rules": [
-        "poteto-help.prompting-loop"
-      ]
+      "rules": ["poteto-help.prompting-loop"]
     },
     {
       "source": "pstack/skills/poteto-help/references/recipes.md",
@@ -1438,9 +1392,7 @@
       "size": 1539,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.multi-phase-plan.1"
-      ]
+      "rules": ["flowchart.skills.poteto-mode.playbooks.multi-phase-plan.1"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/opening-a-pr.md",
@@ -1512,9 +1464,7 @@
       "size": 1287,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/runtime-forensics.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.runtime-forensics.1"
-      ]
+      "rules": ["flowchart.skills.poteto-mode.playbooks.runtime-forensics.1"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/session-pickup.md",
@@ -1987,10 +1937,7 @@
       "size": 1396,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/reflect/SKILL.md",
-      "rules": [
-        "reflect.transcript",
-        "reflect.destination"
-      ]
+      "rules": ["reflect.transcript", "reflect.destination"]
     },
     {
       "source": "pstack/skills/reframe/SKILL.md",
@@ -2051,9 +1998,7 @@
       "size": 6522,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/show-me-your-work/SKILL.md",
-      "rules": [
-        "show-me-your-work.transcript"
-      ]
+      "rules": ["show-me-your-work.transcript"]
     },
     {
       "source": "pstack/skills/show-me-your-work/references/decision-log-template.tsv",
@@ -6084,10 +6029,7 @@
       "size": 3143,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/tdd/SKILL.md",
-      "rules": [
-        "flowchart.skills.tdd.1",
-        "flowchart.skills.tdd.2"
-      ]
+      "rules": ["flowchart.skills.tdd.1", "flowchart.skills.tdd.2"]
     },
     {
       "source": "pstack/skills/teach/SKILL.md",

@@ -1,18 +1,6 @@
-build
-coverage
-bun.lock
-
-# Vendored upstream files must stay byte-identical to the pinned snapshot or its substitution output
-# (scripts/vendor.ts). Port-owned files inside vendored roots are re-included below.
-upstream/snapshot
-upstream/revisions.json
-plugins/pstack/skills/*
-!plugins/pstack/skills/create-skill/
-plugins/pstack/agents
-plugins/pstack/automations/benny/*
-!plugins/pstack/automations/benny/check-verdict.ts
-plugins/pstack/docs/guide
-plugins/pstack/docs/harness
-plugins/pstack/LICENSES
-plugins/pstack/assets
-plugins/pstack/README.md
+# Generated files; the package manager owns the lockfile.
+**/dist/
+**/.test-dist/
+**/coverage/
+**/node_modules/
+package-lock.json

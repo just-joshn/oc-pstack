@@ -1,13 +1,14 @@
-import { expect, test } from "bun:test";
+import { test } from "node:test";
+import { expect } from "expect";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
-import { registerHistoryTool } from "../../plugins/pstack/src/history.js";
+import { registerHistoryTool } from "../../plugins/pstack/src/history.ts";
 import {
   RunStore,
   type Ctx,
   type WorkerRecord,
-} from "../../plugins/pstack/src/run-state.js";
-import type { Workers } from "../../plugins/pstack/src/workers.js";
-import { MemoryStorage } from "./fakes.js";
+} from "../../plugins/pstack/src/run-state.ts";
+import type { Workers } from "../../plugins/pstack/src/workers.ts";
+import { MemoryStorage } from "./fakes.ts";
 
 type HistoryExecute = (
   input: {
@@ -149,9 +150,7 @@ test("worktrees skips runs whose owner is confirmed SessionNotFoundError and inc
     { action: "worktrees" },
     toolContext("ses_caller"),
   );
-  const payload = JSON.parse(result.content) as {
-    workers: Array<{ id: string }>;
-  };
+  const payload = JSON.parse(result.content) as { workers: { id: string }[] };
   expect(payload.workers.map((entry) => entry.id)).toEqual(["ses_worker_live"]);
 });
 

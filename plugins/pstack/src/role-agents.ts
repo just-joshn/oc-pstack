@@ -20,8 +20,8 @@ import {
   type Role,
   ROLES,
   resolveRole,
-} from "./models.js";
-import type { Ctx } from "./run-state.js";
+} from "./models.ts";
+import type { Ctx } from "./run-state.ts";
 
 export const VARIANT_BASES = ["poteto-agent", "general"] as const;
 
@@ -43,16 +43,16 @@ export function variantID(
   options: { seat?: number; effort?: Effort } = {},
 ) {
   if (PANEL_ROLES.has(role))
-    return `${base}-${slug(role)}-${options.seat ?? 1}`;
+    return `${base}-${slug(role)}-${String(options.seat ?? 1)}`;
   return options.effort
     ? `${base}-${slug(role)}-${options.effort}`
     : `${base}-${slug(role)}`;
 }
 
-type RoleModelInputs = {
+interface RoleModelInputs {
   readonly roleFile: Awaited<ReturnType<typeof readRoleFile>>;
   readonly models: Awaited<ReturnType<Ctx["model"]["list"]>>;
-};
+}
 
 export async function computeVariants(
   ctx: Ctx,
@@ -97,7 +97,11 @@ const fingerprint = (variants: readonly RoleVariant[]) =>
 export class RoleAgents {
   private variants: readonly RoleVariant[] = [];
 
-  constructor(private readonly ctx: Ctx) {}
+  private readonly ctx: Ctx;
+
+  constructor(ctx: Ctx) {
+    this.ctx = ctx;
+  }
 
   get(id: string) {
     return this.variants.find((variant) => variant.id === id);
@@ -116,7 +120,7 @@ export class RoleAgents {
           Object.assign(info, settings);
           info.mode = "subagent";
           info.hidden = true;
-          info.description = `${base.description ?? variant.base} (pstack ${variant.role}${variant.seat ? ` seat ${variant.seat}` : ""}${variant.effort ? ` at ${variant.effort}` : ""})`;
+          info.description = `${base.description ?? variant.base} (pstack ${variant.role}${variant.seat ? ` seat ${String(variant.seat)}` : ""}${variant.effort ? ` at ${variant.effort}` : ""})`;
           if (variant.model)
             info.model = Model.Ref.parse(formatRef(variant.model));
           else delete info.model;
