@@ -35,6 +35,7 @@ import {
   type RunRecord,
   RunStore,
 } from "./src/run-state.ts";
+import { registerWebhookServer } from "./src/webhooks.ts";
 import {
   parseWorkerOptions,
   readWorkerLocation,
@@ -195,6 +196,7 @@ async function setup(ctx: Plugin.Context) {
       }),
   ];
   await registerCommands(ctx, commands, existingCommands);
+  await registerWebhookServer(ctx);
   // Collisions are read from the final registries at the caller's location, after every source's transform ran.
   const collisionsAt = async (sessionID?: string) => {
     const directory =

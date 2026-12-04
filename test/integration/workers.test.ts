@@ -426,7 +426,7 @@ await describe("workers", async () => {
         .split("\n")
         .find((line) => line.endsWith(`\t${directory}`));
       expect(row).toContain("\tscratch:1\t");
-      expect(row).toContain("\thold-scratch\t");
+      expect(row).toContain("\tverify-recent-chat\t");
       await promptAndWait(
         server,
         worker,

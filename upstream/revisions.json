@@ -1008,8 +1008,22 @@
       "blob": "446342ca35a46af771271e0cd901354a61997589",
       "mode": "100644",
       "size": 4649,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/skills/make-bot-ui/SKILL.md"
+      "disposition": "adapted",
+      "destination": "plugins/pstack/skills/make-bot-ui/SKILL.md",
+      "rules": [
+        "make-bot-ui.skills.make-bot-ui.1",
+        "make-bot-ui.skills.make-bot-ui.2",
+        "make-bot-ui.skills.make-bot-ui.3",
+        "make-bot-ui.skills.make-bot-ui.4",
+        "make-bot-ui.skills.make-bot-ui.5",
+        "make-bot-ui.skills.make-bot-ui.6",
+        "make-bot-ui.skills.make-bot-ui.7",
+        "make-bot-ui.skills.make-bot-ui.8",
+        "make-bot-ui.skills.make-bot-ui.9",
+        "make-bot-ui.skills.make-bot-ui.10",
+        "make-bot-ui.skills.make-bot-ui.11",
+        "make-bot-ui.skills.make-bot-ui.12"
+      ]
     },
     {
       "source": "pstack/skills/no-comments/SKILL.md",

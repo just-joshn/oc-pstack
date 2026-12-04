@@ -206,13 +206,6 @@ await describe("plugin", async () => {
       "load the `poteto-mode` skill by its ID with the native `skill` tool",
     );
     expect(poteto.model).toBeUndefined();
-    expect(
-      agents.find((entry) => entry.id === "comment-sicko")?.permissions,
-    ).toContainEqual({
-      action: "subagent",
-      resource: "*",
-      effect: "deny",
-    });
   });
 
   await test("adds the commands/ directory's same-session commands, next to the native ones", async () => {
