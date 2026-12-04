@@ -1,8 +1,10 @@
 # opencode-pstack
 
 This repository develops **pstack for OpenCode V2.4.3**. The plugin package, `@justjoshn/opencode-pstack` (plugin ID
-`pstack`), lives in [`plugins/pstack/`](./plugins/pstack/README.md). Its specification is
-[`opencode-v2-native-pstack-flowcharts.md`](./opencode-v2-native-pstack-flowcharts.md).
+`pstack`), lives in [`plugins/pstack/`](./plugins/pstack/README.md). Its single source of truth is Cursor's pstack
+plugin at the commit pinned in [`upstream/revisions.json`](./upstream/revisions.json). Every shipped difference from
+that text is a substitution rule in [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) that swaps a Cursor
+mechanism for its OpenCode one.
 
 ## Install
 

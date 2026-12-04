@@ -78,7 +78,7 @@ budgets:
   operations_follow_up_minutes: 45
 
 models:
-  triage: "provider/model#variant"
-  reproduce: "provider/model#variant"
-  code: "provider/model#variant"
-  media_review: "provider/model#variant"
+  triage: "choose-an-available-public-model-slug"
+  reproduce: "choose-an-available-public-model-slug"
+  code: "choose-an-available-public-model-slug"
+  media_review: "choose-an-available-public-model-slug"

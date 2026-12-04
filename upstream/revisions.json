@@ -220,39 +220,24 @@
       "blob": "69289ac517e8a28380c8eca5c6692e8a601fa62c",
       "mode": "100644",
       "size": 4333,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/control-cli/SKILL.md",
-      "rules": [
-        "flowchart.skills.control-cli.1",
-        "flowchart.skills.control-cli.2"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/control-cli/SKILL.md"
     },
     {
       "source": "cursor-team-kit/skills/control-ui/SKILL.md",
       "blob": "68484fd5418cc893a6bf40e0db45b3001dcf5947",
       "mode": "100644",
       "size": 4802,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/control-ui/SKILL.md",
-      "rules": [
-        "flowchart.skills.control-ui.1",
-        "flowchart.skills.control-ui.2",
-        "flowchart.skills.control-ui.3",
-        "parity.v2.skills.control-ui.1"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/control-ui/SKILL.md"
     },
     {
       "source": "cursor-team-kit/skills/deslop/SKILL.md",
       "blob": "1b3827c7f991182149a7abda696af43ff8f17a12",
       "mode": "100644",
       "size": 719,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/deslop/SKILL.md",
-      "rules": [
-        "flowchart.skills.deslop.1",
-        "flowchart.skills.deslop.2",
-        "flowchart.skills.deslop.3"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/deslop/SKILL.md"
     },
     {
       "source": "cursor-team-kit/skills/fix-ci/SKILL.md",
@@ -434,23 +419,12 @@
         "readme.loop",
         "readme.agent-links",
         "readme.general",
-        "readme.comment-sicko",
         "readme.not-shipped",
         "readme.plan",
         "readme.role-file",
         "readme.user-skill-mention",
         "readme.benny",
-        "flowchart.README.1",
-        "flowchart.README.2",
-        "flowchart.README.3",
-        "flowchart.README.4",
-        "flowchart.README.5",
-        "flowchart.r2.README.2",
-        "flowchart.r2.README.3",
-        "parity.v2.README.1",
-        "parity.v2.README.2",
-        "parity.v2.README.3",
-        "parity.v2.README.4"
+        "readme.comment-sicko-agent"
       ]
     },
     {
@@ -460,16 +434,7 @@
       "size": 2219,
       "disposition": "adapted",
       "destination": "plugins/pstack/agents/comment-sicko.md",
-      "rules": [
-        "comment-sicko.profile",
-        "flowchart.agents.comment-sicko.1",
-        "flowchart.r2.agents.comment-sicko.1",
-        "flowchart.r2.agents.comment-sicko.3",
-        "flowchart.r2.agents.comment-sicko.4",
-        "flowchart.r2.agents.comment-sicko.5",
-        "flowchart.r2.agents.comment-sicko.6",
-        "flowchart.r2.agents.comment-sicko.7"
-      ]
+      "rules": ["comment-sicko.profile"]
     },
     {
       "source": "pstack/agents/poteto-agent.md",
@@ -484,8 +449,7 @@
         "poteto-agent.profile",
         "poteto-agent.spawn",
         "poteto-agent.locate",
-        "poteto-agent.missing",
-        "flowchart.agents.poteto-agent.1"
+        "poteto-agent.missing"
       ]
     },
     {
@@ -517,11 +481,7 @@
         "benny-intent.commit",
         "benny-intent.create",
         "benny-intent.prompts",
-        "benny-intent.existing",
-        "flowchart.automations.benny.FOR_AGENTS.1",
-        "flowchart.automations.benny.FOR_AGENTS.2",
-        "flowchart.automations.benny.FOR_AGENTS.3",
-        "flowchart.r2.automations.benny.FOR_AGENTS.1"
+        "benny-intent.existing"
       ]
     },
     {
@@ -538,8 +498,7 @@
         "benny-readme.enable",
         "benny-readme.user-config",
         "benny-readme.commit",
-        "benny-readme.review",
-        "flowchart.automations.benny.README.1"
+        "benny-readme.review"
       ]
     },
     {
@@ -552,8 +511,7 @@
       "rules": [
         "benny-repro.marker",
         "benny-repro.reference-root",
-        "reproduce.slack-actions",
-        "flowchart.r2.automations.benny.skills.reproduce-and-fix-issues.1"
+        "reproduce.slack-actions"
       ]
     },
     {
@@ -618,14 +576,7 @@
         "setup-benny.replace-existing",
         "setup-benny.boundary",
         "setup-benny.test-commit",
-        "setup-benny.marker-preflight",
-        "flowchart.automations.benny.skills.setup-benny.1",
-        "flowchart.automations.benny.skills.setup-benny.2",
-        "flowchart.automations.benny.skills.setup-benny.3",
-        "flowchart.automations.benny.skills.setup-benny.4",
-        "parity.v2.automations.benny.skills.setup-benny.1",
-        "parity.v2.automations.benny.skills.setup-benny.2",
-        "parity.v2.automations.benny.skills.setup-benny.3"
+        "setup-benny.marker-preflight"
       ]
     },
     {
@@ -635,7 +586,7 @@
       "size": 10307,
       "disposition": "adapted",
       "destination": "plugins/pstack/automations/benny/skills/triage-issue-reports/SKILL.md",
-      "rules": ["benny-triage.top-level-trigger", "benny-triage.trusted-dedupe"]
+      "rules": ["benny-triage.trusted-dedupe"]
     },
     {
       "source": "pstack/automations/benny/skills/triage-issue-reports/references/routing.example.md",
@@ -656,8 +607,7 @@
       "rules": [
         "configuration-example.slack-actions",
         "configuration-example.routing-path",
-        "configuration-example.feature-map-path",
-        "parity.v2.automations.benny.templates.configuration.example.yaml.1"
+        "configuration-example.feature-map-path"
       ]
     },
     {
@@ -693,11 +643,7 @@
         "guide-setup.alias",
         "guide-setup.role-reload",
         "guide-setup.verify-root",
-        "guide-setup.mode",
-        "flowchart.docs.guide.01-setup.1",
-        "flowchart.docs.guide.01-setup.2",
-        "flowchart.docs.guide.01-setup.3",
-        "flowchart.docs.guide.01-setup.4"
+        "guide-setup.mode"
       ]
     },
     {
@@ -707,11 +653,7 @@
       "size": 8678,
       "disposition": "adapted",
       "destination": "plugins/pstack/docs/guide/02-poteto-mode.md",
-      "rules": [
-        "guide-mode.persistent",
-        "guide-mode.isolation",
-        "flowchart.docs.guide.02-poteto-mode.1"
-      ]
+      "rules": ["guide-mode.persistent", "guide-mode.isolation"]
     },
     {
       "source": "pstack/docs/guide/03-understand.md",
@@ -736,14 +678,7 @@
       "size": 5720,
       "disposition": "adapted",
       "destination": "plugins/pstack/docs/guide/05-build-and-clean.md",
-      "rules": [
-        "guide-build.deslop",
-        "flowchart.docs.guide.05-build-and-clean.1",
-        "flowchart.r2.docs.guide.05-build-and-clean.1",
-        "flowchart.r2.docs.guide.05-build-and-clean.2",
-        "flowchart.r2.docs.guide.05-build-and-clean.3",
-        "flowchart.r2.docs.guide.05-build-and-clean.4"
-      ]
+      "rules": ["guide-build.deslop"]
     },
     {
       "source": "pstack/docs/guide/06-verify-and-ship.md",
@@ -752,13 +687,7 @@
       "size": 13484,
       "disposition": "adapted",
       "destination": "plugins/pstack/docs/guide/06-verify-and-ship.md",
-      "rules": [
-        "guide-verify.root",
-        "flowchart.r2.docs.guide.06-verify-and-ship.1",
-        "flowchart.r2.docs.guide.06-verify-and-ship.2",
-        "parity.v2.docs.guide.06-verify-and-ship.1",
-        "parity.v2.docs.guide.06-verify-and-ship.2"
-      ]
+      "rules": ["guide-verify.root"]
     },
     {
       "source": "pstack/docs/guide/07-overnight.md",
@@ -796,8 +725,6 @@
       "rules": [
         "guide-yours.automate-me",
         "guide-yours.authoring",
-        "parity.v2.docs.guide.09-make-it-yours.1",
-        "parity.v2.docs.guide.09-make-it-yours.2",
         "guide-make-it-yours.no-prose"
       ]
     },
@@ -808,23 +735,15 @@
       "size": 8784,
       "disposition": "adapted",
       "destination": "plugins/pstack/docs/guide/10-recipes-and-pitfalls.md",
-      "rules": [
-        "guide-recipes.vague",
-        "guide-recipes.parallel",
-        "flowchart.r2.docs.guide.10-recipes-and-pitfalls.1",
-        "flowchart.r2.docs.guide.10-recipes-and-pitfalls.2",
-        "parity.v2.docs.guide.10-recipes-and-pitfalls.1",
-        "parity.v2.docs.guide.10-recipes-and-pitfalls.2"
-      ]
+      "rules": ["guide-recipes.vague", "guide-recipes.parallel"]
     },
     {
       "source": "pstack/docs/guide/README.md",
       "blob": "17422b9921f1179b2a2b7137805267225ab271c2",
       "mode": "100644",
       "size": 2649,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/docs/guide/README.md",
-      "rules": ["guide-readme.invocation"]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/docs/guide/README.md"
     },
     {
       "source": "pstack/docs/guide/images/design.jpg",
@@ -895,9 +814,8 @@
       "blob": "0c1a1338ff46497bf9086abab9dd9c44d244cd66",
       "mode": "100644",
       "size": 722,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/architect/SKILL.md",
-      "rules": ["flowchart.skills.architect.1", "flowchart.skills.architect.2"]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/architect/SKILL.md"
     },
     {
       "source": "pstack/skills/arena/SKILL.md",
@@ -913,22 +831,7 @@
         "arena.fanout",
         "arena.checkout-output",
         "arena.judge",
-        "arena.judge-reject",
-        "arena.unknown-parent-vendor",
-        "flowchart.skills.arena.1",
-        "flowchart.skills.arena.2",
-        "flowchart.skills.arena.3",
-        "flowchart.skills.arena.4",
-        "flowchart.skills.arena.5",
-        "flowchart.skills.arena.6",
-        "flowchart.skills.arena.7",
-        "flowchart.skills.arena.8",
-        "flowchart.skills.arena.9",
-        "flowchart.skills.arena.10",
-        "flowchart.skills.arena.11",
-        "flowchart.skills.arena.12",
-        "parity.v2.skills.arena.1",
-        "parity.v2.skills.arena.2"
+        "arena.judge-reject"
       ]
     },
     {
@@ -939,21 +842,18 @@
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/automate-me/SKILL.md",
       "rules": [
-        "automate-me.description",
         "automate-me.orchestrates",
         "automate-me.existing",
         "automate-me.mine",
         "automate-me.slices",
         "automate-me.question",
         "automate-me.multiple",
-        "automate-me.draft",
         "automate-me.paths",
         "automate-me.yaml-rules",
         "automate-me.invoke",
         "automate-me.description-mention",
         "automate-me.guidelines",
-        "automate-me.benchmark",
-        "automate-me.when-not"
+        "automate-me.create-skill"
       ]
     },
     {
@@ -1042,17 +942,7 @@
       "size": 4084,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/figure-it-out/SKILL.md",
-      "rules": [
-        "figure-it-out.todowrite-open",
-        "figure-it-out.todowrite-steps",
-        "flowchart.skills.figure-it-out.1",
-        "flowchart.skills.figure-it-out.2",
-        "flowchart.skills.figure-it-out.3",
-        "flowchart.skills.figure-it-out.4",
-        "flowchart.skills.figure-it-out.5",
-        "flowchart.skills.figure-it-out.6",
-        "flowchart.skills.figure-it-out.7"
-      ]
+      "rules": ["figure-it-out.todowrite-open", "figure-it-out.todowrite-steps"]
     },
     {
       "source": "pstack/skills/how/SKILL.md",
@@ -1078,15 +968,7 @@
       "size": 2314,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/interrogate/SKILL.md",
-      "rules": [
-        "interrogate.adversary",
-        "flowchart.skills.interrogate.1",
-        "flowchart.skills.interrogate.2",
-        "flowchart.skills.interrogate.3",
-        "flowchart.skills.interrogate.4",
-        "flowchart.skills.interrogate.5",
-        "flowchart.skills.interrogate.6"
-      ]
+      "rules": ["interrogate.adversary"]
     },
     {
       "source": "pstack/skills/ketchup-video/SKILL.md",
@@ -1126,9 +1008,8 @@
       "blob": "446342ca35a46af771271e0cd901354a61997589",
       "mode": "100644",
       "size": 4649,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/make-bot-ui/SKILL.md",
-      "rules": ["make-bot-ui.fail-closed"]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/make-bot-ui/SKILL.md"
     },
     {
       "source": "pstack/skills/no-comments/SKILL.md",
@@ -1137,15 +1018,7 @@
       "size": 2668,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/no-comments/SKILL.md",
-      "rules": [
-        "no-comments.spawn",
-        "no-comments.apply-reviewed-diff",
-        "flowchart.skills.no-comments.1",
-        "flowchart.skills.no-comments.2",
-        "flowchart.r2.skills.no-comments.1",
-        "flowchart.r2.skills.no-comments.2",
-        "parity.v2.skills.no-comments.1"
-      ]
+      "rules": ["no-comments.spawn", "no-comments.apply-reviewed-diff"]
     },
     {
       "source": "pstack/skills/no-prose/SKILL.md",
@@ -1181,18 +1054,7 @@
         "poteto-help.fix-mode",
         "poteto-help.fix-model",
         "poteto-help.fix-parallel",
-        "poteto-help.fix-loop",
-        "flowchart.skills.poteto-help.1",
-        "flowchart.skills.poteto-help.2",
-        "flowchart.skills.poteto-help.3",
-        "flowchart.skills.poteto-help.4",
-        "flowchart.r2.skills.poteto-help.1",
-        "parity.v2.skills.poteto-help.1",
-        "parity.v2.skills.poteto-help.2",
-        "parity.v2.skills.poteto-help.3",
-        "parity.v2.skills.poteto-help.4",
-        "parity.v2.skills.poteto-help.5",
-        "parity.v2.skills.poteto-help.6"
+        "poteto-help.fix-loop"
       ]
     },
     {
@@ -1211,11 +1073,7 @@
       "size": 3860,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-help/references/recipes.md",
-      "rules": [
-        "poteto-help.recipes-loop",
-        "flowchart.r2.skills.poteto-help.references.recipes.1",
-        "parity.v2.skills.poteto-help.references.recipes.1"
-      ]
+      "rules": ["poteto-help.recipes-loop"]
     },
     {
       "source": "pstack/skills/poteto-mode/SKILL.md",
@@ -1235,16 +1093,7 @@
         "poteto-mode.alias",
         "poteto-mode.model-revision",
         "poteto-mode.reject",
-        "poteto-mode.todowrite",
-        "flowchart.skills.poteto-mode.1",
-        "flowchart.skills.poteto-mode.2",
-        "flowchart.skills.poteto-mode.3",
-        "flowchart.skills.poteto-mode.4",
-        "flowchart.skills.poteto-mode.5",
-        "flowchart.skills.poteto-mode.6",
-        "flowchart.skills.poteto-mode.7",
-        "flowchart.skills.poteto-mode.8",
-        "flowchart.skills.poteto-mode.9"
+        "poteto-mode.todowrite"
       ]
     },
     {
@@ -1254,10 +1103,7 @@
       "size": 831,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/authoring-a-skill.md",
-      "rules": [
-        "authoring-a-skill.native",
-        "flowchart.skills.poteto-mode.playbooks.authoring-a-skill.1"
-      ]
+      "rules": ["authoring-a-skill.native"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/autonomous-run.md",
@@ -1266,11 +1112,7 @@
       "size": 1977,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/autonomous-run.md",
-      "rules": [
-        "autonomous-run.wake",
-        "autonomous-run.question",
-        "flowchart.skills.poteto-mode.playbooks.autonomous-run.1"
-      ]
+      "rules": ["autonomous-run.wake", "autonomous-run.question"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/autopilot-full.md",
@@ -1281,22 +1123,13 @@
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/autopilot-full.md",
       "rules": [
         "autopilot-full.owner",
-        "autopilot-full.grant",
         "autopilot-full.deslop",
         "autopilot-full.store",
         "autopilot-full.records",
         "autopilot-full.control",
         "autopilot-full.audit-loop",
         "autopilot-full.audit-inventory",
-        "autopilot-full.hold",
-        "flowchart.skills.poteto-mode.playbooks.autopilot-full.1",
-        "flowchart.skills.poteto-mode.playbooks.autopilot-full.2",
-        "flowchart.skills.poteto-mode.playbooks.autopilot-full.3",
-        "flowchart.skills.poteto-mode.playbooks.autopilot-full.4",
-        "flowchart.skills.poteto-mode.playbooks.autopilot-full.5",
-        "flowchart.skills.poteto-mode.playbooks.autopilot-full.6",
-        "parity.v2.skills.poteto-mode.playbooks.autopilot-full.1",
-        "parity.v2.skills.poteto-mode.playbooks.autopilot-full.2"
+        "autopilot-full.hold"
       ]
     },
     {
@@ -1304,25 +1137,16 @@
       "blob": "2cca41205ce59089b2a61f9691e0f46c572a0e04",
       "mode": "100644",
       "size": 854,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/autopilot-stack.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.autopilot-stack.1",
-        "flowchart.skills.poteto-mode.playbooks.autopilot-stack.2"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/autopilot-stack.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/babysit.md",
       "blob": "0685ac21d6a88edbc77d53dd2e5576ea2e3e6f8a",
       "mode": "100644",
       "size": 1798,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/babysit.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.babysit.1",
-        "parity.v2.skills.poteto-mode.playbooks.babysit.1",
-        "parity.v2.skills.poteto-mode.playbooks.babysit.2"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/babysit.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/bug-fix.md",
@@ -1331,13 +1155,7 @@
       "size": 2347,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/bug-fix.md",
-      "rules": [
-        "bug-fix.loop",
-        "flowchart.skills.poteto-mode.playbooks.bug-fix.1",
-        "flowchart.skills.poteto-mode.playbooks.bug-fix.2",
-        "parity.v2.skills.poteto-mode.playbooks.bug-fix.1",
-        "parity.v2.skills.poteto-mode.playbooks.bug-fix.2"
-      ]
+      "rules": ["bug-fix.loop"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/eval.md",
@@ -1346,62 +1164,39 @@
       "size": 4185,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/eval.md",
-      "rules": [
-        "eval.transcripts",
-        "flowchart.skills.poteto-mode.playbooks.eval.1",
-        "eval.dispatcher-model"
-      ]
+      "rules": ["eval.transcripts", "eval.dispatcher-model"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/feature.md",
       "blob": "27d76a56eb074ed1d8910b289b318d1aa0b80c0a",
       "mode": "100644",
       "size": 2800,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/feature.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.feature.1",
-        "flowchart.skills.poteto-mode.playbooks.feature.2",
-        "flowchart.skills.poteto-mode.playbooks.feature.3",
-        "parity.v2.skills.poteto-mode.playbooks.feature.1",
-        "parity.v2.skills.poteto-mode.playbooks.feature.2",
-        "parity.v2.skills.poteto-mode.playbooks.feature.3"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/feature.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/hillclimb.md",
       "blob": "dbcff8f923eab39976bb2e34b89b328d4385e825",
       "mode": "100644",
       "size": 4466,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/hillclimb.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.hillclimb.1",
-        "flowchart.skills.poteto-mode.playbooks.hillclimb.2",
-        "flowchart.skills.poteto-mode.playbooks.hillclimb.3",
-        "flowchart.skills.poteto-mode.playbooks.hillclimb.4"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/hillclimb.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/investigation.md",
       "blob": "854d56f69388e24d0d9262cb6b545e1484873ca1",
       "mode": "100644",
       "size": 920,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/investigation.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.investigation.1",
-        "flowchart.skills.poteto-mode.playbooks.investigation.2"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/investigation.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/multi-phase-plan.md",
       "blob": "8ddcfc7aec9ab5fc5962b1037d58880e09ca7307",
       "mode": "100644",
       "size": 1539,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md",
-      "rules": ["flowchart.skills.poteto-mode.playbooks.multi-phase-plan.1"]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/opening-a-pr.md",
@@ -1410,12 +1205,7 @@
       "size": 845,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/opening-a-pr.md",
-      "rules": [
-        "opening-a-pr.deslop",
-        "flowchart.skills.poteto-mode.playbooks.opening-a-pr.1",
-        "flowchart.skills.poteto-mode.playbooks.opening-a-pr.2",
-        "flowchart.skills.poteto-mode.playbooks.opening-a-pr.3"
-      ]
+      "rules": ["opening-a-pr.deslop"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/pause-safely.md",
@@ -1424,56 +1214,39 @@
       "size": 1135,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/pause-safely.md",
-      "rules": [
-        "pause-safely.interrupt",
-        "flowchart.skills.poteto-mode.playbooks.pause-safely.1"
-      ]
+      "rules": ["pause-safely.interrupt"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/perf-issue.md",
       "blob": "f5264c29516b7c6b63369369f58e07c8db5c0773",
       "mode": "100644",
       "size": 1539,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/perf-issue.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.perf-issue.1",
-        "flowchart.skills.poteto-mode.playbooks.perf-issue.2",
-        "flowchart.skills.poteto-mode.playbooks.perf-issue.3"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/perf-issue.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/prototype.md",
       "blob": "18bedc7e9249d180f9198d5b4b13e3817d41d281",
       "mode": "100644",
       "size": 2161,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/prototype.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.prototype.1",
-        "flowchart.skills.poteto-mode.playbooks.prototype.2"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/prototype.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/refactoring.md",
       "blob": "d4db06bb057f7b8a7df68d90896d9078a0656938",
       "mode": "100644",
       "size": 3243,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/refactoring.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.refactoring.1",
-        "flowchart.skills.poteto-mode.playbooks.refactoring.2"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/refactoring.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/runtime-forensics.md",
       "blob": "8364ce4f1e7b0fd006f06c4bd0f70f68a902cdaf",
       "mode": "100644",
       "size": 1287,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/runtime-forensics.md",
-      "rules": ["flowchart.skills.poteto-mode.playbooks.runtime-forensics.1"]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/runtime-forensics.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/session-pickup.md",
@@ -1482,11 +1255,7 @@
       "size": 1755,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/session-pickup.md",
-      "rules": [
-        "session-pickup.trail",
-        "session-pickup.jobs",
-        "flowchart.skills.poteto-mode.playbooks.session-pickup.1"
-      ]
+      "rules": ["session-pickup.trail", "session-pickup.jobs"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/shipping.md",
@@ -1497,14 +1266,9 @@
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/shipping.md",
       "rules": [
         "shipping.verifier",
-        "shipping.grant",
         "shipping.control",
         "shipping.blocked",
-        "shipping.watcher",
-        "flowchart.skills.poteto-mode.playbooks.shipping.1",
-        "parity.v2.skills.poteto-mode.playbooks.shipping.1",
-        "port.shipping.grant-reroot",
-        "port.shipping.grant-landing"
+        "shipping.watcher"
       ]
     },
     {
@@ -1512,12 +1276,8 @@
       "blob": "2aec6f16451cc939348ac65fb90aaa77d431cefa",
       "mode": "100644",
       "size": 1840,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/trace-forensics.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.playbooks.trace-forensics.1",
-        "flowchart.skills.poteto-mode.playbooks.trace-forensics.2"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/trace-forensics.md"
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/visual-parity.md",
@@ -1526,10 +1286,7 @@
       "size": 1197,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/visual-parity.md",
-      "rules": [
-        "visual-parity.loop",
-        "flowchart.skills.poteto-mode.playbooks.visual-parity.1"
-      ]
+      "rules": ["visual-parity.loop"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/worktree-cleanup.md",
@@ -1544,13 +1301,7 @@
         "worktree-cleanup.active",
         "worktree-cleanup.verify",
         "worktree-cleanup.remove",
-        "worktree-cleanup.macos",
-        "worktree-cleanup.cursor-cache",
-        "flowchart.skills.poteto-mode.playbooks.worktree-cleanup.1",
-        "flowchart.skills.poteto-mode.playbooks.worktree-cleanup.2",
-        "flowchart.r2.skills.poteto-mode.playbooks.worktree-cleanup.1",
-        "parity.v2.skills.poteto-mode.playbooks.worktree-cleanup.1",
-        "parity.v2.skills.poteto-mode.playbooks.worktree-cleanup.2"
+        "worktree-cleanup.cursor-cache"
       ]
     },
     {
@@ -1558,17 +1309,8 @@
       "blob": "b2fc7d35712783707607cf2f39752885c8d5105c",
       "mode": "100644",
       "size": 9629,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/references/bugbot-triage.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.references.bugbot-triage.1",
-        "flowchart.skills.poteto-mode.references.bugbot-triage.2",
-        "flowchart.skills.poteto-mode.references.bugbot-triage.3",
-        "flowchart.skills.poteto-mode.references.bugbot-triage.4",
-        "parity.v2.skills.poteto-mode.references.bugbot-triage.1",
-        "parity.v2.skills.poteto-mode.references.bugbot-triage.2",
-        "parity.v2.skills.poteto-mode.references.bugbot-triage.3"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/references/bugbot-triage.md"
     },
     {
       "source": "pstack/skills/poteto-mode/scripts/bootstrap.ts",
@@ -1703,22 +1445,7 @@
         "worktree-audit.session-option-init",
         "worktree-audit.session-option-parse",
         "worktree-audit.session-source",
-        "worktree-audit.session-lookup",
-        "worktree-audit.paths",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.1",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.2",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.3",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.4",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.5",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.6",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.7",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.8",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.9",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.10",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.11",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.12",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.13",
-        "flowchart.r2.skills.poteto-mode.scripts.worktree-audit.sh.14"
+        "worktree-audit.session-lookup"
       ]
     },
     {
@@ -1726,12 +1453,8 @@
       "blob": "213fd63a4a03acf6ddb8a72429f6032b31f9b746",
       "mode": "100644",
       "size": 1352,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/poteto-mode/worker.md",
-      "rules": [
-        "flowchart.skills.poteto-mode.worker.1",
-        "flowchart.r2.skills.poteto-mode.worker.1"
-      ]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/poteto-mode/worker.md"
     },
     {
       "source": "pstack/skills/principle-attack-the-premise/SKILL.md",
@@ -1976,20 +1699,7 @@
         "setup-pstack.panel-tiers",
         "setup-pstack.write",
         "setup-pstack.example",
-        "setup-pstack.confirm",
-        "flowchart.skills.setup-pstack.1",
-        "flowchart.skills.setup-pstack.2",
-        "flowchart.skills.setup-pstack.3",
-        "flowchart.skills.setup-pstack.4",
-        "flowchart.skills.setup-pstack.5",
-        "flowchart.skills.setup-pstack.6",
-        "flowchart.skills.setup-pstack.7",
-        "flowchart.skills.setup-pstack.8",
-        "flowchart.skills.setup-pstack.9",
-        "flowchart.skills.setup-pstack.10",
-        "flowchart.skills.setup-pstack.11",
-        "flowchart.skills.setup-pstack.12",
-        "parity.v2.skills.setup-pstack.1"
+        "setup-pstack.confirm"
       ]
     },
     {
@@ -6021,14 +5731,7 @@
         "swarm.model-file",
         "swarm.reject",
         "swarm.fanout",
-        "swarm.base-branch",
-        "flowchart.skills.swarm.1",
-        "flowchart.skills.swarm.2",
-        "flowchart.skills.swarm.3",
-        "flowchart.skills.swarm.4",
-        "flowchart.skills.swarm.5",
-        "flowchart.skills.swarm.6",
-        "parity.v2.skills.swarm.1"
+        "swarm.base-branch"
       ]
     },
     {
@@ -6036,9 +5739,8 @@
       "blob": "ca6f24c963001d9d518db2936dfe3d12f29b4e94",
       "mode": "100644",
       "size": 3143,
-      "disposition": "adapted",
-      "destination": "plugins/pstack/skills/tdd/SKILL.md",
-      "rules": ["flowchart.skills.tdd.1", "flowchart.skills.tdd.2"]
+      "disposition": "verbatim",
+      "destination": "plugins/pstack/skills/tdd/SKILL.md"
     },
     {
       "source": "pstack/skills/teach/SKILL.md",

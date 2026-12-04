@@ -2,8 +2,6 @@
 
 **You own the experiment design. Plan, blind, run, synthesize.** Scale the design to the change: skip full evals for mechanical fixes, and use only the controls that can change the merge decision.
 
-**OpenCode V2 (Conditional):** Use ctx.session.context and project/directory-filtered session.list, or scoped session logs via the V2 API. Collect actual tool reads and outputs; compare candidate artifacts with judge rubric. Never scan unrelated sessions or use self-report as proof. Keep exact sanitized directories and no rubric leakage.
-
 **Non-negotiables for blinding:**
 
 - No `eval`, `test`, `judge`, `experiment`, `rubric`, `score`, `compare`, `benchmark`, `candidate`, or `arena` in any directory, file, or prompt the candidate sees.

@@ -5,8 +5,6 @@ description: Build or adapt a local harness to drive, inspect, and profile an in
 
 # Control CLI
 
-**OpenCode V2 (Preserved):** Bundle control-cli with original PTY/tmux approach and exact proof requirements. This is a target-CLI harness, not the OpenCode agent CLI itself.
-
 Use a repeatable local harness to exercise an interactive CLI instead of poking at it manually. First reuse the repo's own test/demo harness if it exists; otherwise assemble a temporary harness from standard local tools.
 
 ## What It Is Used For
@@ -19,11 +17,14 @@ Use a repeatable local harness to exercise an interactive CLI instead of poking 
 
 ## Harness Loop
 
-1. **Identify CLI command and reproducible workspace:** the command under test and the smallest reproducible workspace.
-2. **Discover harness; otherwise isolated terminal (PTY/tmux) with deterministic environment.** Look for existing local harnesses: package scripts, e2e tests, demo recorders, expect scripts, or PTY helpers. If none exists, launch the CLI in an isolated terminal session with deterministic env vars.
-3. **Capture screen before interacting.**
-4. **Send one action; wait for concrete screen pattern or prompt.** Send one action at a time (text, Enter, arrows, Escape, Ctrl-C, resize), then wait for a concrete screen pattern or prompt before the next action.
-5. **Save transcript and profiles; kill session cleanly.** Save the transcript and any profile artifacts, then kill the session cleanly.
+1. Identify the command under test and the smallest reproducible workspace.
+2. Discover existing local harnesses: package scripts, e2e tests, demo recorders, expect scripts, or PTY helpers.
+3. If no harness exists, launch the CLI in an isolated terminal session with deterministic env vars.
+4. Capture the current screen before interacting.
+5. Send one action at a time: text, Enter, arrows, Escape, Ctrl-C, resize.
+6. Wait for a concrete screen pattern or prompt before the next action.
+7. Save the transcript and any profile artifacts.
+8. Kill the session cleanly.
 
 ## Harness Options
 

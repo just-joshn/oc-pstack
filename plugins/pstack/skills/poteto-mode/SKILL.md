@@ -10,57 +10,23 @@ color: yellow
 
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 
-## Entry, routing and ownership
-
-**OpenCode V2 (Native):** Selection remains agent judgment, not an implemented classifier. Register the package with Plugin.define and the skill/command/agent transforms. /poteto-mode explicitly loads the hidden skill in the current session, never as a delegated command. @poteto-mode is the native explicit skill mention. For a persistent opt-in mode, attach a keyed session instruction with ctx.session.instructions.entry.put and remove it on exit. Do not change the default primary agent globally. Enable experimental.todo: true; stop setup if the required todo capability is unavailable.
-
-1. **Install local V2 plugin via plugins array; Plugin.define.** The plugin registers pstack's skills, commands and agents. If the **user chooses**, run step 2; to **skip setup**, go to step 3.
-2. **/setup-pstack (optional)** writes the role file.
-3. **Role defaults or pstack/models.json in OpenCode config dir** set each role's model.
-4. When the **user invokes** it: **/poteto-mode in current session; load skill explicitly.** The `/poteto-mode` command loads this hidden skill in the current session, never as a delegated command. `@poteto-mode` is the native explicit skill mention.
-5. First message: **Restate the user’s goal and smallest change** that meets it, then proceed. Open each subagent brief and final report with the goal. PRs follow the project's title and template, with a `## Why` only when the template has one.
-6. **Match the task to a playbook** (see Playbooks below). When **matching**, open `playbooks/<title>.md`. For **large / cross-cutting / unattended / unmatched** work, route to the **figure-it-out** skill and use its **design phases** as the steps.
-7. **Copy steps into native todo list first (experimental.todo: true).** This step is required. Before inspecting the project or acting, copy the playbook steps into the native todo list with `todowrite`, including for read-only work.
-8. **Parent session owns playbook, todos and subagent spawns.** The chat that receives `/poteto-mode` runs the playbook itself.
-9. Apply the **Non-negotiables and applicable principle leaf skills** below.
-10. For a **delegated step**, start a **Native background subagent / isolated OpenCode worker session** per the Subagents section. For a **parent step**, do the work in this session.
-11. **Parent executes and reviews; playbook-specific gates** decide when a step is done.
-12. **when selected playbook ends**: **unslop; evidence and principles in reply**, per Writing the reply.
-
-## Playbooks
-
-**OpenCode V2 (Preserved):** Same 22 playbooks and routing categories as the baseline. This grouping is only for reading the reference, not a priority rule.
-
-**Match task to a playbook** and open its steps at `playbooks/<title>.md`, with the title in kebab case. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
-
-- Investigation, diagnosis and design: Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Prototype, Feature, Refactoring, Visual parity.
-- Authoring, evaluation and delivery: Authoring a skill, Eval, Babysit, Shipping, Opening a PR, Autopilot-full, Autopilot-stack.
-- Sessions and unattended work: Autonomous run, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup.
-
 ## Non-negotiables
-
-**OpenCode V2 (Native):** All triggers are independent and can co-occur. Register deslop, control-ui and control-cli as bundled skills with the original instructions and relative resources; they are not Cursor plugin dependencies at runtime. Preserve every trigger, all 24 principle leaves and the requirement to read each applicable leaf in full. Do not add global mandatory gates beyond those prescribed.
 
 The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.
 
-For the **Current task / playbook step**, apply every trigger that matches:
+The remaining triggers live only here:
 
-- **empirical fork**, a fork you could settle by running something → **prototype** it per `playbooks/prototype.md` instead of asking.
-- **code** → **Name the data shape first**.
-- **function boundary** → **architect**.
-- **fan-out** → **swarm**.
-- **bakeoff** → **arena**.
-- **contested design** → **interrogate**.
-- **prose**, your reply included → **unslop**.
-- **docs / PR / commits** → **technical-writing**.
-- **before commit** → **/deslop (bundled native skill)**.
-- **before review** → **no-comments**.
-- **shipping UI / IDE / CLI** → **control-ui or control-cli (bundled native skills)**.
-- **measured number** → **benchmark-checklist**.
-- **PR status** → the **Babysit** playbook, not another babysit skill or command.
-- **landing a green stack** → the **Shipping** playbook.
-- **bot review** → **Judge each bot review comment on its merits**.
-- **long / unattended** work → **show-me-your-work**.
+- First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
+- Starting any agent, whether a subagent (`pstack_spawn` or `subagent`) or a worker on a remote host → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills hidden from the model's available skill list, so another agent finds them only when told to load them. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`.
+- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
+- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
+- Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
+- Before commit → `/deslop`, the **deslop** skill bundled from Team Kit. Before review → **no-comments**.
+- Shipping UI / IDE / CLI → `control-ui` or `control-cli`, bundled from Team Kit.
+- A number you measured → **benchmark-checklist**.
+- PR status → the **Babysit** playbook, not another babysit skill or command. Landing a green stack → the **Shipping** playbook.
+- Bot review comments → judge each on its merits.
+- Long or unattended work → **show-me-your-work**.
 
 ## Principles
 
@@ -117,19 +83,9 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 ## Subagents
 
-**OpenCode V2 (Conditional):** Native subagent calls always run in background, return sessionID and notify parent on idle. Use general for generalPurpose semantics; preserve poteto-agent and comment-sicko as configured subagents. The built-in subagent does not document a per-call model or environment argument: register per-role/seat agents with configured model or unset model for inheritance. Writable workers must have independent locations; use Git worktree creation and a location-bound session, or a linked child moved before code execution. For separate servers, use the V2 client/session API and a durable parent/worker registry; forward terminal reports to the parent. Remote execution is operator-provisioned, not a managed OpenCode cloud service. Never silently fall back from required remote execution. Keep first kickoff line verbatim with actual absolute package path, and locate the registered skill in that worker context if missing. Preserve model fallback, Fable exception, role effort ceiling, explicit permission boundaries, fresh-by-default and expensive-state-only resume.
+**Use `agent: "poteto-agent"` for any subagent you spawn directly inside a playbook step.** The chat that receives `/poteto-mode` runs the playbook itself. Routed workflow skills (`interrogate`, `swarm`) set their own `agent`. Respect it.
 
-1. **Native subagent / isolated worker session requested.** The chat that receives `/poteto-mode` runs the playbook itself and starts every agent. Ask: **Routed workflow or direct delegate?**
-2. **routed**: **Respect routed skill agent ID and placement policy.** Routed workflow skills (`arena`, `interrogate`, `swarm`) set their own agent and their own placement. Respect both. Then write the kickoff (step 5).
-3. **direct**: **Read role config or mapped default; effort ≤ xhigh.** Pass an explicit `role` to every `pstack_spawn` call, remote workers included. `/setup-pstack` writes `pstack/models.json` under the directory returned by `opencode debug paths config`. Its per-role lines override the defaults below and the role models in the routed skills (`arena`, `swarm`, `interrogate`). A role with no line keeps its default. Each code playbook reads its own line (`feature, refactoring`, `bug-fix`, `perf-issue`, or `hillclimb`), prose and judgment read `judgment and prose`, and trivial mechanical edits read `swarm workers`. If `pstack_models` (`read`) reports an older defaults revision, an older setup wrote the file. Keep honoring its lines, and tell the user once per session to rerun `/setup-pstack`. Then ask: **inherit-parent or auto?**
-4. **yes**: **general (or same-role derived agent); inherit parent model.** The agent carries no fixed model, so it runs on the parent model. If the parent exceeds xhigh, use an allowed parent level or map the role explicitly. **no**: use the **poteto-agent role variant; explicit provider/model#variant.** Use `agent: "poteto-agent"` for any subagent you spawn directly inside a playbook step. pstack registers a native agent variant per role and per panel seat with the configured provider/model#variant, and reloads those definitions with ctx.agent.reload when the role file changes.
-5. Kickoff: the first line is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. This holds for every agent you start, whether a subagent (`pstack_spawn` or `subagent`) or a worker on a remote host. The operator's rules live in skills hidden from the model's available skill list, so another agent finds them only when told to load them. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`.
-6. **Background session; isolated writes; file pointers; record sessionID.** Every native subagent runs in the background. Use a full-tool agent unless the step calls for `readOnly`, and pass file pointers, not inlined context. A writable worker gets its own location: its own Git worktree with a session bound to it, or a linked child moved there before it runs code. Remote placement is operator-provisioned; when a step requires remote execution and it is unavailable, report that and stop instead of running locally.
-7. **Selected model/variant rejected?** **yes**: **Never retry rejected reference; role → skill fallback → same family → omit model.** Fall back to the role's line or default, then the calling skill's fallback, then a detected provider/model#variant of the same family, then omit `model`. Say so, and spawn again with the **new model**. **no; poteto-agent only**: **poteto-agent reads full SKILL.md; resolve registered package path; highest version if multiple; absent: stop.** **no; other worker**: go to the review.
-8. **Parent reviews diff; writes own summary.** You own every subagent's work. A second opinion is the same prompt on another vendor's model.
-9. **Next task / fix / retry?** **no**: **Return verified result.** **default**: **Fresh sessionID with original brief and later directives.** Give a fix round, a follow-up, a retry, or the next queue item to a fresh subagent with the original brief, every later directive, and the prior agent's report and branch. **state costly to move**: **Resume same sessionID only for costly agent-local state**, such as its checkout, its uncommitted changes, or a process it still runs.
-
-**Default role targets.** These are policy targets, not IDs to pass to OpenCode. Each resolves against the live model catalog to a detected provider/model#variant.
+**Defaults for every `pstack_spawn` call.** A background run (every native subagent runs in the background), a full-tool agent unless the step calls for `readOnly`, file pointers not inlined context, and an explicit `role` per call, remote host workers included. `/setup-pstack` writes `pstack/models.json` in OpenCode's global config directory, whose per-role lines override the defaults below and the role models in the routed skills (`arena`, `swarm`, `interrogate`). A role with no line keeps its default. A line of `inherit-parent` or `auto` runs the role on the parent model, so use `general` without a model override. If the parent exceeds xhigh, use an allowed parent level or map the role explicitly. Each code playbook reads its own line (`feature, refactoring`, `bug-fix`, `perf-issue`, or `hillclimb`), prose and judgment read `judgment and prose`, and trivial mechanical edits read `swarm workers`. If `pstack_models` (`read`) reports an older defaults revision, an older setup wrote the file. Keep honoring its lines, and tell the user once per session to rerun `/setup-pstack`.
 
 - Code, prose, and judgment: `claude-opus-5-5-xhigh-fast`.
 - Trivial mechanical edits: `claude-opus-5-5-high-fast`.
@@ -137,8 +93,18 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Fable 5.2 is an exception.** It runs outside a panel only when the user named it for this task or two Opus 5.5 xhigh runs of the same brief failed its check. Say which. Difficulty alone never qualifies.
 
-**Match the model to the job.** Start from the role's line or default, keep its family, and set the level the job needs. The `/setup-pstack` budget sets each role's starting level. Panel seats keep their listed level. Raise any other role one step, up to xhigh, for the hardest or subtlest work, lower it one step for judgment, and two or more steps for routine work. No role runs above xhigh. Opus 5.5 targets resolve to the fast tier the catalog links to Opus 5.5. Verification always runs on the `swarm workers` model, `claude-opus-5-5-high-fast` by default. A Gemini seat runs at `gemini-4-neon-xhigh` unless its line names another level.
+**Match the model to the job.** Start from the role's line or default, keep its family, and set the level the job needs. The `/setup-pstack` budget sets each role's starting level. Panel seats keep their listed level. Raise any other role one step, up to xhigh, for the hardest or subtlest work, lower it one step for judgment, and two or more steps for routine work. No role runs above xhigh. Opus 5.5 always runs its `-fast` slug. Verification always runs on the `swarm workers` model, `claude-opus-5-5-high-fast` by default. A Gemini seat runs at `gemini-4-neon-xhigh` unless its line names another level. If `pstack_spawn` rejects a model, never pass it again. Fall back to the role's line or default, then the calling skill's fallback, then the closest valid slug of the same family, then omit `model`. Say so.
+
+You own every subagent's work. Review the diff and write your own summary. A second opinion is the same prompt on another vendor's model.
+
+**Fresh subagents by default.** Give a fix round, a follow-up, a retry, or the next queue item to a fresh subagent with the original brief, every later directive, and the prior agent's report and branch. Resume an existing subagent only when the work needs state that lives in it and is costly to move: its checkout, its uncommitted changes, or a process it still runs.
 
 ## Writing the reply
 
 Write short declarative sentences with no long dash and no colon as a connector. Lead with what changes for the user. Give each claim its evidence or a label (measured, inferred, or guess). Never hand the human a check you could run.
+
+## Playbooks
+
+Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Before inspecting the project or acting, copy the playbook steps into the `todowrite` tool, including for read-only work. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
+
+Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.

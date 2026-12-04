@@ -1,23 +1,5 @@
 # benny automation intent
 
-**OpenCode V2 (Conditional):** Dormant pack, not a discovered slash skill. Copy source-managed pack to .opencode/automations/benny/; keep secrets and user config outside it. Merge project plugins array without replacing unrelated entries; commit pack, plugin selection and secret-free config before enabling. Use V2 native automations. MCP event watch creation requires an authorized local session and connected server advertising push delivery; otherwise use an explicitly agreed supported trigger or stop. Slack and tracker MCP/driver must actually provide required operations. Keep original thread coordinates immutable; trusted marker, ownership, existing-change verification, twice-repro, media and read-only cross-check; draft PR only; no merge/deploy; subagents lack Slack post access and credentials. No Slack setup or automation creation was performed.
-
-## the flow at a glance
-
-1. **Point OpenCode at FOR_AGENTS.md; copy pack to .opencode/automations/benny/** (see "for the agent" below).
-2. **Configure repo, thread, tracker, control adapter, feature map; add plugin in project config.**
-3. **Fresh project-scoped OpenCode session verifies dependencies; fail closed if missing.** If no, **Stop; explain missing dependency.** If yes; commit before enable, continue.
-4. **Commit config; native MCP push event or explicitly configured supported trigger.**
-5. **Native automation 1: classify, duplicate search, route; one thread reply with marker.** The marker is one of **[benny:bug] / [benny:performance] / [benny:other]**. On other: **Other classification: no fix.** On a trusted bug / performance marker, automation 2 proceeds. Automation 2 may also start from the same report or supported configured trigger, but it still waits for the marker.
-6. **Native automation 2: wait for trusted marker; check ownership / existing PR.** Only after trusted marker does it check ownership.
-7. **Someone clearly owns fix?** If yes, stop (step 11). If no, check for an existing change.
-8. **Existing PR/commit?** If yes, **Verify existing change, do not author over it.** If no, reproduce.
-9. **Reproduce twice on real UI; screenshots/video/read-only state cross-check.**
-10. **Confirmed repro?** If no, stop (step 11). If yes, **One bounded root-cause fix; TDD when cheap; smoke blast radius.** Then **Before/after proof passes?** If yes, **Draft PR only; thread evidence; no merge or deploy.** If no, stop.
-11. **Stop/report evidence; no competing or unverified PR.**
-
-Subagents may help, but they lack Slack post access and Slack credentials.
-
 ## what i want to automate
 
 i want two opencode automations that work together in one slack issue channel.
@@ -36,7 +18,7 @@ i want two opencode automations that work together in one slack issue channel.
 - trigger: i want this automation to start from the same new top-level report, or another supported trigger chosen during setup, then wait for the trusted triage marker in the original thread.
 - gates: i want it to stop when someone clearly owns the fix. if an existing pull request or merged commit may fix the report, i want verification instead of a competing change.
 - behavior: i want it to use my configured control adapter and feature map, reproduce the exact symptom twice through the real ui, and capture screenshots, video, and a read-only state cross-check.
-- fix: i want it to verify existing pull requests without authoring over them. after a confirmed repro, it may attempt one bounded root-cause fix, add a regression test when practical, use tdd if it helps, smoke the blast radius, and open a draft pull request only when before-and-after proof passes.
+- fix: i want it to verify existing pull requests without authoring over them. after a confirmed repro, it may attempt one bounded root-cause fix, use tdd when the test is cheap, smoke the blast radius, and open a draft pull request only when before-and-after proof passes.
 - tools: i want slack thread read and reply access, repository and history access, draft pull request creation, my configured tracker, and my control adapter.
 - outcome: i want evidence and a verified result in the source or optional operations threads, plus an optional draft pull request. updates should be concise.
 - boundary: i never want this automation to post a root message in the source channel.
@@ -86,11 +68,11 @@ i want you to merge this entry into the target repository's `opencode.jsonc` (or
 
 ```jsonc
 {
-	"plugins": ["./plugins/pstack"]
+	"plugins": ["@justjoshn/opencode-pstack"]
 }
 ```
 
-the path is relative to the project config; use the path where the pstack package lives in the target repository. preserve every unrelated setting and plugin. preserve comments and valid jsonc syntax when the existing file uses jsonc.
+preserve every unrelated setting and plugin. preserve comments and valid jsonc syntax when the existing file uses jsonc.
 
 i want verification from a fresh agent rooted in the target repository. confirm that pstack's `why`, `tdd`, `unslop`, and the principle skills used by benny resolve in project scope. do not count skills loaded from the current session or a user-scoped install.
 

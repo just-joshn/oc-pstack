@@ -108,18 +108,22 @@ await describe("vendor", async () => {
           "utf8",
         ),
       ).toContain("pstack_spawn");
-      const shipping = await readFile(
-        path.join(
-          copy,
-          "plugins/pstack/skills/poteto-mode/playbooks/shipping.md",
+      expect(
+        await readFile(
+          path.join(
+            copy,
+            "plugins/pstack/skills/principle-prove-it-works/SKILL.md",
+          ),
+          "utf8",
         ),
-        "utf8",
-      );
-      expect(shipping).toMatch(
-        /^2\..*`pstack_grant`.*retarget and force-push/m,
-      );
-      expect(shipping).toMatch(
-        /^4\..*Before any merge, retarget, or force-push.*`pstack_grant`/m,
+      ).toBe(
+        await readFile(
+          path.join(
+            copy,
+            "upstream/snapshot/pstack/skills/principle-prove-it-works/SKILL.md",
+          ),
+          "utf8",
+        ),
       );
     },
   );
@@ -166,7 +170,7 @@ await describe("vendor", async () => {
   );
 
   await test(
-    "an edit inside the shipping grant text derives a rule, because every substitution lives in the manifest",
+    "an edit inside the shipping playbook derives a rule, because every substitution lives in the manifest",
     { timeout: 60_000 },
     async () => {
       const manifest = path.join(copy, "upstream/substitutions.yaml");
@@ -178,14 +182,14 @@ await describe("vendor", async () => {
         await writeFile(
           target,
           original.replace(
-            "for the retarget and force-push before",
-            "for the retarget and the force-push before",
+            "Leave the stack alone while it lands.",
+            "Leave the stack alone while it is landing.",
           ),
         );
         const { code, stdout, stderr } = await derive(edited);
         if (code !== 0) throw new Error(`${stdout}${stderr}`);
         expect(await readFile(manifest, "utf8")).toContain(
-          "for the retarget and the force-push before",
+          "Leave the stack alone while it is landing.",
         );
       } finally {
         await writeFile(manifest, before);
