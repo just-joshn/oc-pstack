@@ -152,13 +152,14 @@ their swaps. The package adds one skill of its own, `create-skill`, in place of 
 
 Run on macOS with Node.js 26.14.0 and npm 11.21.3, after `npm ci` and `npm run setup`.
 
-- `npm run check` passes: Prettier, `tsc`, ESLint, the build, test compilation, 529 unit and integration tests at
-  99.82% line, 96.35% branch and 98.75% function coverage of `plugins/pstack/src`, and `npm audit` with no advisories.
-- `npm test`: 461 pass, including `flowcharts.test.ts` and `vendored-paths.test.ts`.
-- `npm run test:integration`: 68 pass against private OpenCode 2.4.3 servers, with only the npm-installed Bun on `PATH`.
+- `npm run check` passes: Prettier, `tsc`, ESLint, the build, test compilation, 461 unit and integration tests at
+  99.69% line, 96.12% branch and 98.54% function coverage of `plugins/pstack/src`, and `npm audit` with no advisories.
+- `npm test`: 393 pass, including `package.test.ts` and `vendored-paths.test.ts`.
+- `npm run test:integration`: 68 pass against private OpenCode 2.4.3 servers, including the `/make-bot-ui` webhook
+  flow end to end.
 - `npm run test:vendored`: `watch-pr` passes. `statechart` passes 402, skips 88 that need TLA+ or Lean, and fails
   one on Node.js 26.14.0 because of a Node regression. See the changelog.
-- `npm run vendor` rebuilds the shipped tree with no differences.
+- `npm run vendor` rebuilds the shipped tree from `aa9d1df` with no differences: 584 files verbatim, 59 adapted.
 - The live end-to-end suites were not rerun.
 
 ### Verification before the npm migration

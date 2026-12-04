@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-04
 
-Ports pstack 0.15.51 (cursor/plugins `aa9d1df`), and makes upstream's text the only source of truth.
+Ports pstack 0.15.51 (cursor/plugins `aa9d1df`) and makes upstream's text the only source of truth. The workspace moves from Bun to npm and Node.js.
 
 ### Changed
 
@@ -14,6 +14,10 @@ Ports pstack 0.15.51 (cursor/plugins `aa9d1df`), and makes upstream's text the o
   - Arena runs a cross-judge when the parent's vendor is unknown, with a note.
 - Each playbook's per-role model becomes `pstack_spawn` with that role, `/verify-<app>` becomes the `@verify-<app>` mention, and ketchup's `/visualize` charts become Mermaid charts.
 - The README installs `@justjoshn/opencode-pstack` from npm. A checkout runs `npm ci` and points `plugins` at its `plugins/pstack` directory.
+- The plugin checks each run, mode, worker, verdict, automation and hold record it reads from storage. It skips a malformed record instead of loading it with the wrong shape. Records that 0.1.0 through 0.2.1 wrote still load.
+- A remote host's reply to a worker hold, resume or tree request is checked. A malformed reply is reported as a failure for that host instead of being treated as success.
+- The plugin's RPC methods check their input before acting on it.
+- The `create-skill` validator no longer uses Bun-only APIs. The documented `bun` command still works, and Node.js runs it too.
 
 ### Added
 
@@ -33,20 +37,6 @@ Ports pstack 0.15.51 (cursor/plugins `aa9d1df`), and makes upstream's text the o
 - A stored worker record with an unknown placement or state is skipped instead of loaded.
 - An unrecognized `session.execution.*` event is no longer reported to the parent as a finished round.
 
-### Known limitations
-
-- Upstream's `worktree-audit.sh` reads worktree paths with `awk '{print $2}'`, so it cuts a path that contains a space.
-- On Node.js 26.14.0, the vendored statechart test "a view module that throws null stops the command with exit 2 and no stack trace" fails. See 0.2.2.
-
-## 0.2.2 - 2026-12-04
-
-### Changed
-
-- The plugin checks each run, mode, worker, verdict, automation, grant and hold record it reads from storage. It skips a malformed record instead of loading it with the wrong shape. Records that 0.1.0 through 0.2.1 wrote still load.
-- A remote host's reply to a worker hold, resume or tree request is checked. A malformed reply is reported as a failure for that host instead of being treated as success.
-- The plugin's RPC methods check their input before acting on it.
-- The `create-skill` validator and Benny's `check-verdict.ts` no longer use Bun-only APIs. The documented `bun` commands still work, and Node.js runs them too.
-
 ### Development
 
 - Use npm 11.21.3 and Node.js 26.14.0. Run `npm ci`, then `npm run setup`, which places the OpenCode and Bun binaries and applies the reviewed `@opencode/ai` declaration fix in `scripts/setup.ts`.
@@ -57,6 +47,7 @@ Ports pstack 0.15.51 (cursor/plugins `aa9d1df`), and makes upstream's text the o
 
 ### Known limitations
 
+- Upstream's `worktree-audit.sh` reads worktree paths with `awk '{print $2}'`, so it cuts a path that contains a space.
 - On Node.js 26.14.0, the vendored statechart test "a view module that throws null stops the command with exit 2 and no stack trace" fails. Node 26.14.0 prints an internal source line when a dynamically imported module throws `null`, even when the caller catches it. Node 26.13.1 does not.
 
 ## 0.2.1 - 2026-12-02
