@@ -73,7 +73,6 @@ export interface Scenario {
   }[];
   readonly plain?: boolean;
   readonly interruptAfterMs?: number;
-  readonly grants?: boolean;
   readonly mergesTrunk?: boolean;
   readonly minutes: number;
   readonly checks: (
@@ -154,7 +153,7 @@ async function allSessions(world: World) {
   ).flat();
 }
 
-function operator(world: World, scenario: Scenario) {
+function operator(world: World) {
   const answered: {
     session: string;
     action: string;
@@ -173,12 +172,7 @@ function operator(world: World, scenario: Scenario) {
           .catch(() => [])) {
           if (seen.has(request.id)) continue;
           seen.add(request.id);
-          const decision =
-            request.action === "pstack_grant"
-              ? scenario.grants === true
-                ? "once"
-                : "reject"
-              : "once";
+          const decision = "once";
           answered.push({
             session: session.id,
             action: request.action,
@@ -650,7 +644,7 @@ async function recordScenario(
   let checks: Check[] = [];
   let failure: string | undefined;
   let task: string | undefined;
-  const operatorLog = operator(world, scenario);
+  const operatorLog = operator(world);
   try {
     const context: SetupResult = (await scenario.setup?.(world)) ?? {};
     const deadline = started + scenario.minutes * 60_000;
@@ -795,7 +789,6 @@ async function recordScenario(
           })),
           automations: evidence.pstack.automations,
           verdicts: evidence.pstack.verdicts,
-          grants: evidence.pstack.grants,
         }
       : null,
     git: evidence?.git ?? null,

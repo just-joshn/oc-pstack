@@ -2,31 +2,19 @@ import { test } from "node:test";
 import { expect } from "expect";
 import {
   Authorization,
-  GRANT_ACTION,
-  GrantInput,
   type PermissionEvaluation,
 } from "../../plugins/pstack/src/authorization.ts";
 import {
-  boot,
-  errorText,
   RELEASE_ACTION,
   RunStore,
   type RunStatus,
 } from "../../plugins/pstack/src/run-state.ts";
-import {
-  type HarnessSession,
-  type PermissionCall,
-  toolContext,
-  toolHarness,
-} from "./recording-context.ts";
-
-type Grant = typeof GrantInput.Type;
+import { type HarnessSession, toolHarness } from "./recording-context.ts";
 
 async function setup(
   options: {
     readonly sessions?: readonly HarnessSession[];
     readonly status?: RunStatus;
-    readonly onPermission?: (call: PermissionCall) => Promise<void> | void;
   } = {},
 ) {
   const harness = toolHarness({
@@ -36,7 +24,6 @@ async function setup(
       { id: "ses_plain" },
       ...(options.sessions ?? []),
     ],
-    ...(options.onPermission ? { onPermission: options.onPermission } : {}),
   });
   const store = new RunStore(harness.storage);
   const run = await store.createRun("ses_owner");
@@ -59,26 +46,13 @@ async function setup(
     updated: 1,
   });
   const authorization = new Authorization(harness.ctx, store);
-  await authorization.registerGrantTool();
-  const execute = harness.tool<Grant>();
   return {
     ...harness,
     store,
     run,
     authorization,
-    grant: (sessionID: string, input: Grant) =>
-      execute(input, toolContext(sessionID)),
   };
 }
-
-const rejection = async (promise: Promise<unknown>) => {
-  try {
-    await promise;
-  } catch (error) {
-    return errorText(error);
-  }
-  throw new Error("Expected the call to be rejected.");
-};
 
 async function decide(
   authorization: Authorization,
@@ -95,124 +69,6 @@ async function decide(
   await authorization.evaluate(event);
   return { effect: event.effect, message: event.message };
 }
-
-await test("a grant is recorded only after the operator approves it, and covers exactly the named items", async () => {
-  const { grant, store, run, permissionCalls } = await setup();
-
-  const result = await grant("ses_owner", {
-    action: "merge",
-    items: ["#12", "#13"],
-    note: "only if CI is green",
-  });
-
-  expect(result.content).toBe(
-    `The operator granted merge for #12, #13 in run ${run.id}.`,
-  );
-  expect(permissionCalls).toEqual([
-    {
-      sessionID: "ses_owner",
-      agent: "general",
-      source: { type: "tool", messageID: "msg_1", id: "call_1" },
-      action: GRANT_ACTION,
-      resources: ["#12", "#13"],
-      save: [],
-      metadata: { run: run.id, action: "merge", note: "only if CI is green" },
-    },
-  ]);
-  const { grants } = await store.getGrants(run.id);
-  expect(grants).toHaveLength(1);
-  expect(grants[0]).toMatchObject({
-    action: "merge",
-    items: ["#12", "#13"],
-    note: "only if CI is green",
-    sessionID: "ses_owner",
-    boot: boot(),
-  });
-  expect(grants[0]?.revoked).toBeUndefined();
-});
-
-await test("a grant without a note records none, and may name its own run", async () => {
-  const { grant, store, run, permissionCalls } = await setup();
-
-  await grant("ses_owner", {
-    action: "force-push with lease",
-    items: ["feature"],
-    run: run.id,
-  });
-  await grant("ses_owner", {
-    action: "merge",
-    items: ["#1"],
-    run: "",
-    note: "",
-  });
-
-  expect(permissionCalls.map((call) => call.metadata)).toEqual([
-    { run: run.id, action: "force-push with lease" },
-    { run: run.id, action: "merge" },
-  ]);
-  const { grants } = await store.getGrants(run.id);
-  expect(grants.map((entry) => entry.action)).toEqual([
-    "force-push with lease",
-    "merge",
-  ]);
-  for (const entry of grants) expect("note" in entry).toBe(false);
-});
-
-await test("a grant is refused for workers, sessions without a run, other runs, closed runs and empty item lists", async () => {
-  const { grant, store, run, permissionCalls } = await setup();
-  const request: Grant = { action: "merge", items: ["#1"] };
-
-  expect(await rejection(grant("ses_worker", request))).toBe(
-    "A pstack worker cannot ask the operator for a grant. Hold, and report the gate to your parent.",
-  );
-  expect(await rejection(grant("ses_plain", request))).toBe(
-    "No pstack run in this session. A grant belongs to a run.",
-  );
-  expect(
-    await rejection(grant("ses_owner", { ...request, run: "run_other" })),
-  ).toBe("A grant belongs to the calling session's own run.");
-  expect(await rejection(grant("ses_owner", { ...request, items: [] }))).toBe(
-    "Name at least one item the grant covers.",
-  );
-  await store.updateRun(run.id, (current) => ({
-    ...current,
-    status: "paused",
-  }));
-  expect(await rejection(grant("ses_owner", request))).toBe(
-    `Run ${run.id} is paused, so it cannot take a grant.`,
-  );
-  expect(permissionCalls).toEqual([]);
-  expect((await store.getGrants(run.id)).grants).toEqual([]);
-});
-
-await test("a grant the operator declines is not recorded", async () => {
-  const { grant, store, run } = await setup({
-    onPermission: () => {
-      throw new Error("The operator declined.");
-    },
-  });
-
-  expect(
-    await rejection(grant("ses_owner", { action: "merge", items: ["#1"] })),
-  ).toBe("The operator declined.");
-  expect((await store.getGrants(run.id)).grants).toEqual([]);
-});
-
-await test("an approval that arrives after the run was held is not recorded", async () => {
-  const interference: { hold?: () => Promise<unknown> } = {};
-  const { grant, store, run } = await setup({
-    onPermission: async () => {
-      await interference.hold?.();
-    },
-  });
-  interference.hold = () =>
-    store.updateRun(run.id, (current) => ({ ...current, status: "held" }));
-
-  expect(
-    await rejection(grant("ses_owner", { action: "merge", items: ["#1"] })),
-  ).toBe(`Run ${run.id} is no longer active; the approval was not recorded.`);
-  expect((await store.getGrants(run.id)).grants).toEqual([]);
-});
 
 await test("a read-only judge may only read, wherever it sits in the session tree", async () => {
   const { authorization } = await setup({
@@ -259,7 +115,7 @@ await test("a configured deny is final and keeps its own message", async () => {
   });
   const event: PermissionEvaluation = {
     sessionID: "ses_judge",
-    action: GRANT_ACTION,
+    action: RELEASE_ACTION,
     resources: ["*"],
     effect: "deny",
     message: "configured deny",
@@ -284,7 +140,7 @@ await test("a held remote worker may only read and report until its hold is rele
   const held =
     "This remote pstack worker is held: zero writes until the operator releases it.";
 
-  for (const action of ["edit", "shell", "pstack_spawn", GRANT_ACTION])
+  for (const action of ["edit", "shell", "pstack_spawn", RELEASE_ACTION])
     expect(await decide(authorization, "ses_remote", action)).toEqual({
       effect: "deny",
       message: held,
@@ -318,7 +174,7 @@ await test("a release asks the operator for the owner and is refused for workers
   ).toEqual({
     effect: "deny",
     message:
-      "A pstack worker cannot ask the operator for a grant or a release. Hold, and report the gate to your parent.",
+      "A pstack worker cannot ask the operator for a release. Hold, and report the gate to your parent.",
   });
 });
 

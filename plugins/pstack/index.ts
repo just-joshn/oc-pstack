@@ -105,20 +105,13 @@ async function setup(ctx: Plugin.Context) {
     ].join("\n");
   };
   const standDown = async (run: RunRecord) => {
-    const [grants, stopped] = await Promise.allSettled([
-      store.revokeGrants(run.id),
-      run.status === "complete"
+    try {
+      return await (run.status === "complete"
         ? workers.interruptRunning(run)
-        : workers.halt(run, STAND_DOWN(run)),
-    ]);
-    return [
-      ...(grants.status === "rejected"
-        ? [`grant revocation failed: ${String(grants.reason)}`]
-        : []),
-      ...(stopped.status === "rejected"
-        ? [String(stopped.reason)]
-        : stopped.value),
-    ];
+        : workers.halt(run, STAND_DOWN(run)));
+    } catch (error) {
+      return [String(error)];
+    }
   };
   const continuation = new Continuation(ctx, store, async (run) => {
     const failures = await standDown(run);
@@ -236,7 +229,6 @@ async function setup(ctx: Plugin.Context) {
     notes: async (sessionID) =>
       describeCollisions(await collisionsAt(sessionID)),
   });
-  await authorization.registerGrantTool();
 
   await ctx.session.hook("experimental.idle", (event) =>
     continuation.idle(event.sessionID, event.background),
@@ -313,14 +305,14 @@ async function setup(ctx: Plugin.Context) {
       const sessionID = input["sessionID"];
       const record = await store.getMode(sessionID);
       const run = await store.runForSession(ctx, sessionID);
-      const [runWorkers, automations, verdicts, grants, collisions] =
-        await Promise.all([
+      const [runWorkers, automations, verdicts, collisions] = await Promise.all(
+        [
           run ? store.listWorkers(run.id) : [],
           run ? store.listAutomations(run.id) : [],
           run ? store.listVerdicts(run.id) : [],
-          run ? store.getGrants(run.id) : { grants: [] },
           collisionsAt(sessionID),
-        ]);
+        ],
+      );
       const snapshot: unknown = JSON.parse(
         JSON.stringify({
           mode: record ?? null,
@@ -328,7 +320,6 @@ async function setup(ctx: Plugin.Context) {
           workers: runWorkers,
           automations,
           verdicts,
-          grants: grants.grants,
           collisions,
         }),
       );

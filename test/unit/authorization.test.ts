@@ -13,11 +13,11 @@ import path from "node:path";
 import {
   Authorization,
   BLINDING_READ_ACTIONS,
-  GRANT_ACTION,
   type PermissionEvaluation,
   UNCHECKED_WRITE_ACTIONS,
 } from "../../plugins/pstack/src/authorization.ts";
 import {
+  RELEASE_ACTION,
   RunStore,
   type RunStatus,
 } from "../../plugins/pstack/src/run-state.ts";
@@ -70,23 +70,23 @@ async function decide(
   return { effect: event.effect, message: event.message };
 }
 
-await test("a grant always asks the operator, whatever the rules say, and a worker cannot ask for one", async () => {
+await test("a release always asks the operator, whatever the rules say, and a worker cannot ask for one", async () => {
   const { authorization } = await setup();
   expect(
-    (await decide(authorization, "ses_owner", GRANT_ACTION, "allow")).effect,
+    (await decide(authorization, "ses_owner", RELEASE_ACTION, "allow")).effect,
   ).toBe("ask");
   expect(
-    (await decide(authorization, "ses_plain", GRANT_ACTION, "allow")).effect,
+    (await decide(authorization, "ses_plain", RELEASE_ACTION, "allow")).effect,
   ).toBe("ask");
   for (const sessionID of ["ses_worker", "ses_child"]) {
     const result = await decide(
       authorization,
       sessionID,
-      GRANT_ACTION,
+      RELEASE_ACTION,
       "allow",
     );
     expect(result.effect).toBe("deny");
-    expect(result.message).toContain("cannot ask the operator for a grant");
+    expect(result.message).toContain("cannot ask the operator for a release");
   }
 });
 

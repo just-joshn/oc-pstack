@@ -1,22 +1,19 @@
 /**
- * Scoped permission rules and explicit grants (spec section 27).
+ * Scoped permission rules (spec section 27).
  *
  * Root autonomy stays as upstream wrote it: reversible work proceeds and no new gate is added to the operator's bar.
  * This module adds only what the playbooks rely on and the agent cannot enforce on itself:
  *
  *   - Workers never show the operator a question (worker.md). They hold and report to their parent.
  *   - A held or stopped run's workers make zero writes until the operator releases them.
- *   - A grant is recorded only after the operator approves it in a native permission prompt, so an agent cannot
- *     approve itself. A configured deny stays final; OpenCode never runs this hook for one.
+ *   - A release always asks the operator, so an agent cannot release itself. A configured deny stays final;
+ *     OpenCode never runs this hook for one.
  *
  * Permission rules and this hook are not a sandbox. Real trust boundaries need external isolation.
  */
 import path from "node:path";
-import { Schema } from "effect";
-import type { ToolContext } from "@opencode/plugin/promise/tool";
 import { canonicalPath } from "./models.ts";
 import {
-  boot,
   type Ctx,
   getSessionIfFound,
   isRecord,
@@ -25,8 +22,6 @@ import {
   type RunStore,
   workerBoundary,
 } from "./run-state.ts";
-
-export const GRANT_ACTION = "pstack_grant";
 
 export const UNCHECKED_WRITE_ACTIONS = [
   "opencode_worktree_create",
@@ -164,11 +159,11 @@ export class Authorization {
         "This remote pstack worker is held: zero writes until the operator releases it.";
       return;
     }
-    if (event.action === GRANT_ACTION || event.action === RELEASE_ACTION) {
+    if (event.action === RELEASE_ACTION) {
       if (await this.isWorker(event.sessionID)) {
         event.effect = "deny";
         event.message =
-          "A pstack worker cannot ask the operator for a grant or a release. Hold, and report the gate to your parent.";
+          "A pstack worker cannot ask the operator for a release. Hold, and report the gate to your parent.";
         return;
       }
       // Always the operator's call, whatever saved approvals or broad allow rules say.
@@ -256,88 +251,4 @@ export class Authorization {
       this.runs.delete(sessionID);
     else this.runs.clear();
   }
-
-  registerGrantTool() {
-    return this.ctx.tool.transform((editor) => {
-      editor.add({
-        name: "grant",
-        description: [
-          "Records the operator's explicit approval for named items, such as the PRs a Shipping or Autopilot run may land, after the operator confirms it in a permission prompt.",
-          "A grant covers only its items and action, never protected branches or self-approval. A hold or stop revokes it.",
-        ].join("\n"),
-        input: GrantInput,
-        options: { namespace: "pstack", codemode: false },
-        execute: (input, context) => this.grant(input, context),
-      });
-    });
-  }
-
-  private async grant(input: typeof GrantInput.Type, context: ToolContext) {
-    if (await this.isWorker(context.sessionID))
-      throw new Error(
-        "A pstack worker cannot ask the operator for a grant. Hold, and report the gate to your parent.",
-      );
-    const run = await this.store.runForSession(this.ctx, context.sessionID);
-    if (!run)
-      throw new Error(
-        "No pstack run in this session. A grant belongs to a run.",
-      );
-    if (
-      typeof input.run === "string" &&
-      input.run !== "" &&
-      input.run !== run.id
-    )
-      throw new Error("A grant belongs to the calling session's own run.");
-    if (run.status !== "active")
-      throw new Error(
-        `Run ${run.id} is ${run.status}, so it cannot take a grant.`,
-      );
-    if (input.items.length === 0)
-      throw new Error("Name at least one item the grant covers.");
-    await this.ctx.permission.assert({
-      sessionID: context.sessionID,
-      agent: context.agent,
-      source: { type: "tool", messageID: context.messageID, id: context.id },
-      action: GRANT_ACTION,
-      resources: [...input.items],
-      save: [],
-      metadata: {
-        run: run.id,
-        action: input.action,
-        ...(typeof input.note === "string" && input.note !== ""
-          ? { note: input.note }
-          : {}),
-      },
-    });
-    await this.store.addGrant(run.id, {
-      action: input.action,
-      items: input.items,
-      ...(typeof input.note === "string" && input.note !== ""
-        ? { note: input.note }
-        : {}),
-      sessionID: context.sessionID,
-      granted: Date.now(),
-      boot: boot(),
-    });
-    return {
-      content: `The operator granted ${input.action} for ${input.items.join(", ")} in run ${run.id}.`,
-    };
-  }
 }
-
-export const GrantInput = Schema.Struct({
-  action: Schema.String.annotate({
-    description:
-      'What the operator authorizes, such as "merge" or "force-push with lease".',
-  }),
-  items: Schema.Array(Schema.String).annotate({
-    description:
-      "Exactly the items the grant covers, such as PR numbers or branches.",
-  }),
-  note: Schema.optionalKey(Schema.String).annotate({
-    description: "The operator's words, quoted, when they add a condition.",
-  }),
-  run: Schema.optionalKey(Schema.String).annotate({
-    description: "The pstack run ID. Defaults to this session's run.",
-  }),
-});

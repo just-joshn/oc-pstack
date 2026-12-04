@@ -6,7 +6,6 @@
  *   run:<id>:worker:<id>       native session ID, parent, host, role, model, brief, branch, exact SHA, state
  *   run:<id>:verdict:<id>      covered patch, head, independent verifier and evidence
  *   run:<id>:automation:<id>   native automation ID, purpose, lifecycle
- *   run:<id>:grant             explicit scoped approvals, revocable
  *
  * `ctx.storage` is plugin-scoped JSON without compare-and-set, so every loop-driven write re-reads first and applies
  * only to the state it was decided on, the way OpenCode's own goal plugin does. The session transcript stays in
@@ -167,21 +166,6 @@ export interface AutomationRecord {
   readonly updated: number;
 }
 
-export interface Grant {
-  readonly action: string;
-  readonly items: readonly string[];
-  readonly note?: string;
-  readonly sessionID: string;
-  readonly granted: number;
-  readonly revoked?: number;
-  /** The server process that recorded it. A grant from an earlier process is reconfirmed before use. */
-  readonly boot: string;
-}
-
-export interface GrantRecord {
-  readonly grants: readonly Grant[];
-}
-
 export const keys = {
   mode: (sessionID: string) => `session:${sessionID}:mode`,
   modelsEntry: (sessionID: string) => `session:${sessionID}:models-entry`,
@@ -194,7 +178,6 @@ export const keys = {
   verdicts: (runID: string) => `run:${runID}:verdict:`,
   automation: (runID: string, id: string) => `run:${runID}:automation:${id}`,
   automations: (runID: string) => `run:${runID}:automation:`,
-  grant: (runID: string) => `run:${runID}:grant`,
 };
 
 export const newRunID = () =>
@@ -256,9 +239,6 @@ const isAutomationRecord = (value: unknown): value is AutomationRecord =>
   typeof value["state"] === "string" &&
   typeof value["created"] === "number" &&
   typeof value["updated"] === "number";
-
-const isGrantRecord = (value: unknown): value is GrantRecord =>
-  isRecord(value) && Array.isArray(value["grants"]);
 
 const isHoldRecord = (value: unknown): value is { held: boolean } =>
   isRecord(value) && typeof value["held"] === "boolean";
@@ -710,38 +690,6 @@ export class RunStore {
     );
   }
 
-  async getGrants(runID: string): Promise<GrantRecord> {
-    return (
-      (await this.read(keys.grant(runID), isGrantRecord)) ?? { grants: [] }
-    );
-  }
-
-  async addGrant(runID: string, grant: Grant) {
-    return serialize(keys.run(runID), async () => {
-      if ((await this.getRun(runID))?.status !== "active")
-        throw new Error(
-          `Run ${runID} is no longer active; the approval was not recorded.`,
-        );
-      const current = await this.getGrants(runID);
-      await this.write(keys.grant(runID), {
-        grants: [...current.grants, grant],
-      });
-    });
-  }
-
-  async revokeGrants(runID: string) {
-    return serialize(keys.run(runID), async () => {
-      const current = await this.getGrants(runID);
-      const now = Date.now();
-      if (current.grants.every((grant) => grant.revoked !== undefined)) return;
-      await this.write(keys.grant(runID), {
-        grants: current.grants.map((grant) =>
-          grant.revoked === undefined ? { ...grant, revoked: now } : grant,
-        ),
-      });
-    });
-  }
-
   async allRuns() {
     return (await this.scan("run:", isRunRecord))
       .filter((entry) => /^run:[^:]+$/.test(entry.key))
@@ -811,7 +759,7 @@ export const RunInput = Schema.Struct({
   action: Schema.Literals(RUN_ACTIONS).annotate({
     description: [
       "start: open a run for this session; a /poteto-mode task already has one, so record its goal and predicate with update instead. update: record goal, playbook, predicate, scope, phase, checkpoint or trail (a worker records its own).",
-      "status: the run, its workers, automations, verdicts and grants. wake: arm or disarm the idle continuation (idle).",
+      "status: the run, its workers, automations, verdicts. wake: arm or disarm the idle continuation (idle).",
       "schedule: create a native timer or authorized MCP watch bound to this run (trigger, purpose). automation: record a native automation bound to this session, or disarm one. verdict: record an independent verifier's verdict.",
       "pause, resume, block (dead end, with reason), complete (predicate met, with evidence in reason), stop, hold (zero writes for workers), release.",
     ].join(" "),
@@ -1134,11 +1082,10 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
         const audit = owner
           ? await hooks.auditWorkers(run)
           : { descendants: [], unreachable: [] };
-        const [workers, automations, verdicts, grants] = await Promise.all([
+        const [workers, automations, verdicts] = await Promise.all([
           store.listWorkers(run.id),
           store.listAutomations(run.id),
           store.listVerdicts(run.id),
-          store.getGrants(run.id),
         ]);
         const allWorkers = [...workers, ...audit.descendants];
         const lines = [
@@ -1167,11 +1114,6 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           ...verdicts.map(
             (entry) =>
               `- ${entry.result} for patch ${entry.patch} at ${entry.head} by ${entry.verifier}: ${entry.evidence}`,
-          ),
-          `grants: ${grants.grants.length === 0 ? "none" : ""}`,
-          ...grants.grants.map(
-            (grant) =>
-              `- ${grant.action}: ${grant.items.join(", ")}${grant.revoked !== undefined ? " (revoked)" : grant.boot !== boot() ? " (recorded before the server restarted; reconfirm with the operator before relying on it)" : ""}`,
           ),
         ];
         return { content: lines.join("\n"), metadata: { runID: run.id } };
@@ -1354,7 +1296,7 @@ export function registerRunTool(ctx: Ctx, store: RunStore, hooks: RunHooks) {
           );
         hooks.forget();
         return {
-          content: `${describeRun(next)}\nGrants stay revoked; the operator grants again if the run needs one.`,
+          content: describeRun(next),
         };
       }
     }

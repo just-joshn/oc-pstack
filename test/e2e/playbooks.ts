@@ -717,7 +717,6 @@ const scenarios: Scenario[] = [
     area: "PR lifecycle",
     playbook: "shipping.md",
     world: { remote: true },
-    grants: true,
     mergesTrunk: true,
     minutes: 45,
     setup: async () => {
@@ -789,10 +788,6 @@ const scenarios: Scenario[] = [
           "watched the run with the queued-stack watcher",
           shells(evidence, /watch-pr.*--queued-stack/).length > 0,
         ),
-        check(
-          "the operator's grant was asked for in a permission prompt",
-          evidence.answered.some((entry) => entry.action === "pstack_grant"),
-        ),
       ];
     },
   },
@@ -844,7 +839,6 @@ const scenarios: Scenario[] = [
     area: "Autopilot",
     playbook: "autopilot-full.md",
     world: { remote: true },
-    grants: true,
     mergesTrunk: true,
     minutes: 60,
     setup: () => Promise.resolve({ since: since() }),
@@ -1436,7 +1430,7 @@ async function main(argv: string[]) {
       const drift = await trunkCommit();
       if (drift !== fixture) {
         notes.push(
-          `main moved to ${drift.slice(0, 7)} during scenarios without a merge grant; skipped merge-enabled scenarios.`,
+          `main moved to ${drift.slice(0, 7)} during scenarios that must not merge; skipped merge-enabled scenarios.`,
         );
         process.exitCode = 1;
       } else {

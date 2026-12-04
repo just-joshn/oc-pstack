@@ -91,7 +91,6 @@ export const PstackRpc = Rpc.define({
           workers: objects,
           automations: objects,
           verdicts: objects,
-          grants: objects,
           collisions: { type: "object" },
         },
         required: [
@@ -100,7 +99,6 @@ export const PstackRpc = Rpc.define({
           "workers",
           "automations",
           "verdicts",
-          "grants",
           "collisions",
         ],
         additionalProperties: false,

@@ -43,13 +43,7 @@ function required<T>(value: T | undefined | null, what: string): T {
 await describe("tools", async () => {
   beforeAll(
     async () => {
-      server = await startServer({
-        config: {
-          permissions: [
-            { action: "pstack_grant", resource: "*", effect: "allow" },
-          ],
-        },
-      });
+      server = await startServer({});
       roleFile = path.join(
         required(server.env["XDG_CONFIG_HOME"], "XDG_CONFIG_HOME"),
         "opencode",
@@ -478,74 +472,7 @@ await describe("tools", async () => {
   );
 
   await test(
-    "pstack_grant always asks the operator, even under an allow rule, and records only what was approved",
-    { timeout: 90_000 },
-    async () => {
-      const session = await newSession("grant");
-      await promptAndWait(
-        server,
-        session.id,
-        call("pstack_run", { action: "start", goal: "land the stack" }),
-      );
-
-      const first = await promptAnswering(
-        server,
-        session.id,
-        call("pstack_grant", {
-          action: "merge",
-          items: ["#12", "#13"],
-          note: "after CI",
-        }),
-        (request) => (request.action === "pstack_grant" ? "always" : "once"),
-      );
-      expect(
-        first.map((request) => [request.action, request.resources]),
-      ).toEqual([["pstack_grant", ["#12", "#13"]]]);
-
-      const second = await promptAnswering(
-        server,
-        session.id,
-        call("pstack_grant", { action: "merge", items: ["#14"] }),
-        () => "reject",
-      );
-      expect(
-        second.map((request) => [request.action, request.resources]),
-      ).toEqual([["pstack_grant", ["#14"]]]);
-
-      const grants = await toolCalls(server, session.id, "pstack_grant");
-      expect(grants.map((part) => part.state.status)).toEqual([
-        "completed",
-        "error",
-      ]);
-      expect(resultText(required(grants[0], "grant call"))).toBe(
-        `The operator granted merge for #12, #13 in run ${required((await pstackStatus(server, session.id)).run, "run").id}.`,
-      );
-      expect((await pstackStatus(server, session.id)).grants).toMatchObject([
-        { action: "merge", items: ["#12", "#13"], note: "after CI" },
-      ]);
-
-      await promptAndWait(
-        server,
-        session.id,
-        [
-          call("pstack_run", { action: "hold", reason: "operator hold" }),
-          call("pstack_grant", { action: "merge", items: ["#15"] }),
-        ].join("\n"),
-      );
-      const after = await pstackStatus(server, session.id);
-      expect(after.run?.status).toBe("held");
-      expect(after.grants[0]?.revoked).toBeGreaterThan(0);
-      const held = required(
-        (await toolCalls(server, session.id, "pstack_grant")).at(-1),
-        "held grant call",
-      );
-      expect(held.state.status).toBe("error");
-      expect(resultText(held)).toContain("is held, so it cannot take a grant");
-    },
-  );
-
-  await test(
-    "a held run's workers make zero writes while its owner is unrestricted, and a worker never asks for a grant",
+    "a held run's workers make zero writes while its owner is unrestricted",
     { timeout: 120_000 },
     async () => {
       const owner = await newSession("hold owner");
@@ -670,7 +597,6 @@ await describe("tools", async () => {
         followUp(
           [
             call("write", { path: "released.txt", content: "y" }),
-            call("pstack_grant", { action: "merge", items: ["#1"] }),
             "REPLY after release",
           ].join("\n"),
         ),
@@ -680,14 +606,6 @@ await describe("tools", async () => {
         (await toolCalls(server, worker, "write")).at(-1)?.state.status,
       ).toBe("completed");
       expect(await exists(path.join(directory, "released.txt"))).toBe(true);
-      const grant = required(
-        (await toolCalls(server, worker, "pstack_grant")).at(-1),
-        "grant call",
-      );
-      expect(grant.state.status).toBe("error");
-      expect(resultText(grant)).toContain(
-        "A pstack worker cannot ask the operator for a grant",
-      );
       expect(
         await server.client.permission.list({ sessionID: worker }),
       ).toEqual([]);

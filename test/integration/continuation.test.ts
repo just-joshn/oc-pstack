@@ -14,7 +14,6 @@ import {
   call,
   eventually,
   promptAndWait,
-  promptAnswering,
   pstackStatus,
   resultText,
   type Server,
@@ -533,7 +532,7 @@ await describe("continuation", async () => {
   );
 
   await test(
-    "after a restart, persistent mode resumes, earlier grants are flagged and automations deleted outside pstack are marked",
+    "after a restart, persistent mode resumes and automations deleted outside pstack are marked",
     { timeout: 120_000 },
     async () => {
       const persistent = await newSession("restart mode");
@@ -561,12 +560,6 @@ await describe("continuation", async () => {
         server,
         session.id,
         call("pstack_run", { action: "start", goal: "ship the stack" }),
-      );
-      await promptAnswering(
-        server,
-        session.id,
-        call("pstack_grant", { action: "merge", items: ["#7"] }),
-        () => "once",
       );
       const heartbeat = await server.client.experimental.automation.create({
         sessionID: session.id,
@@ -612,22 +605,6 @@ await describe("continuation", async () => {
         reason: "it no longer exists",
       });
       expect(status.run?.status).toBe("active");
-      expect(status.grants).toMatchObject([{ action: "merge", items: ["#7"] }]);
-      expect(status.grants[0]?.revoked).toBeUndefined();
-
-      await promptAndWait(
-        server,
-        session.id,
-        call("pstack_run", { action: "status" }),
-      );
-      const lastCall = (await toolCalls(server, session.id, "pstack_run")).at(
-        -1,
-      );
-      if (lastCall === undefined) throw new Error("expected a pstack_run call");
-      const text = resultText(lastCall);
-      expect(text).toContain(
-        "- merge: #7 (recorded before the server restarted; reconfirm with the operator before relying on it)",
-      );
 
       expect((await pstackStatus(server, persistent.id)).mode?.mode).toBe(
         "persistent",

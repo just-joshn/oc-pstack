@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import { expect } from "expect";
 import {
-  boot,
   keys,
   RunStore,
   type WorkerRecord,
@@ -106,32 +105,33 @@ await test("fresh spawns share a new run after the old run closes", async () => 
   expect((await store.getRun(old.id))?.status).toBe("complete");
 });
 
-await test("grants carry the process that recorded them, and revoking is idempotent", async () => {
-  const store = new RunStore(new MemoryStorage());
+await test("a grant record left by an earlier release is ignored and removed with its run", async () => {
+  const storage = new MemoryStorage();
+  const store = new RunStore(storage);
   const run = await store.createRun("ses_owner");
-  await store.addGrant(run.id, {
-    action: "merge",
-    items: ["#1"],
-    sessionID: "ses_owner",
-    granted: 1,
-    boot: boot(),
+  await storage.set(`run:${run.id}:grant`, {
+    grants: [
+      {
+        action: "merge",
+        items: ["#1"],
+        sessionID: "ses_owner",
+        granted: 1,
+        boot: "earlier-process",
+      },
+    ],
   });
-  await store.addGrant(run.id, {
-    action: "merge",
-    items: ["#2"],
-    sessionID: "ses_owner",
-    granted: 2,
-    boot: "earlier-process",
+  await storage.set(`run:${run.id}`, {
+    ...(await store.getRun(run.id)),
+    grant: { action: "merge" },
   });
-  await store.revokeGrants(run.id);
-  const first = await store.getGrants(run.id);
-  expect(first.grants.every((grant) => grant.revoked !== undefined)).toBe(true);
-  await store.revokeGrants(run.id);
-  expect(await store.getGrants(run.id)).toEqual(first);
-  expect(first.grants.map((grant) => grant.boot)).toEqual([
-    boot(),
-    "earlier-process",
-  ]);
+
+  expect((await store.getRun(run.id))?.status).toBe("active");
+  expect((await store.allRuns()).map((entry) => entry.id)).toEqual([run.id]);
+  expect(await store.listWorkers(run.id)).toEqual([]);
+  await store.deleteRun(run.id);
+  expect(
+    [...storage.data.keys()].filter((key) => key.startsWith(`run:${run.id}`)),
+  ).toEqual([]);
 });
 
 await test("scans page through every record, and deleting a run removes all of its keys", async () => {

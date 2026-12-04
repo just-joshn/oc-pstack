@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removed
+
+- The `pstack_grant` tool, its grant records and the grant lines in `pstack_run` `status`. Upstream pstack has no grant mechanism and no shipped text asked for one. A grant record that 0.2.x wrote is ignored.
+
 ### Added
 
 - `/make-bot-ui` builds a working webhook routine on OpenCode instead of stopping. The plugin registers a local MCP server, `pstack-webhooks`. Its `webhook_create` tool makes a hook, writes the URL and a random sender key to a 0600 `config.json` you name, and never returns the key. An authenticated `POST http://127.0.0.1:<port>/webhook/<id>` becomes a `webhook.received` push event, and an event automation made with Code Mode `tools.automation.create` wakes on it. The POST returns 200 only when a routine took the event, and 503 when none is listening. The server opens its port only once a hook exists.

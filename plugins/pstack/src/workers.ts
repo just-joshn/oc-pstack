@@ -653,7 +653,7 @@ export class Workers {
     return this.ctx.tool.transform((editor) => {
       editor.namespace({
         name: "pstack",
-        description: "pstack runs, workers, role models and grants.",
+        description: "pstack runs, workers and role models.",
       });
       editor.add({
         name: "spawn",

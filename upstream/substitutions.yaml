@@ -814,7 +814,7 @@ rules:
     find: |-
       A hold reaches every owner as a zero-writes order.
     replace: |-
-      A hold reaches every owner as a zero-writes order. `pstack_run` with `hold` revokes grants, stops the run's native automations and interrupts its workers without deleting their histories. If any host cannot confirm the stop, report it.
+      A hold reaches every owner as a zero-writes order. `pstack_run` with `hold` stops the run's native automations and interrupts its workers without deleting their histories. If any host cannot confirm the stop, report it.
   - id: shipping.verifier
     file: pstack/skills/poteto-mode/playbooks/shipping.md
     count: 1

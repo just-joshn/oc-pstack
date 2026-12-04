@@ -606,12 +606,6 @@ interface PstackStatus {
     purpose: string;
   }[];
   verdicts: { result: string; patch: string; verifier: string }[];
-  grants: {
-    action: string;
-    items: string[];
-    revoked?: number;
-    boot: string;
-  }[];
   collisions: { skills: string[]; agents: string[]; commands: string[] };
 }
 
@@ -623,7 +617,6 @@ function isPstackStatus(value: unknown): value is PstackStatus {
     Array.isArray(value["workers"]) &&
     Array.isArray(value["automations"]) &&
     Array.isArray(value["verdicts"]) &&
-    Array.isArray(value["grants"]) &&
     isRecord(value["collisions"])
   );
 }

@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import { expect } from "expect";
 import {
-  boot,
   describeRun,
   errorText,
   keys,
@@ -387,7 +386,7 @@ await test("a remote worker's update is written to its own session metadata, mer
   ).toBe("No pstack run run_other.");
 });
 
-await test("status lists workers, automations, verdicts and grants with their state, and flags stale grants", async () => {
+await test("status lists workers, automations and verdicts with their state", async () => {
   const unreachableDescendant = workerRecord(
     "run_x",
     "ses_descendant",
@@ -443,19 +442,6 @@ await test("status lists workers, automations, verdicts and grants with their st
     sessionID: "ses_owner",
     created: 1,
   });
-  const grant = {
-    action: "merge",
-    sessionID: "ses_owner",
-    granted: 1,
-    boot: boot(),
-  };
-  await store.addGrant(runID, { ...grant, items: ["#1", "#2"] });
-  await store.addGrant(runID, {
-    ...grant,
-    items: ["#3"],
-    boot: "earlier-process",
-  });
-
   const live = (await call("ses_owner", { action: "status" })).content;
 
   expect(audits).toBe(1);
@@ -477,15 +463,6 @@ await test("status lists workers, automations, verdicts and grants with their st
   expect(lines).toContain(
     "- PASS+NOTES for patch patch1 at h1 by ses_w1: all green",
   );
-  expect(lines).toContain("- merge: #1, #2");
-  expect(lines).toContain(
-    "- merge: #3 (recorded before the server restarted; reconfirm with the operator before relying on it)",
-  );
-
-  await store.revokeGrants(runID);
-  const revoked = (await call("ses_owner", { action: "status" })).content;
-  expect(revoked.split("\n")).toContain("- merge: #1, #2 (revoked)");
-  expect(revoked.split("\n")).toContain("- merge: #3 (revoked)");
 });
 
 await test("status of an empty run says none for every section, and a worker's view skips the host audit", async () => {
@@ -493,11 +470,10 @@ await test("status of an empty run says none for every section, and a worker's v
 
   const owner = await call("ses_owner", { action: "status" });
   expect(owner.metadata).toEqual({ runID });
-  expect(owner.content.split("\n").slice(-4)).toEqual([
+  expect(owner.content.split("\n").slice(-3)).toEqual([
     "workers: none",
     "automations: none",
     "verdicts: none",
-    "grants: none",
   ]);
 
   calls.length = 0;
@@ -915,16 +891,9 @@ await test("resume does not overwrite a run that changed while it was being read
   expect((await store.getRun(runID))?.status).toBe("paused");
 });
 
-await test("release asks the operator, then moves a held run to paused with its grants still revoked", async () => {
+await test("release asks the operator, then moves a held run to paused", async () => {
   const { call, runID, store, permissionCalls, calls } = await setup();
   await store.putWorker(workerRecord(runID, "ses_worker", "ses_owner"));
-  await store.addGrant(runID, {
-    action: "merge",
-    items: ["#1"],
-    sessionID: "ses_owner",
-    granted: 1,
-    boot: boot(),
-  });
 
   expect(await rejection(call("ses_worker", { action: "release" }))).toBe(
     "Only the run's owner session releases it.",
@@ -933,7 +902,6 @@ await test("release asks the operator, then moves a held run to paused with its 
     `Run ${runID} is active, not held.`,
   );
   await call("ses_owner", { action: "hold" });
-  await store.revokeGrants(runID);
   permissionCalls.length = 0;
   calls.length = 0;
 
@@ -953,14 +921,6 @@ await test("release asks the operator, then moves a held run to paused with its 
     reason: "operator said go",
   });
   expect(result.content).toContain(`Run ${runID} (paused: operator said go)`);
-  expect(result.content).toContain(
-    "Grants stay revoked; the operator grants again if the run needs one.",
-  );
-  expect(
-    (await store.getGrants(runID)).grants.every(
-      (grant) => grant.revoked !== undefined,
-    ),
-  ).toBe(true);
   expect(calls).toEqual(["forget:all"]);
   expect(await rejection(call("ses_owner", { action: "release" }))).toBe(
     `Run ${runID} is paused, not held.`,
@@ -1039,27 +999,6 @@ await test("armAutomation refuses a closed run, a disarmed ID and a second armed
   await expect(
     store.armAutomation("run_missing", timer("aut_5")),
   ).rejects.toThrow("Run run_missing is no longer active.");
-});
-
-await test("a grant is only recorded while the run is active", async () => {
-  const store = new RunStore(new MemoryStorage());
-  const run = await store.createRun("ses_owner");
-  const grant = {
-    action: "merge",
-    items: ["#1"],
-    sessionID: "ses_owner",
-    granted: 1,
-    boot: boot(),
-  };
-  await store.updateRun(run.id, (current) => ({ ...current, status: "held" }));
-
-  await expect(store.addGrant(run.id, grant)).rejects.toThrow(
-    `Run ${run.id} is no longer active; the approval was not recorded.`,
-  );
-  await expect(store.addGrant("run_missing", grant)).rejects.toThrow(
-    "Run run_missing is no longer active; the approval was not recorded.",
-  );
-  expect((await store.getGrants(run.id)).grants).toEqual([]);
 });
 
 await test("the remote worker hold stored by the plugin overrides the held flag in the session marker", async () => {
