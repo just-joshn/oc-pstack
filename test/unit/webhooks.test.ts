@@ -2,28 +2,31 @@
  * The `pstack-webhooks` receiver, driven the way OpenCode drives it: a child process speaking MCP over stdio, and
  * plain HTTP to the port it opens.
  */
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { expect } from "expect";
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import {
   BUFFERED_EVENTS,
+  HookStore,
   MAX_BODY_BYTES,
   registerWebhookServer,
   WEBHOOK_DIR_ENV,
   WEBHOOK_EVENT,
   WEBHOOK_SERVER,
+  WebhookServer,
   webhookDirectory,
 } from "../../plugins/pstack/src/webhooks.ts";
 import { PACKAGE_ROOT } from "../paths.ts";
@@ -450,6 +453,132 @@ await test("webhook_create refuses a bad name, a relative or non-json path, a du
     expect(dir.isError).toBe(true);
     const names = (await client.tool("webhook_list", {})).value["hooks"];
     expect(list(names).map((hook) => record(hook)["name"])).toEqual(["taken"]);
+  });
+});
+
+await test("creates and deletes sent at once are applied one after another and none is lost", async () => {
+  await withServer(async ({ client, ui }) => {
+    const [first, second, third] = await Promise.all(
+      ["first", "second", "third"].map((name) =>
+        client.tool("webhook_create", {
+          name,
+          config: path.join(ui, `${name}.json`),
+        }),
+      ),
+    );
+    for (const created of [first, second, third])
+      expect(created?.isError).toBe(false);
+    const names = async () =>
+      list((await client.tool("webhook_list", {})).value["hooks"])
+        .map((hook) => record(hook)["name"])
+        .toSorted();
+    expect(await names()).toEqual(["first", "second", "third"]);
+
+    const [removed, added] = await Promise.all([
+      client.tool("webhook_delete", { id: first?.value["id"] }),
+      client.tool("webhook_create", {
+        name: "fourth",
+        config: path.join(ui, "fourth.json"),
+      }),
+    ]);
+    expect(removed.isError).toBe(false);
+    expect(added.isError).toBe(false);
+    expect(await names()).toEqual(["fourth", "second", "third"]);
+  });
+});
+
+await test("two creates for one config leave a complete config for the later hook", async () => {
+  await withServer(async ({ client, ui }) => {
+    const config = path.join(ui, "shared.json");
+    const [early, late] = await Promise.all(
+      ["early", "late"].map((name) =>
+        client.tool("webhook_create", { name, config }),
+      ),
+    );
+    expect(early?.isError).toBe(false);
+    expect(late?.isError).toBe(false);
+    const written = record(JSON.parse(await readFile(config, "utf8")));
+    const { key, url } = written;
+    expect(url).toBe(late?.value["url"]);
+    expect(
+      await post(String(url), { key: typeof key === "string" ? key : "" }),
+    ).toBe(503);
+    expect(await readdir(ui)).toEqual(["shared.json"]);
+  });
+});
+
+await test("a hook that cannot be saved leaves an existing config as it was, and the same create works on retry", async () => {
+  await inTemp(async (root) => {
+    const ui = path.join(root, "ui");
+    await mkdir(ui);
+    const sent: Message[] = [];
+    const server = new WebhookServer(path.join(root, "state"), (message) => {
+      sent.push(message);
+    });
+    let next = 1;
+    const tool = async (name: string, args: Message) => {
+      const id = next++;
+      await server.handle({
+        id,
+        method: "tools/call",
+        params: { name, arguments: args },
+      });
+      const reply = record(
+        sent.find((message) => message["id"] === id)?.["result"],
+      );
+      const text = record(list(reply["content"])[0])["text"];
+      return {
+        isError: reply["isError"] === true,
+        value: record(JSON.parse(String(text))),
+      };
+    };
+    try {
+      await tool("webhook_create", {
+        name: "alpha",
+        config: path.join(ui, "alpha.json"),
+      });
+      const config = path.join(ui, "beta.json");
+      await writeFile(config, '{"url":"old","key":"old"}\n');
+      const failing = mock.method(HookStore.prototype, "save", () =>
+        Promise.reject(new Error("the disk is full")),
+      );
+      const failed = await tool("webhook_create", { name: "beta", config });
+      failing.mock.restore();
+      expect(failed.isError).toBe(true);
+      expect(failed.value["error"]).toContain("the disk is full");
+      expect(await readFile(config, "utf8")).toBe(
+        '{"url":"old","key":"old"}\n',
+      );
+      expect(await readdir(ui)).toEqual(["alpha.json", "beta.json"]);
+      const names = async () =>
+        list((await tool("webhook_list", {})).value["hooks"]).map(
+          (hook) => record(hook)["name"],
+        );
+      expect(await names()).toEqual(["alpha"]);
+
+      const retried = await tool("webhook_create", { name: "beta", config });
+      expect(retried.isError).toBe(false);
+      expect(record(JSON.parse(await readFile(config, "utf8")))["url"]).toBe(
+        retried.value["url"],
+      );
+      expect(await names()).toEqual(["alpha", "beta"]);
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
+await test("webhook_create refuses the webhook state file as the config", async () => {
+  await withServer(async ({ client, state, ui }) => {
+    await create(client, ui, "first");
+    const before = await readFile(path.join(state, "hooks.json"), "utf8");
+    const refused = await client.tool("webhook_create", {
+      name: "second",
+      config: path.join(state, "hooks.json"),
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.value["error"]).toContain("state file");
+    expect(await readFile(path.join(state, "hooks.json"), "utf8")).toBe(before);
   });
 });
 
@@ -906,7 +1035,7 @@ await test("the state directory defaults to OpenCode's data home, under pstack/w
   );
 });
 
-await test("the plugin registers the server as a local 2026-07-28 MCP server, and keeps a user's definition of the same name", async () => {
+await test("the plugin registers one pooled, project-independent local 2026-07-28 MCP server, and keeps a user's definition of the same name", async () => {
   const run = async (initial: Record<string, unknown>) => {
     const servers = new Map(Object.entries(initial));
     const ctx: unknown = {
@@ -928,6 +1057,8 @@ await test("the plugin registers the server as a local 2026-07-28 MCP server, an
   expect(registered.get(WEBHOOK_SERVER)).toEqual({
     type: "local",
     command: [process.execPath, SERVER_FILE],
+    cwd: homedir(),
+    pool: true,
     environment: {
       BUN_BE_BUN: "1",
       PSTACK_WEBHOOKS_DIR: "/data/opencode/pstack/webhooks",

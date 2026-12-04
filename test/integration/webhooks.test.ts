@@ -6,7 +6,7 @@ import {
 } from "node:test";
 import { expect } from "expect";
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import {
   at,
@@ -67,9 +67,13 @@ await describe("webhooks", async () => {
     await server.stop();
   });
 
-  const executed = async (code: string, title: string) => {
+  const executed = async (
+    code: string,
+    title: string,
+    directory = server.project,
+  ) => {
     const session = await server.client.session.create({
-      ...at(server),
+      ...at(server, directory),
       title,
     });
     const asked = await promptAnswering(
@@ -189,6 +193,58 @@ await describe("webhooks", async () => {
         return result === 200 ? undefined : result;
       }, 60_000);
       expect(refused).toBe(503);
+    },
+  );
+  await test(
+    "a second project location shares the one webhook server and its listener, before and after a restart",
+    { timeout: 300_000 },
+    async () => {
+      const other = path.join(server.root, "other-project");
+      await mkdir(other, { recursive: true });
+      const connected = async (directory: string) =>
+        await eventually(async () => {
+          const hooks = (
+            await server.client.mcp.list(at(server, directory))
+          ).data.find((entry) => entry.name === "pstack-webhooks");
+          return hooks?.status.status === "connected" ? hooks : undefined;
+        }, 60_000);
+      const create = async (name: string, directory: string) => {
+        const config = path.join(directory, `${name}.json`);
+        const { text } = await executed(
+          `return await tools["pstack-webhooks"].webhook_create({ name: ${JSON.stringify(name)}, config: ${JSON.stringify(config)} })`,
+          `create ${name}`,
+          directory,
+        );
+        const url = /(http:\/\/127\.0\.0\.1:\d+\/webhook\/[0-9a-f]{32})/.exec(
+          text,
+        )?.[1];
+        if (url === undefined)
+          throw new Error(`webhook_create returned no url: ${text}`);
+        const written: unknown = JSON.parse(await readFile(config, "utf8"));
+        if (!isRecord(written) || typeof written["key"] !== "string")
+          throw new Error(`${config} holds no key`);
+        return { url, key: written["key"] };
+      };
+      const port = (url: string) => new URL(url).port;
+
+      await connected(other);
+      const first = await create("shared-first", server.project);
+      const second = await create("shared-second", other);
+      expect(port(second.url)).toBe(port(first.url));
+      for (const hook of [first, second])
+        expect(await post(hook.url, hook.key, "{}")).toBe(503);
+
+      server = await server.restart();
+      await connected(server.project);
+      await connected(other);
+      const restarted = await eventually(async () => {
+        const result = await post(second.url, second.key, "{}").catch(
+          () => undefined,
+        );
+        return result;
+      }, 60_000);
+      expect(restarted).toBe(503);
+      expect(await post(first.url, first.key, "{}")).toBe(503);
     },
   );
 });

@@ -74,7 +74,9 @@ export function webhookDirectory(env: NodeJS.ProcessEnv = process.env) {
 /**
  * Registers the server as a local MCP server. A server of the same name that another source defined keeps its
  * definition. The child is the same executable as this process: inside the OpenCode binary `BUN_BE_BUN=1` makes it run
- * the TypeScript file as Bun, so no `opencode`, `node` or `bun` on PATH is needed.
+ * the TypeScript file as Bun, so no `opencode`, `node` or `bun` on PATH is needed. The definition is the same in every
+ * project (a fixed `cwd`, no project paths) and `pool` is on, so OpenCode runs one server for the user, and so one
+ * listener on the saved port, instead of one per project that would fight over it.
  */
 export async function registerWebhookServer(
   ctx: Ctx,
@@ -89,6 +91,8 @@ export async function registerWebhookServer(
       new Mcp.LocalConfig({
         type: "local",
         command: [process.execPath, SERVER_FILE],
+        cwd: os.homedir(),
+        pool: true,
         environment: {
           BUN_BE_BUN: "1",
           [WEBHOOK_DIR_ENV]: webhookDirectory(env),
@@ -120,7 +124,7 @@ const isHook = (value: unknown): value is HookRecord =>
 /** Hooks and the HTTP port, kept in one JSON file (mode 0600) in a 0700 directory. Every operation rereads it. */
 export class HookStore {
   private readonly directory: string;
-  private readonly file: string;
+  readonly file: string;
 
   constructor(directory: string) {
     this.directory = directory;
@@ -271,6 +275,7 @@ export class WebhookServer {
   private sequence = Date.now();
   private http: Server | undefined;
   private heartbeat: NodeJS.Timeout | undefined;
+  private pending: Promise<void> = Promise.resolve();
 
   private readonly write: (message: Message) => void;
 
@@ -548,16 +553,26 @@ export class WebhookServer {
     for (const event of missed) this.sendEvent(id, event);
   }
 
+  /** Runs one state change at a time, so each rereads the file after the last one saved and no hook is lost. */
+  private serialized<T>(change: () => Promise<T>) {
+    const run = this.pending.then(change);
+    this.pending = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   private async callTool(params: Record<string, unknown>) {
     const args = isRecord(params["arguments"]) ? params["arguments"] : {};
     try {
       switch (params["name"]) {
         case "webhook_create":
-          return textResult(await this.create(args));
+          return textResult(await this.serialized(() => this.create(args)));
         case "webhook_list":
           return textResult(await this.list());
         case "webhook_delete":
-          return textResult(await this.remove(args));
+          return textResult(await this.serialized(() => this.remove(args)));
         default:
           throw new Error(`Unknown tool ${String(params["name"])}`);
       }
@@ -580,6 +595,8 @@ export class WebhookServer {
       throw new Error(
         "config must be the absolute path of a .json file in the UI's own directory.",
       );
+    if (path.resolve(config) === this.store.file)
+      throw new Error("config must not be the webhook state file.");
     const before = await this.store.load();
     if (before.hooks.some((hook) => hook.name === name))
       throw new Error(
@@ -592,7 +609,7 @@ export class WebhookServer {
     const id = randomBytes(16).toString("hex");
     const key = randomBytes(32).toString("base64url");
     const url = this.urlFor(state.port, id);
-    await writeConfig(config, { url, key });
+    const staged = await stageConfig(config, { url, key });
     try {
       await this.store.save({
         ...state,
@@ -606,9 +623,14 @@ export class WebhookServer {
           },
         ],
       });
-    } catch (error) {
-      await rm(config, { force: true });
-      throw error;
+      try {
+        await rename(staged, config);
+      } catch (error) {
+        await this.store.save(state);
+        throw error;
+      }
+    } finally {
+      await rm(staged, { force: true });
     }
     return {
       id,
@@ -703,10 +725,11 @@ async function readBody(request: IncomingMessage) {
 }
 
 /**
- * Writes `{url, key}` with mode 0600 through a temporary file renamed into place, so a symlink planted at the target
- * is replaced rather than followed. An existing symlink or non-file is refused.
+ * Writes `{url, key}` with mode 0600 to a temporary file beside `file` and returns its path. The caller renames it into
+ * place once the hook is saved, so a failed save leaves an existing config untouched, and a symlink planted at the
+ * target is replaced rather than followed. An existing symlink or non-file is refused.
  */
-async function writeConfig(file: string, value: { url: string; key: string }) {
+async function stageConfig(file: string, value: { url: string; key: string }) {
   const existing = await lstat(file).catch((error: unknown) => {
     if (isRecord(error) && error["code"] === "ENOENT") return undefined;
     throw error;
@@ -723,10 +746,11 @@ async function writeConfig(file: string, value: { url: string; key: string }) {
       mode: 0o600,
     });
     await chmod(temporary, 0o600);
-    await rename(temporary, file);
-  } finally {
+  } catch (error) {
     await rm(temporary, { force: true });
+    throw error;
   }
+  return temporary;
 }
 
 const report = (error: unknown) => {
