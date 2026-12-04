@@ -37,11 +37,13 @@ Ports pstack 0.15.51 (cursor/plugins `aa9d1df`) and makes upstream's text the on
 - A stored worker record with an unknown placement or state is skipped instead of loaded.
 - A stored run with malformed wake state is skipped instead of loaded.
 - An unrecognized `session.execution.*` event is no longer reported to the parent as a finished round.
+- The worktree audit matches OpenCode session directories by physical path and sends checkout candidates used by active sessions or workers to review.
 
 ### Development
 
 - Use npm 11.21.3 and Node.js 26.14.0. Run `npm ci`, then `npm run setup`, which places the OpenCode and Bun binaries and applies the reviewed `@opencode/ai` declaration fix in `scripts/setup.ts`.
 - Bun 1.4.5 is an npm dev dependency, so CI no longer installs it separately. The upstream `watch-pr` suite and the packed skills the integration tests run still use it.
+- The vendored statechart suite uses Node.js 26.13.1 in its temporary checkout so the release can run the original tests and assertions. Workspace checks still use Node.js 26.14.0.
 - Run unit and integration tests with Node's test runner. `npm run check` runs formatting, TypeScript, ESLint, the build, the tests with 90% coverage gates, and `npm audit`. The Quality workflow runs it on every pull request.
 - npm `overrides` pin patched `cross-spawn`, `glob`, `minimatch` and `tar` releases in the workspace.
 - The checks skip `upstream/snapshot` and the files `npm run vendor` generates from it. `test/unit/vendored-paths.test.ts` keeps those exclusions in step with `upstream/revisions.json`.
@@ -49,7 +51,7 @@ Ports pstack 0.15.51 (cursor/plugins `aa9d1df`) and makes upstream's text the on
 ### Known limitations
 
 - Upstream's `worktree-audit.sh` reads worktree paths with `awk '{print $2}'`, so it cuts a path that contains a space.
-- On Node.js 26.14.0, the vendored statechart test "a view module that throws null stops the command with exit 2 and no stack trace" fails. Node 26.14.0 prints an internal source line when a dynamically imported module throws `null`, even when the caller catches it. Node 26.13.1 does not.
+- Node.js 26.14.0 prints an internal source line when a statechart view module throws `null`, even when the caller catches it. Node 26.13.1 does not.
 
 ## 0.2.1 - 2026-12-02
 

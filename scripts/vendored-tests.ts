@@ -32,7 +32,21 @@ const SUITES: readonly Suite[] = [
     source: "plugins/pstack/skills/statechart",
     cwd: "scripts",
     install: ["npm", "install", "--ignore-scripts"],
-    test: ["npm", "test", "--ignore-scripts"],
+    // Node 26.14.0 prints an extra ESM source line when a view throws null.
+    // Run upstream's unchanged test command with the last unaffected Node release.
+    test: [
+      "npm",
+      "exec",
+      "--yes",
+      "--ignore-scripts=false",
+      "--strict-allow-scripts",
+      "--allow-scripts=node@26.13.1",
+      "--package=node@26.13.1",
+      "--",
+      "npm",
+      "test",
+      "--ignore-scripts",
+    ],
   },
 ];
 
