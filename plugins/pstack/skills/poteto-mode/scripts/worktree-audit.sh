@@ -84,7 +84,7 @@ if [ -n "$sessions_json" ]; then
   jq -r --argjson now "$(( $(date +%s) * 1000 ))" '
     [ (.lastSessionUpdated // {} | to_entries[] | [.key, .value]),
       (.sessions // [] | .[] | select(.active == true) | [.directory, $now]),
-      (.workers // [] | .[] | select(.state == "running" or .state == "pending") | [.directory, $now])
+      (.workers // [] | .[] | select(.host == null and (.state == "running" or .state == "pending" or .state == "placed")) | [.directory, $now])
     ] | .[] | select(.[0] != null) | "\(.[0])\t\(.[1])"' "$sessions_json" \
     | while IFS=$'\t' read -r dir ts; do
       printf '%s\t%s\n' "$(canon_dir "$dir")" "$ts"

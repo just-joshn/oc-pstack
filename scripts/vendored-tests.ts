@@ -18,6 +18,11 @@ interface Suite {
   readonly test: readonly [string, ...string[]];
 }
 
+const statechartNode =
+  process.platform === "darwin" && process.arch === "arm64"
+    ? "node-bin-darwin-arm64"
+    : `node-${process.platform}-${process.arch}`;
+
 const SUITES: readonly Suite[] = [
   {
     name: "watch-pr",
@@ -38,14 +43,12 @@ const SUITES: readonly Suite[] = [
       "npm",
       "exec",
       "--yes",
-      "--ignore-scripts=false",
-      "--strict-allow-scripts",
-      "--allow-scripts=node@26.13.1",
-      "--package=node@26.13.1",
-      "--",
-      "npm",
-      "test",
       "--ignore-scripts",
+      `--package=${statechartNode}@26.13.1`,
+      "--",
+      "sh",
+      "-c",
+      "node --version && npm test --ignore-scripts",
     ],
   },
 ];

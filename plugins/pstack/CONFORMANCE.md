@@ -152,13 +152,13 @@ their swaps. The package adds one skill of its own, `create-skill`, in place of 
 
 Run on macOS with Node.js 26.14.0 and npm 11.21.3, after `npm ci` and `npm run setup`.
 
-- `npm run check` passes: Prettier, `tsc`, ESLint, the build, test compilation, 462 unit and integration tests at
-  99.72% line, 96.21% branch and 98.54% function coverage of `plugins/pstack/src`, and `npm audit` with no advisories.
-- `npm test`: 394 pass, including `package.test.ts` and `vendored-paths.test.ts`.
-- `npm run test:integration`: 68 pass against private OpenCode 2.4.3 servers, including the `/make-bot-ui` webhook
-  flow end to end.
-- `npm run test:vendored`: `watch-pr` passes. `statechart` passes 402, skips 88 that need TLA+ or Lean, and fails
-  one on Node.js 26.14.0 because of a Node regression. See the changelog.
+- `npm run check` passes: Prettier, `tsc`, ESLint, the build, test compilation, 473 unit and integration tests at
+  99.63% line, 96.17% branch and 98.40% function coverage of `plugins/pstack/src`, and `npm audit` with no advisories.
+- `npm test`: 404 pass, including `package.test.ts` and `vendored-paths.test.ts`.
+- `npm run test:integration`: 69 pass against private OpenCode 2.4.3 servers, including webhook creation and delivery
+  across project locations after restarting the server.
+- `npm run test:vendored`: `watch-pr` passes. `statechart` uses Node.js 26.13.1 for its unchanged suite and passes
+  403 tests. It skips 88 that need TLA+ or Lean. See the changelog for the Node.js 26.14.0 regression.
 - `npm run vendor` rebuilds the shipped tree from `aa9d1df` with no differences: 584 files verbatim, 59 adapted.
 - The live end-to-end suites were not rerun.
 

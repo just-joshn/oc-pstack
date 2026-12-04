@@ -141,14 +141,16 @@ await describe("worktree-audit", async () => {
     expect(line).toContain("\tverify-recent-chat\t");
   });
 
-  await test("a running worker in the inventory holds its worktree", async () => {
-    const worktree = path.join(root, "worker");
-    git(repo, "worktree", "add", "-q", "-b", "worker", worktree);
-    const line = await inventoryBucket(worktree, {
-      workers: [{ id: "ses_w", directory: worktree, state: "running" }],
+  for (const state of ["pending", "placed", "running"]) {
+    await test(`a ${state} worker in the inventory holds its worktree`, async () => {
+      const worktree = path.join(root, "worker");
+      git(repo, "worktree", "add", "-q", "-b", "worker", worktree);
+      const line = await inventoryBucket(worktree, {
+        workers: [{ id: "ses_w", directory: worktree, state }],
+      });
+      expect(line).toContain("\tverify-recent-chat\t");
     });
-    expect(line).toContain("\tverify-recent-chat\t");
-  });
+  }
 
   await test("an idle old session does not hold a worktree", async () => {
     const worktree = path.join(root, "stale");

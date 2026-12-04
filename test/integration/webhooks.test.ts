@@ -196,7 +196,7 @@ await describe("webhooks", async () => {
     },
   );
   await test(
-    "a second project location shares the one webhook server and its listener, before and after a restart",
+    "a second project shares the webhook listener and can watch its hook after a restart",
     { timeout: 300_000 },
     async () => {
       const other = path.join(server.root, "other-project");
@@ -215,15 +215,15 @@ await describe("webhooks", async () => {
           `create ${name}`,
           directory,
         );
-        const url = /(http:\/\/127\.0\.0\.1:\d+\/webhook\/[0-9a-f]{32})/.exec(
-          text,
-        )?.[1];
-        if (url === undefined)
+        const [, url, id] =
+          /(http:\/\/127\.0\.0\.1:\d+\/webhook\/([0-9a-f]{32}))/.exec(text) ??
+          [];
+        if (url === undefined || id === undefined)
           throw new Error(`webhook_create returned no url: ${text}`);
         const written: unknown = JSON.parse(await readFile(config, "utf8"));
         if (!isRecord(written) || typeof written["key"] !== "string")
           throw new Error(`${config} holds no key`);
-        return { url, key: written["key"] };
+        return { id, url, key: written["key"] };
       };
       const port = (url: string) => new URL(url).port;
 
@@ -244,6 +244,29 @@ await describe("webhooks", async () => {
         return result;
       }, 60_000);
       expect(restarted).toBe(503);
+      expect(await post(first.url, first.key, "{}")).toBe(503);
+
+      const watch = await executed(
+        `return await tools.automation.create({ name: "shared-watch", trigger: { type: "event", server: "pstack-webhooks", event: "webhook.received", args: { hook: ${JSON.stringify(second.id)} } }, action: { type: "prompt", prompt: "REPLY noted" } })`,
+        "watch the second project's hook",
+        other,
+      );
+      const marker = "second-project-event";
+      const delivered = await eventually(async () => {
+        const result = await post(
+          second.url,
+          second.key,
+          JSON.stringify({ marker }),
+        );
+        return result === 503 ? undefined : result;
+      }, 60_000);
+      expect(delivered).toBe(200);
+      await eventually(async () =>
+        (await deliveries(watch.session.id, marker)).length > 0
+          ? true
+          : undefined,
+      );
+      await settle(server, [watch.session.id]);
       expect(await post(first.url, first.key, "{}")).toBe(503);
     },
   );

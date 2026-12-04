@@ -533,12 +533,46 @@ await test("a hook that cannot be saved leaves an existing config as it was, and
       };
     };
     try {
+      const failingPort = mock.method(HookStore.prototype, "save", () =>
+        Promise.reject(new Error("the port could not be saved")),
+      );
+      const config = path.join(ui, "beta.json");
+      await writeFile(config, '{"url":"old","key":"old"}\n');
+      const failedPort = await tool("webhook_create", { name: "beta", config });
+      const port = failingPort.mock.calls[0]?.arguments[0]?.port;
+      failingPort.mock.restore();
+      expect(failedPort.isError).toBe(true);
+      expect(port).toBeGreaterThan(0);
+      await expect(
+        fetch(`http://127.0.0.1:${String(port)}/`),
+      ).rejects.toThrow();
+
+      const hookStore = new HookStore(path.join(root, "state"));
+      const save = hookStore.save.bind(hookStore);
+      const failingFirstHook = mock.method(
+        HookStore.prototype,
+        "save",
+        (state: Parameters<HookStore["save"]>[0]) =>
+          state.hooks.length === 0
+            ? save(state)
+            : Promise.reject(new Error("the first hook could not be saved")),
+      );
+      const failedFirstHook = await tool("webhook_create", {
+        name: "beta",
+        config,
+      });
+      failingFirstHook.mock.restore();
+      const firstPort = (await hookStore.load()).port;
+      expect(failedFirstHook.isError).toBe(true);
+      expect(firstPort).toBeGreaterThan(0);
+      await expect(
+        fetch(`http://127.0.0.1:${String(firstPort)}/`),
+      ).rejects.toThrow();
+
       await tool("webhook_create", {
         name: "alpha",
         config: path.join(ui, "alpha.json"),
       });
-      const config = path.join(ui, "beta.json");
-      await writeFile(config, '{"url":"old","key":"old"}\n');
       const failing = mock.method(HookStore.prototype, "save", () =>
         Promise.reject(new Error("the disk is full")),
       );

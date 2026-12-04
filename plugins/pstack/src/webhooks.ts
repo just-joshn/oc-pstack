@@ -16,6 +16,7 @@ import {
   lstat,
   mkdir,
   readFile,
+  realpath,
   rename,
   rm,
   writeFile,
@@ -75,8 +76,7 @@ export function webhookDirectory(env: NodeJS.ProcessEnv = process.env) {
  * Registers the server as a local MCP server. A server of the same name that another source defined keeps its
  * definition. The child is the same executable as this process: inside the OpenCode binary `BUN_BE_BUN=1` makes it run
  * the TypeScript file as Bun, so no `opencode`, `node` or `bun` on PATH is needed. The definition is the same in every
- * project (a fixed `cwd`, no project paths) and `pool` is on, so OpenCode runs one server for the user, and so one
- * listener on the saved port, instead of one per project that would fight over it.
+ * project and `pool` is on, so locations within one OpenCode server share the listener on the saved port.
  */
 export async function registerWebhookServer(
   ctx: Ctx,
@@ -339,12 +339,17 @@ export class WebhookServer {
       if (state.hooks.length > 0 || state.port === undefined) throw error;
       await bound(0);
     }
-    const address = server.address();
-    if (address === null || typeof address === "string")
-      throw new Error("The webhook listener has no TCP address.");
-    const port = address.port;
-    if (port !== state.port) await this.store.save({ ...state, port });
     this.http = server;
+    try {
+      const address = server.address();
+      if (address === null || typeof address === "string")
+        throw new Error("The webhook listener has no TCP address.");
+      const port = address.port;
+      if (port !== state.port) await this.store.save({ ...state, port });
+    } catch (error) {
+      await this.close();
+      throw error;
+    }
   }
 
   private async close() {
@@ -595,21 +600,32 @@ export class WebhookServer {
       throw new Error(
         "config must be the absolute path of a .json file in the UI's own directory.",
       );
-    if (path.resolve(config) === this.store.file)
-      throw new Error("config must not be the webhook state file.");
     const before = await this.store.load();
     if (before.hooks.some((hook) => hook.name === name))
       throw new Error(
         `A webhook named ${name} exists. Delete it first, or choose another name.`,
       );
     await this.listen();
+    try {
+      return await this.createHook(name, config);
+    } catch (error) {
+      if (before.hooks.length === 0) await this.close();
+      throw error;
+    }
+  }
+
+  private async createHook(name: string, config: string) {
     const state = await this.store.load();
     if (state.port === undefined)
       throw new Error("The webhook port is not set.");
     const id = randomBytes(16).toString("hex");
     const key = randomBytes(32).toString("base64url");
     const url = this.urlFor(state.port, id);
-    const staged = await stageConfig(config, { url, key });
+    const staged = await stageConfig(
+      config,
+      { url, key },
+      await realpath(this.store.file),
+    );
     try {
       await this.store.save({
         ...state,
@@ -626,11 +642,17 @@ export class WebhookServer {
       try {
         await rename(staged, config);
       } catch (error) {
-        await this.store.save(state);
+        await this.store.save(state).catch((rollbackError: unknown) => {
+          throw new AggregateError(
+            [error, rollbackError],
+            `Could not write ${config} or roll back the webhook.`,
+          );
+        });
         throw error;
       }
-    } finally {
+    } catch (error) {
       await rm(staged, { force: true });
+      throw error;
     }
     return {
       id,
@@ -729,7 +751,11 @@ async function readBody(request: IncomingMessage) {
  * place once the hook is saved, so a failed save leaves an existing config untouched, and a symlink planted at the
  * target is replaced rather than followed. An existing symlink or non-file is refused.
  */
-async function stageConfig(file: string, value: { url: string; key: string }) {
+async function stageConfig(
+  file: string,
+  value: { url: string; key: string },
+  stateFile: string,
+) {
   const existing = await lstat(file).catch((error: unknown) => {
     if (isRecord(error) && error["code"] === "ENOENT") return undefined;
     throw error;
@@ -738,7 +764,11 @@ async function stageConfig(file: string, value: { url: string; key: string }) {
     throw new Error(
       `${file} is a symlink or not a regular file. Refusing to write the key there.`,
     );
-  await mkdir(path.dirname(file), { recursive: true });
+  const directory = path.dirname(file);
+  await mkdir(directory, { recursive: true });
+  const target = path.join(await realpath(directory), path.basename(file));
+  if (target === stateFile)
+    throw new Error("config must not be the webhook state file.");
   const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, {

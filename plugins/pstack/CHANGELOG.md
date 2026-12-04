@@ -37,6 +37,7 @@ Ports pstack 0.15.51 (cursor/plugins `aa9d1df`) and makes upstream's text the on
 - A stored worker record with an unknown placement or state is skipped instead of loaded.
 - A stored run with malformed wake state is skipped instead of loaded.
 - An unrecognized `session.execution.*` event is no longer reported to the parent as a finished round.
+- Projects on the same OpenCode server share one webhook listener. Concurrent changes preserve saved hook records, and a failed create leaves the UI's existing config intact.
 - The worktree audit matches OpenCode session directories by physical path and sends checkout candidates used by active sessions or workers to review.
 
 ### Development
