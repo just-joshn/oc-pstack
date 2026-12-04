@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, test, describe } from "node:test";
 import { expect } from "expect";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PACKAGE_ROOT } from "../paths.ts";
@@ -91,5 +98,68 @@ await describe("worktree-audit", async () => {
       sessions,
     ).stdout.toString();
     expect(row(output, worktree)).toContain("\tverify-recent-chat\t");
+  });
+
+  const inventoryBucket = async (
+    worktree: string,
+    inventory: Record<string, unknown>,
+  ) => {
+    const sessions = path.join(root, "sessions.json");
+    await writeFile(
+      sessions,
+      JSON.stringify({ sessions: [], workers: [], ...inventory }),
+    );
+    const output = runAudit(
+      "-b",
+      "forge/integration",
+      "--sessions-json",
+      sessions,
+    ).stdout.toString();
+    return row(output, worktree);
+  };
+
+  await test("a recent session recorded under a symlink alias holds the real worktree", async () => {
+    const worktree = path.join(root, "aliased");
+    git(repo, "worktree", "add", "-q", "-b", "aliased", worktree);
+    const alias = path.join(root, "alias");
+    await symlink(worktree, alias);
+    const line = await inventoryBucket(worktree, {
+      lastSessionUpdated: { [alias]: Date.now() },
+    });
+    expect(line).toContain("\tverify-recent-chat\t");
+  });
+
+  await test("an active session in the inventory holds a worktree whose last update is old", async () => {
+    const worktree = path.join(root, "busy");
+    git(repo, "worktree", "add", "-q", "-b", "busy", worktree);
+    const line = await inventoryBucket(worktree, {
+      sessions: [
+        { id: "ses_a", directory: worktree, updated: 1, active: true },
+      ],
+      lastSessionUpdated: { [worktree]: 1 },
+    });
+    expect(line).toContain("\tverify-recent-chat\t");
+  });
+
+  await test("a running worker in the inventory holds its worktree", async () => {
+    const worktree = path.join(root, "worker");
+    git(repo, "worktree", "add", "-q", "-b", "worker", worktree);
+    const line = await inventoryBucket(worktree, {
+      workers: [{ id: "ses_w", directory: worktree, state: "running" }],
+    });
+    expect(line).toContain("\tverify-recent-chat\t");
+  });
+
+  await test("an idle old session does not hold a worktree", async () => {
+    const worktree = path.join(root, "stale");
+    git(repo, "worktree", "add", "-q", "-b", "stale", worktree);
+    const line = await inventoryBucket(worktree, {
+      sessions: [
+        { id: "ses_a", directory: worktree, updated: 1, active: false },
+      ],
+      workers: [{ id: "ses_w", directory: worktree, state: "idle" }],
+      lastSessionUpdated: { [worktree]: 1 },
+    });
+    expect(line).not.toContain("verify-recent-chat");
   });
 });

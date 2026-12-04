@@ -75,10 +75,24 @@ elif raw=$(gh pr list --author "@me" --state all --limit 1000 \
 fi
 [ -s "$prs" ] || echo "[]" > "$prs"
 
-# Newest OpenCode session in a worktree, in epoch seconds, from the scoped inventory.
+# Newest OpenCode session in a worktree, in epoch seconds, from the scoped
+# inventory. Directories are compared by physical path so a symlink alias
+# matches. A session or worker that is still active counts as happening now.
+canon_dir() { (cd -P "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"; }
+session_index=$(mktemp)
+if [ -n "$sessions_json" ]; then
+  jq -r --argjson now "$(( $(date +%s) * 1000 ))" '
+    [ (.lastSessionUpdated // {} | to_entries[] | [.key, .value]),
+      (.sessions // [] | .[] | select(.active == true) | [.directory, $now]),
+      (.workers // [] | .[] | select(.state == "running" or .state == "pending") | [.directory, $now])
+    ] | .[] | select(.[0] != null) | "\(.[0])\t\(.[1])"' "$sessions_json" \
+    | while IFS=$'\t' read -r dir ts; do
+      printf '%s\t%s\n' "$(canon_dir "$dir")" "$ts"
+    done > "$session_index"
+fi
 session_ts() {
-  [ -n "$sessions_json" ] || return 0
-  jq -r --arg wt "$1" '(.lastSessionUpdated[$wt] // 0) / 1000 | floor' "$sessions_json"
+  awk -F'\t' -v wt="$(canon_dir "$1")" \
+    '$1 == wt && $2 > max { max = $2 } END { printf "%d\n", max / 1000 }' "$session_index"
 }
 now=$(date +%s)
 
@@ -133,4 +147,4 @@ git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt;
 		"$size" "$age" "$merged" "$dirty" "$remote" "$pr" "$last" "$bucket" "$wt"
 done | sort -t$'\t' -k1,1 -rh
 
-rm -f "$prs"
+rm -f "$prs" "$session_index"

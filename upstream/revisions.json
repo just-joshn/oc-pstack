@@ -1486,7 +1486,8 @@
         "worktree-audit.session-option-init",
         "worktree-audit.session-option-parse",
         "worktree-audit.session-source",
-        "worktree-audit.session-lookup"
+        "worktree-audit.session-lookup",
+        "worktree-audit.session-index-cleanup"
       ]
     },
     {
