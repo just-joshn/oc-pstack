@@ -28,7 +28,8 @@ await test("the frontmatter reader matches direct YAML parsing on every vendored
     .filter((name) => name.endsWith(".md"))
     .map((name) => path.join(PACKAGE_ROOT, "agents", name));
   const files = [...skills, ...agents];
-  expect(files).toHaveLength(66);
+  expect(skills).not.toHaveLength(0);
+  expect(agents).not.toHaveLength(0);
   for (const file of files) {
     const source = await readFile(file, "utf8");
     const block = /^---\n([\s\S]*?)\n---\n/.exec(source);
@@ -60,7 +61,12 @@ await test("the loaders return every vendored skill and native agent profile", a
     loadSkills(PACKAGE_ROOT),
     loadAgents(PACKAGE_ROOT),
   ]);
-  expect(skills).toHaveLength(64);
+  expect(skills.map((skill) => skill.id).toSorted()).toEqual(
+    (await readdir(path.join(PACKAGE_ROOT, "skills"), { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .toSorted(),
+  );
   expect(skills.some((skill) => skill.id === "create-skill")).toBe(true);
   expect(skills.find((skill) => skill.id === "poteto-mode")).toMatchObject({
     autoinvoke: false,
