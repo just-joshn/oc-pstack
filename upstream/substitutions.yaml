@@ -1803,7 +1803,7 @@ rules:
 
       ```jsonc
       {
-      	"plugins": ["@justjoshn/opencode-pstack"]
+        "plugins": ["@justjoshn/opencode-pstack"]
       }
       ```
   - id: benny-intent.manifest
@@ -1898,7 +1898,7 @@ rules:
 
       ```jsonc
       {
-      	"plugins": ["@justjoshn/opencode-pstack"]
+        "plugins": ["@justjoshn/opencode-pstack"]
       }
       ```
   - id: benny-readme.user-config
@@ -1999,7 +1999,7 @@ rules:
 
       ```jsonc
       {
-      	"plugins": ["@justjoshn/opencode-pstack"]
+        "plugins": ["@justjoshn/opencode-pstack"]
       }
       ```
 
@@ -2529,7 +2529,7 @@ rules:
     file: pstack/skills/poteto-help/SKILL.md
     count: 1
     spec: "mechanism"
-    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    why: "OpenCode reads model roles from pstack/models.json."
     find: |-
       When the model rule is missing and it matters, ask whether the user wants to pick a model for each role and a reasoning budget now. It matters when the user is new, the question is about setup or cost, or the answer depends on which models run. Ask at most once per chat. If the need is also unclear, ask both questions together. Offer two choices:
     replace: |-
@@ -2538,7 +2538,7 @@ rules:
     file: pstack/skills/poteto-help/SKILL.md
     count: 1
     spec: "mechanism"
-    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    why: "The OpenCode package exposes its bundled dependency skills for direct use."
     find: |-
       Installing changes nothing until the user invokes a skill. Only `/setup-pstack` loads from the user's words. The [README](../../README.md) and [guide page 1](../../docs/guide/01-setup.md) have the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
     replace: |-
@@ -2547,7 +2547,7 @@ rules:
     file: pstack/skills/poteto-help/SKILL.md
     count: 1
     spec: "mechanism"
-    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    why: "OpenCode loads principles by skill mention or through the skill tool."
     find: |-
       Principles are one-rule skills that `/poteto-mode` reads and cites in its replies. The user rarely invokes one. They steer with the names instead, as in "apply prove it works. show me the real output." Typing `/principle-<name>` still loads one on demand. [Guide page 8](../../docs/guide/08-principles.md) lists them.
     replace: |-
@@ -2556,7 +2556,7 @@ rules:
     file: cursor-team-kit/skills/control-ui/SKILL.md
     count: 1
     spec: "mechanism"
-    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    why: "OpenCode can gather verification evidence without Cursor's verify-this entry point."
     find: |-
       - Creating before/after evidence for `verify-this`.
     replace: |-
@@ -2565,7 +2565,7 @@ rules:
     file: pstack/automations/benny/skills/setup-benny/SKILL.md
     count: 1
     spec: "mechanism"
-    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    why: "OpenCode model selection uses provider/model#variant references."
     find: |-
       - Model slug for triage, repro, code work, and media review
     replace: |-
@@ -2574,7 +2574,7 @@ rules:
     file: pstack/automations/benny/templates/configuration.example.yaml
     count: 1
     spec: "mechanism"
-    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    why: "Benny's OpenCode configuration takes provider/model#variant references."
     find: |2-
         triage: "choose-an-available-public-model-slug"
         reproduce: "choose-an-available-public-model-slug"
@@ -2589,7 +2589,7 @@ rules:
     file: pstack/README.md
     count: 1
     spec: "mechanism"
-    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    why: "A model pin is a role entry in pstack/models.json."
     find: |-
       when a default changes, a rule written before the change still pins the old default until you run `/setup-pstack` again. that run replaces the old defaults it recognizes and keeps any other role whose model differs from the default. to drop a pin it does not recognize, delete that role's line or the file first.
     replace: |-
@@ -2598,7 +2598,7 @@ rules:
     file: pstack/docs/guide/06-verify-and-ship.md
     count: 1
     spec: "mechanism"
-    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    why: "OpenCode invokes the verification skill by mention."
     find: |-
       /poteto-mode build the bulk-archive action. use /verify-<app> to verify your changes and show me a video and screenshots as proof.
     replace: |-
@@ -2607,7 +2607,7 @@ rules:
     file: pstack/docs/guide/10-recipes-and-pitfalls.md
     count: 1
     spec: "mechanism"
-    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    why: "A derived OpenCode agent inherits the parent model when its model is unset."
     find: |-
       - **Treating `auto` as a model slug.** `auto` and `inherit-parent` mean "omit the model field so the subagent inherits the parent chat model." [Setup](./01-setup.md) covers the roles.
     replace: |-

@@ -584,11 +584,9 @@ export function parseValue(raw: string): Parsed | undefined {
   return { kind: "slug", slug: value, base: rest, fast };
 }
 
-interface Choice {
-  readonly ok: boolean;
-  readonly variant?: string;
-  readonly note?: string;
-}
+type Choice =
+  | { readonly ok: true; readonly variant?: string; readonly note?: string }
+  | { readonly ok: false; readonly note: string };
 
 function chooseVariant(
   variants: readonly string[],
@@ -678,19 +676,14 @@ function concrete(
       };
     }
     const choice = chooseVariant(model.variants, want ?? parsed.variant);
-    if (!choice.ok) return { notes: [`${value}: ${String(choice.note)}`] };
+    if (!choice.ok) return { notes: [`${value}: ${choice.note}`] };
     return {
       ref: {
         providerID: model.providerID,
         id: model.id,
-        ...(typeof choice.variant === "string" && choice.variant !== ""
-          ? { variant: choice.variant }
-          : {}),
+        ...(choice.variant === undefined ? {} : { variant: choice.variant }),
       },
-      notes:
-        typeof choice.note === "string" && choice.note !== ""
-          ? [`${value}: ${choice.note}`]
-          : [],
+      notes: choice.note === undefined ? [] : [`${value}: ${choice.note}`],
     };
   }
   const base = modelForSlug(parsed.base, catalog);
@@ -714,16 +707,13 @@ function concrete(
       };
   }
   const choice = chooseVariant(model.variants, want ?? parsed.effort);
-  if (!choice.ok) return { notes: [`${value}: ${String(choice.note)}`] };
-  if (typeof choice.note === "string" && choice.note !== "")
-    notes.push(`${value}: ${choice.note}`);
+  if (!choice.ok) return { notes: [`${value}: ${choice.note}`] };
+  if (choice.note !== undefined) notes.push(`${value}: ${choice.note}`);
   return {
     ref: {
       providerID: model.providerID,
       id: model.id,
-      ...(typeof choice.variant === "string" && choice.variant !== ""
-        ? { variant: choice.variant }
-        : {}),
+      ...(choice.variant === undefined ? {} : { variant: choice.variant }),
     },
     notes,
   };
@@ -753,9 +743,7 @@ function nearest(
     const ref = {
       providerID: model.providerID,
       id: model.id,
-      ...(typeof choice.variant === "string" && choice.variant !== ""
-        ? { variant: choice.variant }
-        : {}),
+      ...(choice.variant === undefined ? {} : { variant: choice.variant }),
     };
     if (!allow(ref)) return [];
     return [
@@ -847,9 +835,7 @@ export function resolveRole(input: ResolveInput): Resolved {
       input.model,
       parsed,
       input.catalog,
-      parsed.kind === "ref" &&
-        typeof parsed.variant === "string" &&
-        parsed.variant !== ""
+      parsed.kind === "ref" && parsed.variant !== undefined
         ? undefined
         : input.effort,
     );

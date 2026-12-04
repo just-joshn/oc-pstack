@@ -27,16 +27,16 @@ import {
   world,
   type World,
 } from "./workers-world.ts";
-import { io, must, stub, text, toResult } from "./strict.ts";
+import {
+  errorMessage as message,
+  io,
+  must,
+  stub,
+  text,
+  toResult,
+} from "./strict.ts";
 
 let fx: Fixture;
-
-const message = (promise: Promise<unknown>) =>
-  promise.then(
-    () => "",
-    (error: unknown) =>
-      error instanceof Error ? error.message : String(error),
-  );
 
 const event = (
   type: string,

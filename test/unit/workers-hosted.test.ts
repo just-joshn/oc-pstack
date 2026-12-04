@@ -6,13 +6,13 @@ import {
   test,
 } from "node:test";
 import { expect } from "expect";
-import { git } from "./workers-world.ts";
 import type {
   RunRecord,
   WorkerRecord,
 } from "../../plugins/pstack/src/run-state.ts";
 import type { HostOption } from "../../plugins/pstack/src/workers.ts";
 import {
+  git,
   type Fixture,
   fixture,
   spawnInput,
@@ -25,7 +25,14 @@ import {
   remoteHost,
   useRemoteHosts,
 } from "./workers-remote-host.ts";
-import { io, must, text, toResult, until } from "./strict.ts";
+import {
+  errorMessage as message,
+  io,
+  must,
+  text,
+  toResult,
+  until,
+} from "./strict.ts";
 
 let fx: Fixture;
 let sha: string;
@@ -40,13 +47,6 @@ const BOX: HostOption = {
   url: "https://box.invalid",
   directory: "/srv/host",
 };
-const message = (promise: Promise<unknown>) =>
-  promise.then(
-    () => "",
-    (error: unknown) =>
-      error instanceof Error ? error.message : String(error),
-  );
-
 await describe("hosted and remote worker bookkeeping", async () => {
   beforeAll(async () => {
     fx = await fixture();

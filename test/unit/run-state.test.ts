@@ -237,6 +237,17 @@ await test("concurrent worker lookups do not return false negatives when scans o
   expect((await lookupMidScanWrite)?.id).toBe("ses_written_mid_scan");
 });
 
+await test("a stored run with malformed wake state is skipped instead of loaded", async () => {
+  const storage = new MemoryStorage();
+  const store = new RunStore(storage);
+  const run = await store.createRun("ses_owner");
+  await storage.set(keys.run(run.id), {
+    ...run,
+    wake: { idle: true, round: "9" },
+  });
+  expect(await store.getRun(run.id)).toBeUndefined();
+});
+
 await test("a stored worker with an unknown placement or state is skipped instead of loaded", async () => {
   const storage = new MemoryStorage();
   const store = new RunStore(storage);

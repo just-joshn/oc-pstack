@@ -152,9 +152,9 @@ their swaps. The package adds one skill of its own, `create-skill`, in place of 
 
 Run on macOS with Node.js 26.14.0 and npm 11.21.3, after `npm ci` and `npm run setup`.
 
-- `npm run check` passes: Prettier, `tsc`, ESLint, the build, test compilation, 461 unit and integration tests at
-  99.69% line, 96.12% branch and 98.54% function coverage of `plugins/pstack/src`, and `npm audit` with no advisories.
-- `npm test`: 393 pass, including `package.test.ts` and `vendored-paths.test.ts`.
+- `npm run check` passes: Prettier, `tsc`, ESLint, the build, test compilation, 462 unit and integration tests at
+  99.72% line, 96.21% branch and 98.54% function coverage of `plugins/pstack/src`, and `npm audit` with no advisories.
+- `npm test`: 394 pass, including `package.test.ts` and `vendored-paths.test.ts`.
 - `npm run test:integration`: 68 pass against private OpenCode 2.4.3 servers, including the `/make-bot-ui` webhook
   flow end to end.
 - `npm run test:vendored`: `watch-pr` passes. `statechart` passes 402, skips 88 that need TLA+ or Lean, and fails

@@ -28,12 +28,7 @@ import {
   type RunRecord,
 } from "../../plugins/pstack/src/run-state.ts";
 import { fakeCtx, MemoryStorage } from "./fakes.ts";
-
-const sessionNotFound = (sessionID: string) =>
-  Object.assign(new Error(`Session not found: ${sessionID}`), {
-    _tag: "SessionNotFoundError",
-    sessionID,
-  });
+import { sessionNotFound } from "./recording-context.ts";
 
 interface EntryCall {
   readonly op: "put" | "remove";

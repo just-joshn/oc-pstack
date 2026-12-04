@@ -1,5 +1,5 @@
 /**
- * Scoped permission rules (spec section 27).
+ * Scoped worker permissions.
  *
  * Root autonomy stays as upstream wrote it: reversible work proceeds and no new gate is added to the operator's bar.
  * This module adds only what the playbooks rely on and the agent cannot enforce on itself:

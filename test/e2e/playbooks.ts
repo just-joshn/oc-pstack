@@ -1391,7 +1391,7 @@ async function main(argv: string[]) {
                 timedOut: false,
                 durationMs: Date.now() - began,
                 tokens: null,
-                checks: [] as Check[],
+                checks: [],
               };
               await writeFile(
                 path.join(reports, `${scenario.id}.json`),

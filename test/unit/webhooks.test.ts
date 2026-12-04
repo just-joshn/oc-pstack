@@ -107,7 +107,6 @@ class Client {
     });
   }
 
-  /** Sends a request and returns its response message. */
   async request(method: string, params: Message = {}) {
     const id = this.next++;
     this.send({ id, method, params });

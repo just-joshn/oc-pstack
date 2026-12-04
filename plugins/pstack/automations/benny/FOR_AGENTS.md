@@ -68,7 +68,7 @@ i want you to merge this entry into the target repository's `opencode.jsonc` (or
 
 ```jsonc
 {
-	"plugins": ["@justjoshn/opencode-pstack"]
+  "plugins": ["@justjoshn/opencode-pstack"]
 }
 ```
 

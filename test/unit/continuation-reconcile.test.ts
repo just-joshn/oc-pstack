@@ -87,7 +87,7 @@ await test("an automation another session owns, or that already ended, cannot be
     automations: [
       { ...automation("aut_other"), sessionID: "ses_other" },
       { ...automation("aut_elsewhere", "ses_other") },
-      { ...automation("aut_done"), status: "done" } as FakeAutomation,
+      { ...automation("aut_done"), status: "done" },
     ],
   });
   await expect(continuation.record(run, "aut_other", "x")).rejects.toThrow(

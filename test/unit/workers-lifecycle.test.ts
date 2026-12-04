@@ -29,7 +29,8 @@ import {
   Workers,
 } from "../../plugins/pstack/src/workers.ts";
 import { MemoryStorage } from "./fakes.ts";
-import { capture } from "../process.ts";
+import { must as defined } from "./strict.ts";
+import { git } from "./workers-world.ts";
 
 let root: string;
 let project: string;
@@ -80,11 +81,6 @@ class FakeToolContext implements ToolContext {
   declare tool: ToolContext["tool"];
 }
 
-function defined<T>(value: T | undefined): T {
-  if (value === undefined) throw new Error("expected a value");
-  return value;
-}
-
 function text(record: Record<string, unknown>, key: string): string {
   const value = record[key];
   if (typeof value !== "string")
@@ -132,14 +128,6 @@ function permissionRules(
     }
     return rule;
   });
-}
-
-async function git(cwd: string, ...args: string[]) {
-  const { code, stdout, stderr } = await capture(["git", "-C", cwd, ...args], {
-    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" },
-  });
-  if (code !== 0) throw new Error(`git ${args.join(" ")} failed: ${stderr}`);
-  return stdout.trim();
 }
 
 await describe("workers-lifecycle", async () => {

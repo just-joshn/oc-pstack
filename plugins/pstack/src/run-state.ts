@@ -198,15 +198,21 @@ const isModeRecord = (value: unknown): value is ModeRecord =>
   typeof value["revision"] === "string" &&
   typeof value["updated"] === "number";
 
-const isRunRecord = (value: unknown): value is RunRecord =>
-  isRecord(value) &&
-  typeof value["id"] === "string" &&
-  typeof value["sessionID"] === "string" &&
-  typeof value["status"] === "string" &&
-  isRecord(value["wake"]) &&
-  typeof value["boot"] === "string" &&
-  typeof value["created"] === "number" &&
-  typeof value["updated"] === "number";
+function isRunRecord(value: unknown): value is RunRecord {
+  if (!isRecord(value)) return false;
+  const wake = value["wake"];
+  return (
+    typeof value["id"] === "string" &&
+    typeof value["sessionID"] === "string" &&
+    typeof value["status"] === "string" &&
+    isRecord(wake) &&
+    typeof wake["idle"] === "boolean" &&
+    typeof wake["round"] === "number" &&
+    typeof value["boot"] === "string" &&
+    typeof value["created"] === "number" &&
+    typeof value["updated"] === "number"
+  );
+}
 
 export const isWorkerRecord = (value: unknown): value is WorkerRecord =>
   isRecord(value) &&

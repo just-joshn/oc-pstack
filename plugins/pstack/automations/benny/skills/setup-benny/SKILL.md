@@ -37,7 +37,7 @@ Merge this entry into the existing JSON or JSONC:
 
 ```jsonc
 {
-	"plugins": ["@justjoshn/opencode-pstack"]
+  "plugins": ["@justjoshn/opencode-pstack"]
 }
 ```
 

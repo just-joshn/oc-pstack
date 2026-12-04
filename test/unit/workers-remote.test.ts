@@ -22,7 +22,13 @@ import {
   remoteHost,
   useRemoteHosts,
 } from "./workers-remote-host.ts";
-import { must, text, toResult, until } from "./strict.ts";
+import {
+  errorMessage as message,
+  must,
+  text,
+  toResult,
+  until,
+} from "./strict.ts";
 
 let fx: Fixture;
 let sha: string;
@@ -38,13 +44,6 @@ const BOX: HostOption = {
   url: "https://box.invalid",
   directory: "/srv/host",
 };
-
-const message = (promise: Promise<unknown>) =>
-  promise.then(
-    () => "",
-    (error: unknown) =>
-      error instanceof Error ? error.message : String(error),
-  );
 
 await describe("remote host workers", async () => {
   beforeAll(async () => {

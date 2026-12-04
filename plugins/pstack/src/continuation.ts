@@ -29,6 +29,12 @@ interface TimerTick {
   delivered: boolean;
 }
 
+function rejectionReasons(results: readonly PromiseSettledResult<unknown>[]) {
+  return results
+    .filter((result) => result.status === "rejected")
+    .map((result): unknown => result.reason);
+}
+
 export class Continuation {
   private readonly scheduling = new Set<string>();
   private readonly timerTicks = new Map<string, Map<string, TimerTick>>();
@@ -557,11 +563,7 @@ export class Continuation {
       }),
     );
     await this.store.removeMode(sessionID);
-    const errors = results.flatMap((result) => {
-      if (result.status !== "rejected") return [];
-      const reason: unknown = result.reason;
-      return [reason];
-    });
+    const errors = rejectionReasons(results);
     if (errors.length)
       throw new AggregateError(
         errors,
@@ -574,11 +576,7 @@ export class Continuation {
       this.disarm(run, run.reason ?? `run ${run.status}`),
       this.cleanupStopped?.(run),
     ]);
-    const errors = results.flatMap((result) => {
-      if (result.status !== "rejected") return [];
-      const reason: unknown = result.reason;
-      return [reason];
-    });
+    const errors = rejectionReasons(results);
     if (errors.length)
       throw new Error(
         `Cleanup failed for run ${run.id}: ${errors.map(String).join("; ")}`,

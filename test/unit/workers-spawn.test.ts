@@ -22,16 +22,18 @@ import {
   world,
   type World,
 } from "./workers-world.ts";
-import { asRecord, io, must, records, stub, text, toResult } from "./strict.ts";
+import {
+  asRecord,
+  errorMessage as message,
+  io,
+  must,
+  records,
+  stub,
+  text,
+  toResult,
+} from "./strict.ts";
 
 let fx: Fixture;
-
-const message = (promise: Promise<unknown>) =>
-  promise.then(
-    () => "",
-    (error: unknown) =>
-      error instanceof Error ? error.message : String(error),
-  );
 
 await describe("workers spawn", async () => {
   beforeAll(async () => {

@@ -250,13 +250,7 @@ interface Emitted {
   readonly timestamp: string;
   readonly data: WebhookPayload;
 }
-interface Stream {
-  readonly hook: string;
-}
-
 type Answer = readonly [status: number, message: string];
-
-class ToolFailure extends Error {}
 
 const cursorOf = (seq: number) => `c${String(seq)}`;
 const seqOf = (cursor: unknown) => {
@@ -271,7 +265,7 @@ const seqOf = (cursor: unknown) => {
  */
 export class WebhookServer {
   private readonly store: HookStore;
-  private readonly streams = new Map<Id, Stream>();
+  private readonly streams = new Map<Id, string>();
   private readonly buffers = new Map<string, Emitted[]>();
   private readonly dropped = new Map<string, number>();
   private sequence = Date.now();
@@ -295,9 +289,9 @@ export class WebhookServer {
       );
     }
     this.heartbeat = setInterval(() => {
-      for (const [id, stream] of this.streams)
+      for (const [id, hook] of this.streams)
         this.notify("notifications/events/heartbeat", id, {
-          cursor: cursorOf(this.latest(stream.hook)),
+          cursor: cursorOf(this.latest(hook)),
         });
     }, HEARTBEAT_MS);
     this.heartbeat.unref();
@@ -365,16 +359,8 @@ export class WebhookServer {
   }
 
   private hasStream(hook: string) {
-    return [...this.streams.values()].some((stream) => stream.hook === hook);
+    return [...this.streams.values()].includes(hook);
   }
-
-  private async currentPort() {
-    const port = (await this.store.load()).port;
-    if (port === undefined) throw new Error("The webhook port is not set.");
-    return port;
-  }
-
-  // -- HTTP ----------------------------------------------------------------------------------------------------------
 
   private async handleHttp(request: IncomingMessage, response: ServerResponse) {
     const [status, message] = await this.answer(request);
@@ -400,14 +386,13 @@ export class WebhookServer {
       return [415, "content-type must be application/json"];
     const bytes = await readBody(request);
     if (bytes === undefined) return [413, "body over 64 KiB"];
-    const body = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+    const body = new TextDecoder().decode(bytes);
     if (!isJsonObject(body)) return [400, "body must be a JSON object"];
-    const userAgent = request.headers["user-agent"];
     const delivered = this.deliver(hook.id, {
       hook: hook.id,
       headers: {
         "content-type": contentType,
-        "user-agent": typeof userAgent === "string" ? userAgent : "",
+        "user-agent": request.headers["user-agent"] ?? "",
       },
       body_digest: sha256(bytes).toString("hex"),
       body,
@@ -419,7 +404,7 @@ export class WebhookServer {
   /** Sends the event on every live stream of the hook and returns how many took it. */
   private deliver(hook: string, data: WebhookPayload) {
     const targets = [...this.streams].filter(
-      ([, stream]) => stream.hook === hook,
+      ([, subscribed]) => subscribed === hook,
     );
     if (targets.length === 0) return 0;
     const event: Emitted = {
@@ -448,8 +433,6 @@ export class WebhookServer {
       cursor: cursorOf(event.seq),
     });
   }
-
-  // -- MCP -----------------------------------------------------------------------------------------------------------
 
   private notify(method: string, subscription: Id, params: Message) {
     this.write({
@@ -544,7 +527,7 @@ export class WebhookServer {
       this.fail(id, -32602, "No such webhook");
       return;
     }
-    this.streams.set(id, { hook });
+    this.streams.set(id, hook);
     const buffer = this.buffers.get(hook) ?? [];
     const from = seqOf(params["cursor"]);
     const maxAge = params["maxAgeMs"];
@@ -576,10 +559,10 @@ export class WebhookServer {
         case "webhook_delete":
           return textResult(await this.remove(args));
         default:
-          throw new ToolFailure(`Unknown tool ${String(params["name"])}`);
+          throw new Error(`Unknown tool ${String(params["name"])}`);
       }
     } catch (error) {
-      if (error instanceof ToolFailure || error instanceof Error)
+      if (error instanceof Error)
         return textResult({ error: error.message }, true);
       throw error;
     }
@@ -588,26 +571,27 @@ export class WebhookServer {
   private async create(args: Record<string, unknown>) {
     const { name, config } = args;
     if (typeof name !== "string" || !new RegExp(NAME_PATTERN).test(name))
-      throw new ToolFailure("name must be kebab-case, such as review-queue.");
+      throw new Error("name must be kebab-case, such as review-queue.");
     if (
       typeof config !== "string" ||
       !path.isAbsolute(config) ||
       path.extname(config) !== ".json"
     )
-      throw new ToolFailure(
+      throw new Error(
         "config must be the absolute path of a .json file in the UI's own directory.",
       );
     const before = await this.store.load();
     if (before.hooks.some((hook) => hook.name === name))
-      throw new ToolFailure(
+      throw new Error(
         `A webhook named ${name} exists. Delete it first, or choose another name.`,
       );
     await this.listen();
-    const port = await this.currentPort();
     const state = await this.store.load();
+    if (state.port === undefined)
+      throw new Error("The webhook port is not set.");
     const id = randomBytes(16).toString("hex");
     const key = randomBytes(32).toString("base64url");
-    const url = this.urlFor(port, id);
+    const url = this.urlFor(state.port, id);
     await writeConfig(config, { url, key });
     try {
       await this.store.save({
@@ -653,16 +637,16 @@ export class WebhookServer {
 
   private async remove(args: Record<string, unknown>) {
     const id = args["id"];
-    if (typeof id !== "string") throw new ToolFailure("id must be a string.");
+    if (typeof id !== "string") throw new Error("id must be a string.");
     const state = await this.store.load();
     if (!state.hooks.some((hook) => hook.id === id))
-      throw new ToolFailure(`No webhook ${id}.`);
+      throw new Error(`No webhook ${id}.`);
     const hooks = state.hooks.filter((hook) => hook.id !== id);
     await this.store.save({ ...state, hooks });
     this.buffers.delete(id);
     this.dropped.delete(id);
-    for (const [stream, entry] of [...this.streams])
-      if (entry.hook === id) {
+    for (const [stream, hook] of this.streams)
+      if (hook === id) {
         this.streams.delete(stream);
         this.fail(stream, -32602, "The webhook was deleted");
       }
@@ -728,7 +712,7 @@ async function writeConfig(file: string, value: { url: string; key: string }) {
     throw error;
   });
   if (existing && !existing.isFile())
-    throw new ToolFailure(
+    throw new Error(
       `${file} is a symlink or not a regular file. Refusing to write the key there.`,
     );
   await mkdir(path.dirname(file), { recursive: true });

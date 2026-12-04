@@ -85,9 +85,7 @@ const server = globalThis as typeof globalThis & {
   [locationRegistry]?: Map<string, LocationReader>;
 };
 const locationReaders =
-  locationRegistry in server
-    ? server[locationRegistry]
-    : new Map<string, LocationReader>();
+  server[locationRegistry] ?? new Map<string, LocationReader>();
 server[locationRegistry] = locationReaders;
 const locationKey = (directory: string, workspaceID?: string) =>
   JSON.stringify([directory, workspaceID]);
@@ -2374,16 +2372,14 @@ export class Workers {
 
   private remoteClient(worker: WorkerRecord) {
     const target = worker.host;
-    if (target === undefined)
-      throw new Error(
-        `Host ${String(target)} for worker ${worker.id} is no longer configured at its original URL.`,
+    const host =
+      target &&
+      this.deps.options.hosts.find(
+        (entry) => entry.name === target.name && entry.url === target.url,
       );
-    const host = this.deps.options.hosts.find(
-      (entry) => entry.name === target.name && entry.url === target.url,
-    );
     if (!host)
       throw new Error(
-        `Host ${target.name} for worker ${worker.id} is no longer configured at its original URL.`,
+        `Host ${String(target?.name)} for worker ${worker.id} is no longer configured at its original URL.`,
       );
     return this.client(host);
   }

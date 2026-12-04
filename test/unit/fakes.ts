@@ -89,6 +89,7 @@ export function fakeCtx(options: {
   readonly automations?: {
     readonly id: string;
     readonly sessionID?: string;
+    readonly status?: string;
     readonly trigger?: { readonly type: string };
     readonly action?: {
       readonly type: string;

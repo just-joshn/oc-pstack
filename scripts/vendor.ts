@@ -401,7 +401,11 @@ export async function loadRevisions(): Promise<Revisions> {
 }
 
 export async function loadSubstitutions(): Promise<Substitutions> {
-  const value: unknown = parse(await readFile(SUBSTITUTIONS, "utf8"));
+  return parseSubstitutions(await readFile(SUBSTITUTIONS, "utf8"));
+}
+
+export function parseSubstitutions(source: string): Substitutions {
+  const value: unknown = parse(source);
   if (!isSubstitutions(value))
     throw new Error(`${SUBSTITUTIONS} is not a substitutions manifest`);
   return value;

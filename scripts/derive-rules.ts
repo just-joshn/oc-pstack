@@ -13,13 +13,12 @@ import { randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { parse } from "yaml";
 import {
   build,
   loadRevisions,
   occurrences,
+  parseSubstitutions,
   ROOT,
-  type Substitutions,
 } from "./vendor.ts";
 
 const SUBSTITUTIONS = path.join(ROOT, "upstream", "substitutions.yaml");
@@ -92,31 +91,6 @@ function blockScalar(key: string, text: string) {
 }
 
 const quote = (value: string) => JSON.stringify(value);
-
-/**
- * `parse` returns `any`; the later code relies on the documented substitutions shape, so a malformed file is
- * reported here instead of failing somewhere less obvious.
- */
-const isSubstitutions = (value: unknown): value is Substitutions =>
-  typeof value === "object" &&
-  value !== null &&
-  "schema" in value &&
-  value.schema === 1 &&
-  "tokens" in value &&
-  Array.isArray(value.tokens) &&
-  "rules" in value &&
-  Array.isArray(value.rules) &&
-  "allow" in value &&
-  Array.isArray(value.allow);
-
-function parseSubstitutions(source: string): Substitutions {
-  const value: unknown = parse(source);
-  if (!isSubstitutions(value))
-    throw new Error(
-      "substitutions.yaml does not match the substitutions schema",
-    );
-  return value;
-}
 
 async function main() {
   const { values, positionals } = parseArgs({

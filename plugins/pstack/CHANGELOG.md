@@ -35,6 +35,7 @@ Ports pstack 0.15.51 (cursor/plugins `aa9d1df`) and makes upstream's text the on
 ### Fixed
 
 - A stored worker record with an unknown placement or state is skipped instead of loaded.
+- A stored run with malformed wake state is skipped instead of loaded.
 - An unrecognized `session.execution.*` event is no longer reported to the parent as a finished round.
 
 ### Development

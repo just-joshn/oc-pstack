@@ -368,7 +368,7 @@ const env = {
   GH_CONFIG_DIR: config,
   GH_PROMPT_DISABLED: "1",
   HOME: process.env["OC_PSTACK_E2E_REAL_HOME"] ?? process.env["HOME"],
-} as Record<string, string | undefined>;
+};
 for (const name of [
   "GITHUB_TOKEN",
   "GH_TOKEN",

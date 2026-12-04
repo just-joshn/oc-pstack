@@ -58,7 +58,7 @@ npm run hooks:install      # optional local Git hooks
 
 npm installs Bun 1.4.5 as a dev dependency. The upstream `watch-pr` suite and the packed skills that the integration tests run still use it. `npm run setup` places the OpenCode and Bun binaries, because `.npmrc` disables install scripts. It also applies the reviewed declaration fix for `@opencode/ai` in `scripts/setup.ts`.
 
-The checks skip `upstream/snapshot` and the files `npm run vendor` generates from it, because those must stay byte-identical to upstream. `npm run vendor` and its drift check cover them instead. `test/unit/vendored-paths.test.ts` keeps the Prettier, ESLint and TypeScript exclusions in step with `upstream/revisions.json`.
+Prettier, ESLint and TypeScript skip `upstream/snapshot` and the files `npm run vendor` generates. The vendor drift check verifies the pinned bytes and substitution output instead. `test/unit/vendored-paths.test.ts` keeps the exclusions in step with `upstream/revisions.json`.
 
 [CONFORMANCE.md](./plugins/pstack/CONFORMANCE.md) records what is verified and what is not.
 
