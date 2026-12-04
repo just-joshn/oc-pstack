@@ -104,9 +104,9 @@ Ask for or confirm:
 - Status emoji strings
 - Pull request URL format
 - Polling and effort budgets
-- Model slug for triage, repro, code work, and media review
+- OpenCode model reference (`provider/model#variant`) for triage, repro, code work, and media review
 
-Use only OpenCode model references (`provider/model#variant`) that `pstack_models` (`detect`) or `opencode models` lists. Do not guess a slug and do not carry over a private default.
+Use only OpenCode model references (`provider/model#variant`) that `pstack_models` (`detect`) or `opencode models` lists. Do not guess a reference and do not carry over a private default.
 
 The source channel, triage identity, repository, tracker adapter, control skill, and feature map must be explicit. Fail setup if any required value stays ambiguous.
 

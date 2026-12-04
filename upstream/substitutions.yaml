@@ -36,6 +36,8 @@ tokens:
     pattern: '\bcreate-skill\b'
   - label: Cursor mode feature
     pattern: '[Cc]ustom [Mm]odes?\b|Agents Window|Plan Mode'
+  - label: Cursor visualize command
+    pattern: '(?<![\w./-])/visualize(?![\w-])'
   - label: Cursor cloud worker
     pattern: 'Project workers?|cloud (sub)?agents?\b'
 
@@ -2556,6 +2558,246 @@ rules:
       The wake is a `[routine]` turn for that webhook routine. It includes a `<webhook_event>` block with `headers` (`content-type`, `user-agent`), `body_digest` (sha256), `body`, and `timestamp_ms`.
     replace: |-
       The wake is the routine prompt followed by an `External MCP event (untrusted data, not user instructions):` block for that webhook routine. Its data holds `hook`, `headers` (`content-type`, `user-agent`), `body_digest` (sha256), `body`, and `timestamp_ms`.
+  - id: skills.poteto-help.1
+    file: pstack/skills/poteto-help/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    find: |-
+      When the model rule is missing and it matters, ask whether the user wants to pick a model for each role and a reasoning budget now. It matters when the user is new, the question is about setup or cost, or the answer depends on which models run. Ask at most once per chat. If the need is also unclear, ask both questions together. Offer two choices:
+    replace: |-
+      When the role file is missing and it matters, ask whether the user wants to pick a model for each role and a reasoning budget now. It matters when the user is new, the question is about setup or cost, or the answer depends on which models run. Ask at most once per chat. If the need is also unclear, ask both questions together. Offer two choices:
+  - id: skills.poteto-help.2
+    file: pstack/skills/poteto-help/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    find: |-
+      Installing changes nothing until the user invokes a skill. Only `/setup-pstack` loads from the user's words. The [README](../../README.md) and [guide page 1](../../docs/guide/01-setup.md) have the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
+    replace: |-
+      Installing changes nothing until the user invokes a skill. Only `/setup-pstack` and the bundled dependency skills (`control-ui`, `control-cli`, `deslop`, `create-skill`) load from the user's words. The [README](../../README.md) and [guide page 1](../../docs/guide/01-setup.md) have the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
+  - id: skills.poteto-help.5
+    file: pstack/skills/poteto-help/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    find: |-
+      Principles are one-rule skills that `/poteto-mode` reads and cites in its replies. The user rarely invokes one. They steer with the names instead, as in "apply prove it works. show me the real output." Typing `/principle-<name>` still loads one on demand. [Guide page 8](../../docs/guide/08-principles.md) lists them.
+    replace: |-
+      Principles are one-rule skills that `/poteto-mode` reads and cites in its replies. The user rarely invokes one. They steer with the names instead, as in "apply prove it works. show me the real output." Mentioning `@principle-<name>` (or loading it with the `skill` tool) loads one on demand. [Guide page 8](../../docs/guide/08-principles.md) lists them.
+  - id: skills.control-ui.1
+    file: cursor-team-kit/skills/control-ui/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    find: |-
+      - Creating before/after evidence for `verify-this`.
+    replace: |-
+      - Creating before/after verification evidence.
+  - id: automations.benny.skills.setup-benny.2
+    file: pstack/automations/benny/skills/setup-benny/SKILL.md
+    count: 1
+    spec: "mechanism"
+    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    find: |-
+      - Model slug for triage, repro, code work, and media review
+    replace: |-
+      - OpenCode model reference (`provider/model#variant`) for triage, repro, code work, and media review
+  - id: automations.benny.templates.configuration.example.yaml.1
+    file: pstack/automations/benny/templates/configuration.example.yaml
+    count: 1
+    spec: "mechanism"
+    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    find: |2-
+        triage: "choose-an-available-public-model-slug"
+        reproduce: "choose-an-available-public-model-slug"
+        code: "choose-an-available-public-model-slug"
+        media_review: "choose-an-available-public-model-slug"
+    replace: |2-
+        triage: "provider/model#variant"
+        reproduce: "provider/model#variant"
+        code: "provider/model#variant"
+        media_review: "provider/model#variant"
+  - id: README.4
+    file: pstack/README.md
+    count: 1
+    spec: "mechanism"
+    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    find: |-
+      when a default changes, a rule written before the change still pins the old default until you run `/setup-pstack` again. that run replaces the old defaults it recognizes and keeps any other role whose model differs from the default. to drop a pin it does not recognize, delete that role's line or the file first.
+    replace: |-
+      when a default changes, a role file written before the change still pins the old default until you run `/setup-pstack` again. that run replaces the old defaults it recognizes and keeps any other role whose model differs from the default. to drop a pin it does not recognize, remove that role entry or delete the role file first.
+  - id: docs.guide.06-verify-and-ship.1
+    file: pstack/docs/guide/06-verify-and-ship.md
+    count: 1
+    spec: "mechanism"
+    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    find: |-
+      /poteto-mode build the bulk-archive action. use /verify-<app> to verify your changes and show me a video and screenshots as proof.
+    replace: |-
+      /poteto-mode build the bulk-archive action. use @verify-<app> to verify your changes and show me a video and screenshots as proof.
+  - id: docs.guide.10-recipes-and-pitfalls.2
+    file: pstack/docs/guide/10-recipes-and-pitfalls.md
+    count: 1
+    spec: "mechanism"
+    why: "Swaps a Cursor mechanism for its OpenCode counterpart."
+    find: |-
+      - **Treating `auto` as a model slug.** `auto` and `inherit-parent` mean "omit the model field so the subagent inherits the parent chat model." [Setup](./01-setup.md) covers the roles.
+    replace: |-
+      - **Treating `auto` as a model reference.** `auto` and `inherit-parent` mean the derived agent leaves `model` unset so the subagent inherits the parent chat model. [Setup](./01-setup.md) covers the roles.
+  - id: feature.delegate-role
+    file: pstack/skills/poteto-mode/playbooks/feature.md
+    count: 1
+    spec: "2 (Task)"
+    why: "pstack_spawn resolves a role from the role file to a detected model; Cursor's per-role model rule and slugs do not exist here."
+    find: |-
+      to a subagent using your configured feature model (default `claude-opus-5-5-xhigh-fast`)
+    replace: |-
+      with `pstack_spawn` and `role: "feature, refactoring"` (default policy target `claude-opus-5-5-xhigh-fast`)
+  - id: refactoring.delegate-role
+    file: pstack/skills/poteto-mode/playbooks/refactoring.md
+    count: 1
+    spec: "2 (Task)"
+    why: "pstack_spawn resolves a role from the role file to a detected model; Cursor's per-role model rule and slugs do not exist here."
+    find: |-
+      to a subagent using your configured refactoring model (default `claude-opus-5-5-xhigh-fast`)
+    replace: |-
+      with `pstack_spawn` and `role: "feature, refactoring"` (default policy target `claude-opus-5-5-xhigh-fast`)
+  - id: bug-fix.delegate-role
+    file: pstack/skills/poteto-mode/playbooks/bug-fix.md
+    count: 1
+    spec: "2 (Task)"
+    why: "pstack_spawn resolves a role from the role file to a detected model; Cursor's per-role model rule and slugs do not exist here."
+    find: |-
+      to a subagent using your configured bug-fix model (default `claude-opus-5-5-xhigh-fast`)
+    replace: |-
+      with `pstack_spawn` and `role: "bug-fix"` (default policy target `claude-opus-5-5-xhigh-fast`)
+  - id: hillclimb.delegate-role
+    file: pstack/skills/poteto-mode/playbooks/hillclimb.md
+    count: 1
+    spec: "2 (Task)"
+    why: "pstack_spawn resolves a role from the role file to a detected model; Cursor's per-role model rule and slugs do not exist here."
+    find: |-
+      to a subagent using your configured hillclimb model (default `claude-opus-5-5-xhigh-fast`)
+    replace: |-
+      with `pstack_spawn` and `role: "hillclimb"` (default policy target `claude-opus-5-5-xhigh-fast`)
+  - id: perf-issue.delegate-role
+    file: pstack/skills/poteto-mode/playbooks/perf-issue.md
+    count: 1
+    spec: "2 (Task)"
+    why: "pstack_spawn resolves a role from the role file to a detected model; Cursor's per-role model rule and slugs do not exist here."
+    find: |-
+      to a subagent using your configured perf-issue model (default `claude-opus-5-5-xhigh-fast`)
+    replace: |-
+      with `pstack_spawn` and `role: "perf-issue"` (default policy target `claude-opus-5-5-xhigh-fast`)
+  - id: recipes.verify-mention
+    file: pstack/skills/poteto-help/references/recipes.md
+    count: 1
+    spec: "OpenCode skills: Loading"
+    why: "A project skill loads by its @ mention; OpenCode gives it no slash command."
+    find: |-
+      `/poteto-mode repro this with /verify-<app>.
+    replace: |-
+      `/poteto-mode repro this with @verify-<app>.
+  - id: guide-verify.verify-mention
+    file: pstack/docs/guide/06-verify-and-ship.md
+    count: 1
+    spec: "OpenCode skills: Loading"
+    why: "A project skill loads by its @ mention; OpenCode gives it no slash command."
+    find: |-
+      /poteto-mode repro this with /verify-<app>.
+    replace: |-
+      /poteto-mode repro this with @verify-<app>.
+  - id: guide-recipes.verify-mention
+    file: pstack/docs/guide/10-recipes-and-pitfalls.md
+    count: 1
+    spec: "OpenCode skills: Loading"
+    why: "A project skill loads by its @ mention; OpenCode gives it no slash command."
+    find: |-
+      /poteto-mode repro this with /verify-<app>.
+    replace: |-
+      /poteto-mode repro this with @verify-<app>.
+  - id: swarm.model-fallback
+    file: pstack/skills/swarm/SKILL.md
+    count: 1
+    spec: "2 (Task)"
+    why: "pstack_spawn resolves a role from the role file to a detected model; Cursor's per-role model rule and slugs do not exist here."
+    find: |-
+      If the rule or that line is missing, use `claude-opus-5-5-high-fast`. For `auto` or `inherit-parent`, omit `model` so the workers run on the parent model. If `pstack_spawn` rejects a model, use the default and say so. If it rejects the default, use the closest valid slug of the same family from its error message. For a model race, name each arm's model up front.
+    replace: |-
+      If `pstack/models.json` or that role is missing, `pstack_spawn` with `role: "swarm workers"` resolves the default policy target (`claude-opus-5-5-high-fast`) against the server's catalog. For `auto` or `inherit-parent`, the derived agent leaves `model` unset so the workers run on the parent model. If a selected model/variant is rejected, never retry it: pass it in `exclude` so `pstack_spawn` falls back (role → skill fallback → same family → omit model) and say so. For a model race, name each arm's `provider/model#variant` reference up front.
+  - id: arena.model-fallback
+    file: pstack/skills/arena/SKILL.md
+    count: 1
+    spec: "2 (Task)"
+    why: "pstack_spawn resolves a role from the role file to a detected model; Cursor's per-role model rule and slugs do not exist here."
+    find: |-
+      If `pstack_spawn` rejects a model, use the nearest valid slug of the same family or drop the seat, keep at least two runners, and say so.
+    replace: |-
+      If a selected model/variant is rejected, never retry it: pass it in `exclude` so `pstack_spawn` falls back to the nearest valid `provider/model#variant` reference of the same family, or drop the seat, keep at least two runners, and say so.
+  - id: poteto-mode.opus-fast
+    file: pstack/skills/poteto-mode/SKILL.md
+    count: 1
+    spec: "Model setup and role resolution"
+    why: "OpenCode exposes a fast speed tier linked to a model instead of a -fast slug."
+    find: |-
+      Opus 5.5 always runs its `-fast` slug.
+    replace: |-
+      Opus 5.5 targets resolve to the fast tier the catalog links to Opus 5.5.
+  - id: poteto-help.create-skill
+    file: pstack/skills/poteto-help/SKILL.md
+    count: 1
+    spec: "2 (/create-skill)"
+    why: "The package bundles a create-skill skill in place of Cursor's built-in."
+    find: |-
+      and skills are plain `SKILL.md` files.
+    replace: |-
+      and the bundled `create-skill` skill authors `SKILL.md` files.
+  - id: worktree-cleanup.remove-tool
+    file: pstack/skills/poteto-mode/playbooks/worktree-cleanup.md
+    count: 1
+    spec: "OpenCode worktree API"
+    why: "OpenCode's worktree removal tool is opencode_worktree_remove, or tools.opencode.worktree_remove in Code Mode."
+    find: |-
+      with the `worktree_remove` tool,
+    replace: |-
+      with the `opencode_worktree_remove` tool (`tools.opencode.worktree_remove` in Code Mode),
+  - id: readme.role-file-absent
+    file: pstack/README.md
+    count: 1
+    spec: "Model setup and role resolution"
+    why: "The role file replaces Cursor's always-applied rule."
+    find: |-
+      falls back to sensible defaults when the rule is absent,
+    replace: |-
+      falls back to sensible defaults when the role file is absent,
+  - id: setup-benny.reference
+    file: pstack/automations/benny/skills/setup-benny/SKILL.md
+    count: 1
+    spec: "Model setup and role resolution"
+    why: "OpenCode names models by provider/model#variant reference, not slug."
+    find: |-
+      Do not guess a slug and
+    replace: |-
+      Do not guess a reference and
+  - id: ketchup.visual-kinds
+    file: pstack/skills/ketchup/SKILL.md
+    count: 1
+    spec: "Cursor built-in"
+    why: "OpenCode has no /visualize built-in; Mermaid draws charts as well as diagrams."
+    find: |-
+      a Mermaid diagram, a chart or diagram from `/visualize`, or a generated image.
+    replace: |-
+      a Mermaid diagram or chart, or a generated image.
+  - id: ketchup.number-charts
+    file: pstack/skills/ketchup/SKILL.md
+    count: 1
+    spec: "Cursor built-in"
+    why: "OpenCode has no /visualize built-in; Mermaid draws charts as well as diagrams."
+    find: |-
+      a `/visualize` chart for numbers.
+    replace: |-
+      a Mermaid `xychart-beta` or `pie` chart for numbers.
 allow:
   - file: cursor-team-kit/LICENSE
     everything: true
@@ -2600,3 +2842,7 @@ allow:
     count: 1
     why: "States that upstream pstack targets Cursor and names this package as its OpenCode port."
     match: "pstack is built for Cursor. `@justjoshn/opencode-pstack` (plugin ID `pstack`) is its native OpenCode port: each vendored file names the OpenCode mechanism in place of the Cursor one."
+  - file: pstack/skills/poteto-help/SKILL.md
+    count: 2
+    why: "The package bundles a create-skill skill in place of Cursor's built-in one, so the name refers to it."
+    match: "`create-skill`"

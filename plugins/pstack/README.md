@@ -305,9 +305,9 @@ opencode already has a `plan` agent which works great with pstack. but personall
 
 type [`/automate-me`](./skills/automate-me/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through pstack underneath. you keep pstack as the base and end up with your own routing skill alongside `poteto-mode`. mention `@<your-name>-mode` to load it in an OpenCode prompt.
 
-models are configurable too. type [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it reads the server's enabled model catalog and writes a small role file, `pstack/models.json` in opencode's global config directory (`~/.config/opencode` by default), mapping each role (code, judgment, the review panels) to a model. every skill reads it and falls back to sensible defaults when the rule is absent, so you override only what you want.
+models are configurable too. type [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it reads the server's enabled model catalog and writes a small role file, `pstack/models.json` in opencode's global config directory (`~/.config/opencode` by default), mapping each role (code, judgment, the review panels) to a model. every skill reads it and falls back to sensible defaults when the role file is absent, so you override only what you want.
 
-when a default changes, a rule written before the change still pins the old default until you run `/setup-pstack` again. that run replaces the old defaults it recognizes and keeps any other role whose model differs from the default. to drop a pin it does not recognize, delete that role's line or the file first.
+when a default changes, a role file written before the change still pins the old default until you run `/setup-pstack` again. that run replaces the old defaults it recognizes and keeps any other role whose model differs from the default. to drop a pin it does not recognize, remove that role entry or delete the role file first.
 
 ## automations
 

@@ -228,8 +228,9 @@
       "blob": "68484fd5418cc893a6bf40e0db45b3001dcf5947",
       "mode": "100644",
       "size": 4802,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/skills/control-ui/SKILL.md"
+      "disposition": "adapted",
+      "destination": "plugins/pstack/skills/control-ui/SKILL.md",
+      "rules": ["skills.control-ui.1"]
     },
     {
       "source": "cursor-team-kit/skills/deslop/SKILL.md",
@@ -424,7 +425,9 @@
         "readme.role-file",
         "readme.user-skill-mention",
         "readme.benny",
-        "readme.comment-sicko-agent"
+        "readme.comment-sicko-agent",
+        "README.4",
+        "readme.role-file-absent"
       ]
     },
     {
@@ -576,7 +579,9 @@
         "setup-benny.replace-existing",
         "setup-benny.boundary",
         "setup-benny.test-commit",
-        "setup-benny.marker-preflight"
+        "setup-benny.marker-preflight",
+        "automations.benny.skills.setup-benny.2",
+        "setup-benny.reference"
       ]
     },
     {
@@ -607,7 +612,8 @@
       "rules": [
         "configuration-example.slack-actions",
         "configuration-example.routing-path",
-        "configuration-example.feature-map-path"
+        "configuration-example.feature-map-path",
+        "automations.benny.templates.configuration.example.yaml.1"
       ]
     },
     {
@@ -687,7 +693,11 @@
       "size": 13484,
       "disposition": "adapted",
       "destination": "plugins/pstack/docs/guide/06-verify-and-ship.md",
-      "rules": ["guide-verify.root"]
+      "rules": [
+        "guide-verify.root",
+        "docs.guide.06-verify-and-ship.1",
+        "guide-verify.verify-mention"
+      ]
     },
     {
       "source": "pstack/docs/guide/07-overnight.md",
@@ -735,7 +745,12 @@
       "size": 8784,
       "disposition": "adapted",
       "destination": "plugins/pstack/docs/guide/10-recipes-and-pitfalls.md",
-      "rules": ["guide-recipes.vague", "guide-recipes.parallel"]
+      "rules": [
+        "guide-recipes.vague",
+        "guide-recipes.parallel",
+        "docs.guide.10-recipes-and-pitfalls.2",
+        "guide-recipes.verify-mention"
+      ]
     },
     {
       "source": "pstack/docs/guide/README.md",
@@ -831,7 +846,8 @@
         "arena.fanout",
         "arena.checkout-output",
         "arena.judge",
-        "arena.judge-reject"
+        "arena.judge-reject",
+        "arena.model-fallback"
       ]
     },
     {
@@ -983,8 +999,9 @@
       "blob": "9eef27f92f8029137a7bfa7378305b075df9dc4f",
       "mode": "100644",
       "size": 6426,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/skills/ketchup/SKILL.md"
+      "disposition": "adapted",
+      "destination": "plugins/pstack/skills/ketchup/SKILL.md",
+      "rules": ["ketchup.visual-kinds", "ketchup.number-charts"]
     },
     {
       "source": "pstack/skills/maintain-formal-verification-skill/SKILL.md",
@@ -1068,7 +1085,11 @@
         "poteto-help.fix-mode",
         "poteto-help.fix-model",
         "poteto-help.fix-parallel",
-        "poteto-help.fix-loop"
+        "poteto-help.fix-loop",
+        "skills.poteto-help.1",
+        "skills.poteto-help.2",
+        "skills.poteto-help.5",
+        "poteto-help.create-skill"
       ]
     },
     {
@@ -1087,7 +1108,7 @@
       "size": 3860,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-help/references/recipes.md",
-      "rules": ["poteto-help.recipes-loop"]
+      "rules": ["poteto-help.recipes-loop", "recipes.verify-mention"]
     },
     {
       "source": "pstack/skills/poteto-mode/SKILL.md",
@@ -1107,7 +1128,8 @@
         "poteto-mode.alias",
         "poteto-mode.model-revision",
         "poteto-mode.reject",
-        "poteto-mode.todowrite"
+        "poteto-mode.todowrite",
+        "poteto-mode.opus-fast"
       ]
     },
     {
@@ -1169,7 +1191,7 @@
       "size": 2347,
       "disposition": "adapted",
       "destination": "plugins/pstack/skills/poteto-mode/playbooks/bug-fix.md",
-      "rules": ["bug-fix.loop"]
+      "rules": ["bug-fix.loop", "bug-fix.delegate-role"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/eval.md",
@@ -1185,16 +1207,18 @@
       "blob": "27d76a56eb074ed1d8910b289b318d1aa0b80c0a",
       "mode": "100644",
       "size": 2800,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/feature.md"
+      "disposition": "adapted",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/feature.md",
+      "rules": ["feature.delegate-role"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/hillclimb.md",
       "blob": "dbcff8f923eab39976bb2e34b89b328d4385e825",
       "mode": "100644",
       "size": 4466,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/hillclimb.md"
+      "disposition": "adapted",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/hillclimb.md",
+      "rules": ["hillclimb.delegate-role"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/investigation.md",
@@ -1235,8 +1259,9 @@
       "blob": "f5264c29516b7c6b63369369f58e07c8db5c0773",
       "mode": "100644",
       "size": 1539,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/perf-issue.md"
+      "disposition": "adapted",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/perf-issue.md",
+      "rules": ["perf-issue.delegate-role"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/prototype.md",
@@ -1251,8 +1276,9 @@
       "blob": "d4db06bb057f7b8a7df68d90896d9078a0656938",
       "mode": "100644",
       "size": 3243,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/skills/poteto-mode/playbooks/refactoring.md"
+      "disposition": "adapted",
+      "destination": "plugins/pstack/skills/poteto-mode/playbooks/refactoring.md",
+      "rules": ["refactoring.delegate-role"]
     },
     {
       "source": "pstack/skills/poteto-mode/playbooks/runtime-forensics.md",
@@ -1315,7 +1341,8 @@
         "worktree-cleanup.active",
         "worktree-cleanup.verify",
         "worktree-cleanup.remove",
-        "worktree-cleanup.cursor-cache"
+        "worktree-cleanup.cursor-cache",
+        "worktree-cleanup.remove-tool"
       ]
     },
     {
@@ -5745,7 +5772,8 @@
         "swarm.model-file",
         "swarm.reject",
         "swarm.fanout",
-        "swarm.base-branch"
+        "swarm.base-branch",
+        "swarm.model-fallback"
       ]
     },
     {
