@@ -2860,8 +2860,10 @@ export class Workers {
       if (worker.state !== "running") await this.setState(worker, "running");
       return;
     }
+    const settled = SETTLED_STATES[event.type];
+    if (settled === undefined) return;
     if (worker.linked) {
-      await this.settleLinked(worker, stateFor(event.type), event.data.error);
+      await this.settleLinked(worker, settled, event.data.error);
       return;
     }
     await this.relayWorkerEvent(
@@ -2937,10 +2939,11 @@ export class Workers {
     transcriptFailure?: string,
   ) {
     const round = finishedRound(messages);
+    const settled = event && SETTLED_STATES[event.type];
     const origin = round
       ? { key: round.id, created: round.created, state: round.state }
-      : event
-        ? { key: event.id, created: event.created, state: stateFor(event.type) }
+      : event && settled
+        ? { key: event.id, created: event.created, state: settled }
         : undefined;
     if (origin === undefined || origin.key === "") return;
     const { key, state } = origin;
@@ -3169,12 +3172,11 @@ export function isModelRejection(error: WorkerSessionError) {
   );
 }
 
-function stateFor(type: string): WorkerRecord["state"] {
-  if (type === "session.execution.succeeded") return "idle";
-  if (type === "session.execution.failed") return "failed";
-  if (type === "session.execution.interrupted") return "interrupted";
-  return "running";
-}
+const SETTLED_STATES: Readonly<Record<string, WorkerState | undefined>> = {
+  "session.execution.succeeded": "idle",
+  "session.execution.failed": "failed",
+  "session.execution.interrupted": "interrupted",
+};
 
 const ignoreSessionNotFound = (error: unknown) => {
   if (!isSessionNotFoundError(error)) throw error;

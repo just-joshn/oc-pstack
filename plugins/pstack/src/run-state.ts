@@ -84,17 +84,30 @@ export interface RunRecord {
   readonly updated: number;
 }
 
-export type Placement =
-  "here" | "worktree" | "directory" | "independent" | "host";
-export type WorkerState =
-  | "pending"
-  | "placed"
-  | "running"
-  | "idle"
-  | "failed"
-  | "interrupted"
-  | "lost"
-  | "removed";
+const PLACEMENTS = [
+  "here",
+  "worktree",
+  "directory",
+  "independent",
+  "host",
+] as const;
+export type Placement = (typeof PLACEMENTS)[number];
+const WORKER_STATES = [
+  "pending",
+  "placed",
+  "running",
+  "idle",
+  "failed",
+  "interrupted",
+  "lost",
+  "removed",
+] as const;
+export type WorkerState = (typeof WORKER_STATES)[number];
+
+const isOneOf = <T extends string>(
+  values: readonly T[],
+  value: unknown,
+): value is T => values.some((item) => item === value);
 
 export interface WorkerRecord {
   readonly id: string;
@@ -219,9 +232,9 @@ export const isWorkerRecord = (value: unknown): value is WorkerRecord =>
   typeof value["parentID"] === "string" &&
   typeof value["agent"] === "string" &&
   typeof value["description"] === "string" &&
-  typeof value["placement"] === "string" &&
+  isOneOf(PLACEMENTS, value["placement"]) &&
   typeof value["linked"] === "boolean" &&
-  typeof value["state"] === "string" &&
+  isOneOf(WORKER_STATES, value["state"]) &&
   typeof value["created"] === "number" &&
   typeof value["updated"] === "number";
 

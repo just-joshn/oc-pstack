@@ -205,6 +205,18 @@ await describe("workers events and reconciliation", async () => {
     expect(must(w.log.synthetic[0]).text).toContain('state="idle"');
   });
 
+  await test("an execution event that is not a finished round is not reported as one", async () => {
+    const w = world(fx);
+    const { run, id } = await withWorker(w, {
+      linked: false,
+      placement: "independent",
+    });
+    w.failures.context.set(id, new Error("transcript store offline"));
+    await w.workers().onEvent(event("session.execution.queued", id));
+    expect(w.log.synthetic).toEqual([]);
+    expect((await w.store.getWorker(run.id, id))?.relayed).toBeUndefined();
+  });
+
   await test("a transcript that never shows the round is reported as unavailable instead of silently dropped", async () => {
     const w = world(fx);
     const { run, id } = await withWorker(w, {

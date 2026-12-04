@@ -236,3 +236,23 @@ await test("concurrent worker lookups do not return false negatives when scans o
   expect((await lookupExistingConcurrent)?.id).toBe("ses_existing");
   expect((await lookupMidScanWrite)?.id).toBe("ses_written_mid_scan");
 });
+
+await test("a stored worker with an unknown placement or state is skipped instead of loaded", async () => {
+  const storage = new MemoryStorage();
+  const store = new RunStore(storage);
+  const run = await store.createRun("ses_owner");
+  await store.putWorker(worker(run.id, "ses_good", "ses_owner"));
+  await storage.set(keys.worker(run.id, "ses_cloud"), {
+    ...worker(run.id, "ses_cloud", "ses_owner"),
+    placement: "cloud",
+  });
+  await storage.set(keys.worker(run.id, "ses_paused"), {
+    ...worker(run.id, "ses_paused", "ses_owner"),
+    state: "paused",
+  });
+  expect(await store.getWorker(run.id, "ses_cloud")).toBeUndefined();
+  expect(await store.getWorker(run.id, "ses_paused")).toBeUndefined();
+  expect((await store.listWorkers(run.id)).map((entry) => entry.id)).toEqual([
+    "ses_good",
+  ]);
+});
