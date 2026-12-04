@@ -61,6 +61,9 @@ class Client {
 
   private constructor(child: ChildProcess) {
     this.child = child;
+    const notifyWaiters = () => {
+      for (const waiter of [...this.waiters]) waiter();
+    };
     child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
       this.buffer += chunk;
       let newline = this.buffer.indexOf("\n");
@@ -70,10 +73,11 @@ class Client {
         if (line.trim() !== "") this.messages.push(record(JSON.parse(line)));
         newline = this.buffer.indexOf("\n");
       }
-      for (const waiter of [...this.waiters]) waiter();
+      notifyWaiters();
     });
     child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
       this.stderr.push(chunk);
+      notifyWaiters();
     });
   }
 
@@ -357,7 +361,6 @@ await test("a tool call the server cannot serve is an error result, and a bad li
     expect(unknown.value["error"]).toContain("Unknown tool");
     client.child.stdin?.write("not json\n");
     client.child.stdin?.write(`${JSON.stringify({ hello: "world" })}\n`);
-    expect(await client.result("ping")).toEqual({ resultType: "complete" });
     await client.until(
       () =>
         client.stderr.join("").includes("ignored an unparsable line")
@@ -365,6 +368,7 @@ await test("a tool call the server cannot serve is an error result, and a bad li
           : undefined,
       "the unparsable line to be reported",
     );
+    expect(await client.result("ping")).toEqual({ resultType: "complete" });
   });
 });
 
