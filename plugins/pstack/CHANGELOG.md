@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.2 - 2026-12-04
+
+### Changed
+
+- The plugin checks each run, mode, worker, verdict, automation, grant and hold record it reads from storage. It skips a malformed record instead of loading it with the wrong shape. Records that 0.1.0 through 0.2.1 wrote still load.
+- A remote host's reply to a worker hold, resume or tree request is checked. A malformed reply is reported as a failure for that host instead of being treated as success.
+- The plugin's RPC methods check their input before acting on it.
+- The `create-skill` validator and Benny's `check-verdict.ts` no longer use Bun-only APIs. The documented `bun` commands still work, and Node.js runs them too.
+
+### Development
+
+- Use npm 11.21.3 and Node.js 26.14.0. Run `npm ci`, then `npm run setup`, which places the OpenCode and Bun binaries and applies the reviewed `@opencode/ai` declaration fix in `scripts/setup.ts`.
+- Bun 1.4.5 is an npm dev dependency, so CI no longer installs it separately. The upstream `watch-pr` suite and the packed skills the integration tests run still use it.
+- Run unit and integration tests with Node's test runner. `npm run check` runs formatting, TypeScript, ESLint, the build, the tests with 90% coverage gates, and `npm audit`. The Quality workflow runs it on every pull request.
+- npm `overrides` pin patched `cross-spawn`, `glob`, `minimatch` and `tar` releases in the workspace.
+- The checks skip `upstream/snapshot` and the files `npm run vendor` generates from it. `test/unit/vendored-paths.test.ts` keeps those exclusions in step with `upstream/revisions.json`.
+
+### Known limitations
+
+- On Node.js 26.14.0, the vendored statechart test "a view module that throws null stops the command with exit 2 and no stack trace" fails. Node 26.14.0 prints an internal source line when a dynamically imported module throws `null`, even when the caller catches it. Node 26.13.1 does not.
+
 ## 0.2.1 - 2026-12-02
 
 ### Changed
