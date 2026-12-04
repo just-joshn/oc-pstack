@@ -6,6 +6,7 @@ import {
 } from "node:test";
 import { expect } from "expect";
 import { spawnSync } from "node:child_process";
+import assert from "node:assert/strict";
 import {
   cp,
   mkdtemp,
@@ -101,7 +102,7 @@ await describe("vendor", async () => {
     { timeout: 60_000 },
     async () => {
       const result = await vendor(copy);
-      expect(result.code).toBe(0);
+      assert.equal(result.code, 0, result.output);
       expect(
         await readFile(
           path.join(copy, "plugins/pstack/skills/poteto-mode/SKILL.md"),
@@ -255,7 +256,15 @@ await describe("vendor", async () => {
       const claimed = "plugins/pstack/skills/why/local-only.md";
       const note = path.join(copy, claimed);
       const git = (args: string[]) =>
-        spawnSync("git", args, { cwd: copy, encoding: "utf8" });
+        spawnSync("git", args, {
+          cwd: copy,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            GIT_CONFIG_GLOBAL: "/dev/null",
+            GIT_CONFIG_NOSYSTEM: "1",
+          },
+        });
       for (const args of [
         ["init", "--quiet"],
         ["add", "--", owned],
