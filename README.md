@@ -1,8 +1,10 @@
 # opencode-pstack
 
 This repository develops **pstack for OpenCode V2.4.3**. The plugin package, `@justjoshn/opencode-pstack` (plugin ID
-`pstack`), lives in [`plugins/pstack/`](./plugins/pstack/README.md). Its specification is
-[`opencode-v2-native-pstack-flowcharts.md`](./opencode-v2-native-pstack-flowcharts.md).
+`pstack`), lives in [`plugins/pstack/`](./plugins/pstack/README.md). Its single source of truth is Cursor's pstack
+plugin at the commit pinned in [`upstream/revisions.json`](./upstream/revisions.json). Every shipped difference from
+that text is a substitution rule in [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) that swaps a Cursor
+mechanism for its OpenCode one.
 
 ## Install
 
@@ -21,7 +23,7 @@ Add `@justjoshn/opencode-pstack` to your OpenCode config (`~/.config/opencode/op
 
 ### From a local checkout
 
-Run `bun install --frozen-lockfile` here, then add the package directory to your OpenCode config. From this directory:
+Use the Node.js version in `.node-version`. Run `npm ci` and then `npm run setup` here, then add the package directory to your OpenCode config. From this directory:
 
 ```json
 {
@@ -47,11 +49,16 @@ for options and remote hosts.
 ## Checks
 
 ```sh
-bun run typecheck && bun run lint && bun run format:check
-bun run test               # unit, including the design adherence test
-bun run test:integration   # private OpenCode 2.4.3 servers
-bun run test:vendored      # upstream's own watch-pr and statechart suites
+npm run check              # formatting, types, lint, build, coverage, and audit
+npm test                   # unit tests
+npm run test:integration   # private OpenCode 2.4.3 servers and packed skills
+npm run test:vendored      # upstream watch-pr and statechart suites
+npm run hooks:install      # optional local Git hooks
 ```
+
+npm installs Bun 1.4.5 as a dev dependency. The upstream `watch-pr` suite and the packed skills that the integration tests run still use it. `npm run setup` places the OpenCode and Bun binaries, because `.npmrc` disables install scripts. It also applies the reviewed declaration fix for `@opencode/ai` in `scripts/setup.ts`.
+
+Prettier, ESLint and TypeScript skip `upstream/snapshot` and the files `npm run vendor` generates. The vendor drift check verifies the pinned bytes and substitution output instead. `test/unit/vendored-paths.test.ts` keeps the exclusions in step with `upstream/revisions.json`.
 
 [CONFORMANCE.md](./plugins/pstack/CONFORMANCE.md) records what is verified and what is not.
 

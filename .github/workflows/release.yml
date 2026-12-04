@@ -21,13 +21,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2.2.0
+      - uses: actions/setup-node@v7.1.0
         with:
-          bun-version: 1.4.5
-
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version: 26
+          node-version-file: .node-version
+          package-manager-cache: false
 
       - name: Validate tag, versions, and package metadata
         env:
@@ -67,17 +64,13 @@ jobs:
             }
           '
 
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run lint
-      - run: bun run format:check
-      - run: bun run test
-      - run: bun run test:integration
-      - run: bun run test:vendored
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm run test:vendored
 
       - name: Check vendored files for drift
         run: |
-          bun scripts/vendor.ts
+          npm run vendor
           git diff --exit-code
           test -z "$(git status --porcelain)"
 
@@ -95,9 +88,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 26
+          node-version-file: .node-version
+          package-manager-cache: false
 
       - name: Verify npm CLI supports Trusted Publishing (npm >= 11.5.1)
         run: |

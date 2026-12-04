@@ -5,8 +5,6 @@ description: Build or adapt a local browser/CDP harness to drive and inspect a w
 
 # Control UI
 
-**OpenCode V2 (Native):** Bundle original control-ui instructions. Prefer existing project harness. V2 desktop browser namespace is optional and requires attached browser/tab ID; it is not a universal substitute for external CDP. Preserve screenshot/trace/evidence on the actual app.
-
 Use local browser automation to verify UI behavior with evidence. First reuse the repo's own Playwright, browser, or Electron harness if it exists; otherwise assemble a temporary local harness around the app's dev server or Chromium debug port.
 
 ## What It Is Used For
@@ -19,14 +17,12 @@ Use local browser automation to verify UI behavior with evidence. First reuse th
 
 ## Setup Pattern
 
-1. **Start local app; discover existing harness.** Start the app locally using the repo's documented dev command, then discover existing local harnesses: Playwright tests, Cypress specs, Storybook, browser scripts, Electron launch scripts, or snapshot tools.
-2. **Connect existing web harness or Chromium/Electron CDP; native desktop browser if appropriate.** For a web app, connect to the local URL with the existing browser tooling. For Electron/Chromium, enable a remote debugging port when supported. Use the OpenCode V2 desktop browser namespace only as described under Native Desktop Browser below.
-3. **Select correct page via stable app markers**, not by tab order alone.
-4. Prefer accessibility roles, labels, and stable `data-*` selectors over coordinates.
-
-## Native Desktop Browser
-
-The OpenCode V2 desktop app exposes an optional browser namespace. It works only when a browser is attached to the session and you have its browser/tab ID. It is not a universal substitute for external CDP: when no tab is attached, or you need CDP capabilities such as profiles, traces, or heap snapshots, use the web or CDP harness below. Whichever path you use, verify against the actual app and save the same evidence.
+1. Start the app locally using the repo's documented dev command.
+2. Discover existing local harnesses: Playwright tests, Cypress specs, Storybook, browser scripts, Electron launch scripts, or snapshot tools.
+3. For a web app, connect to the local URL with the existing browser tooling.
+4. For Electron/Chromium, enable a remote debugging port when supported.
+5. Select the correct page by stable app markers, not by tab order alone.
+6. Prefer accessibility roles, labels, and stable `data-*` selectors over coordinates.
 
 ## Generic Web Harness
 
@@ -78,8 +74,12 @@ Replace `<app-root-selector>` with a stable marker from the current repo, such a
 
 ## Interaction Loop
 
-1. **Capture snapshot; choose structural target; perform one action.** Capture a page snapshot or screenshot before acting, choose a target from the latest page structure, then perform exactly one structural action: click, type, keypress, drag, scroll, navigate, or resize.
-2. **Capture fresh snapshot; verify expected state; save artifacts.** Capture a fresh snapshot/screenshot, verify the expected state change, and always save the screenshot, trace, or other evidence from the actual app for before/after comparison.
+1. Capture a page snapshot or screenshot before acting.
+2. Choose a target from the latest page structure.
+3. Perform exactly one structural action: click, type, keypress, drag, scroll, navigate, or resize.
+4. Capture a fresh snapshot/screenshot.
+5. Verify the expected state change.
+6. Save artifacts for before/after comparisons when the user asked for proof.
 
 ## CDP Capabilities
 

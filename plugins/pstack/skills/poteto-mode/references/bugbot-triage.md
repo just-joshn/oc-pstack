@@ -8,9 +8,9 @@ Classify each Bugbot thread before acting:
 
 - `fix`: The comment identifies a plausible correctness, security, privacy, data loss, auth, billing, migration, idempotency, race, or shipped-behavior issue. Fix it in the lowest owning PR, then reply with the commit SHA and resolve the thread.
 - `dismiss`: The comment matches a documented low-risk noisy pattern, and the current code/context proves the concern does not need a code change. Reply with a short reason and resolve the thread.
-- `escalate`: The comment raises a billing, data, auth, security, privacy, or permission-boundary concern, or a novel high-severity ambiguity you can neither fix with confidence nor disprove. Escalate it in the report instead of guessing; workers never call the `question` tool.
+- `ask`: The comment is novel, high-severity, security/privacy/data-related, or ambiguous. Ask the user instead of guessing.
 
-When in doubt on a high-risk or ambiguous finding, escalate in the report rather than guessing; otherwise verify against the code before fixing or dismissing. Skipping a noisy code-quality comment is cheap; skipping a real data or security bug is not.
+When in doubt, ask. Skipping a noisy code-quality comment is cheap; skipping a real data or security bug is not.
 
 ## Learned pattern format
 
@@ -72,9 +72,9 @@ Use `candidate` for one or two examples. Use `recurring` after multiple real dis
 - Do not skip when: The only evidence is a human saying "false positive" on a high-risk issue without explanation.
 - Example signal: A file-naming rule comment whose body says the file is already compliant.
 
-## Never auto-skip
+## Ask by default
 
-Do not auto-skip these categories, even if a previous PR dismissed something similar. Fix them or disprove them; escalate in the report any finding in these categories you can neither fix with confidence nor disprove:
+Do not auto-skip these categories, even if a previous PR dismissed something similar:
 
 - Security, privacy, auth, billing, data retention, training-data, and permission-boundary findings.
 - High-severity findings.

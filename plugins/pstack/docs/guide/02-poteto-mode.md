@@ -112,7 +112,7 @@ A long chat accumulates context from the last task. When you change subjects, sa
 
 ## Give parallel work its own machine
 
-If you run several agents against one repository on one computer, they will fight over the working tree, the ports, and the build output. The cleanest isolation is a provisioned remote OpenCode host, named in pstack's `hosts` option. Each worker there gets its own machine and branch, so it can install dependencies, run your app, and record video of the result without touching your machine. Without one, ask the parent chat to give each worker its own worktree, which separates files but still shares your machine.
+If you run several agents against one repository on one computer, they will fight over the working tree, the ports, and the build output. The cleanest isolation is a provisioned remote OpenCode host, named in the pstack plugin's `hosts` option. Each worker there gets its own machine and branch, so it can install dependencies, run your app, and record video of the result without touching your machine. Without one, ask the parent chat to give each worker its own worktree, which separates files but still shares your machine.
 
 When the work has to stay local, ask for a worktree up front:
 

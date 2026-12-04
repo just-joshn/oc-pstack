@@ -7,18 +7,25 @@
  * `client.rpc(PstackRpc).status({ sessionID }, { location: { directory } })`. Without it the call goes to the server's
  * default location, which under a managed background service has no pstack instance ("RPC is unavailable").
  */
-import { Rpc } from "@opencode/plugin/rpc"
-import manifest from "../package.json" with { type: "json" }
+import { Rpc } from "@opencode/plugin/rpc";
+import manifest from "../package.json" with { type: "json" };
 
 /** The upstream commit every vendored instruction comes from. */
-export const UPSTREAM_REVISION = "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9"
+export const UPSTREAM_REVISION = "aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb";
 
-export const release = { version: manifest.version, upstream: UPSTREAM_REVISION, workerProtocol: 1 }
+export const release = {
+  version: manifest.version,
+  upstream: UPSTREAM_REVISION,
+  workerProtocol: 1,
+};
 
-const nullableObject = { type: ["object", "null"] } as const
-const objects = { type: "array", items: { type: "object" } } as const
-const strings = { type: "array", items: { type: "string" } } as const
-const worker = { sessionID: { type: "string" }, runID: { type: "string" } } as const
+const nullableObject = { type: ["object", "null"] } as const;
+const objects = { type: "array", items: { type: "object" } } as const;
+const strings = { type: "array", items: { type: "string" } } as const;
+const worker = {
+  sessionID: { type: "string" },
+  runID: { type: "string" },
+} as const;
 
 export const PstackRpc = Rpc.define({
   id: "pstack",
@@ -38,7 +45,12 @@ export const PstackRpc = Rpc.define({
       },
     },
     workerTree: {
-      input: { type: "object", properties: worker, required: ["sessionID", "runID"], additionalProperties: false },
+      input: {
+        type: "object",
+        properties: worker,
+        required: ["sessionID", "runID"],
+        additionalProperties: false,
+      },
       output: {
         type: "object",
         properties: { workers: objects, unreachable: strings },
@@ -49,7 +61,11 @@ export const PstackRpc = Rpc.define({
     controlWorker: {
       input: {
         type: "object",
-        properties: { ...worker, action: { enum: ["hold", "resume"] }, notice: { type: "string" } },
+        properties: {
+          ...worker,
+          action: { enum: ["hold", "resume"] },
+          notice: { type: "string" },
+        },
         required: ["sessionID", "runID", "action"],
         additionalProperties: false,
       },
@@ -75,13 +91,19 @@ export const PstackRpc = Rpc.define({
           workers: objects,
           automations: objects,
           verdicts: objects,
-          grants: objects,
           collisions: { type: "object" },
         },
-        required: ["mode", "run", "workers", "automations", "verdicts", "grants", "collisions"],
+        required: [
+          "mode",
+          "run",
+          "workers",
+          "automations",
+          "verdicts",
+          "collisions",
+        ],
         additionalProperties: false,
       },
     },
   },
   events: {},
-})
+});

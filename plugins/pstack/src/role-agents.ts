@@ -7,7 +7,7 @@
  * are hidden from the agent list, resolved against each location's own catalog, and reloaded with `ctx.agent.reload`
  * whenever the role file or the catalog changes, for future spawns only.
  */
-import { Model } from "@opencode/plugin"
+import { Model } from "@opencode/plugin";
 import {
   catalogFrom,
   DEFAULTS,
@@ -20,93 +20,120 @@ import {
   type Role,
   ROLES,
   resolveRole,
-} from "./models.js"
-import type { Ctx } from "./run-state.js"
+} from "./models.ts";
+import type { Ctx } from "./run-state.ts";
 
-export const VARIANT_BASES = ["poteto-agent", "general"] as const
+export const VARIANT_BASES = ["poteto-agent", "general"] as const;
 
 export interface RoleVariant {
-  readonly id: string
-  readonly base: string
-  readonly role: Role
-  readonly seat?: number
-  readonly effort?: Effort
-  readonly model?: ModelRef
+  readonly id: string;
+  readonly base: string;
+  readonly role: Role;
+  readonly seat?: number;
+  readonly effort?: Effort;
+  readonly model?: ModelRef;
 }
 
-const slug = (role: Role) => role.replaceAll(/[^a-z0-9]+/g, "-").replace(/-+$/, "")
+const slug = (role: Role) =>
+  role.replaceAll(/[^a-z0-9]+/g, "-").replace(/-+$/, "");
 
-export function variantID(base: string, role: Role, options: { seat?: number; effort?: Effort } = {}) {
-  if (PANEL_ROLES.has(role)) return `${base}-${slug(role)}-${options.seat ?? 1}`
-  return options.effort ? `${base}-${slug(role)}-${options.effort}` : `${base}-${slug(role)}`
+export function variantID(
+  base: string,
+  role: Role,
+  options: { seat?: number; effort?: Effort } = {},
+) {
+  if (PANEL_ROLES.has(role))
+    return `${base}-${slug(role)}-${String(options.seat ?? 1)}`;
+  return options.effort
+    ? `${base}-${slug(role)}-${options.effort}`
+    : `${base}-${slug(role)}`;
 }
 
-type RoleModelInputs = {
-  readonly roleFile: Awaited<ReturnType<typeof readRoleFile>>
-  readonly models: Awaited<ReturnType<Ctx["model"]["list"]>>
+interface RoleModelInputs {
+  readonly roleFile: Awaited<ReturnType<typeof readRoleFile>>;
+  readonly models: Awaited<ReturnType<Ctx["model"]["list"]>>;
 }
 
-export async function computeVariants(ctx: Ctx, preloaded?: RoleModelInputs): Promise<RoleVariant[]> {
+export async function computeVariants(
+  ctx: Ctx,
+  preloaded?: RoleModelInputs,
+): Promise<RoleVariant[]> {
   const [roleFile, models] = preloaded
     ? [preloaded.roleFile, preloaded.models]
-    : await Promise.all([readRoleFile(), ctx.model.list()])
-  const catalog = catalogFrom(models.data)
-  const variants: RoleVariant[] = []
+    : await Promise.all([readRoleFile(), ctx.model.list()]);
+  const catalog = catalogFrom(models.data);
+  const variants: RoleVariant[] = [];
   const add = (role: Role, options: { seat?: number; effort?: Effort }) => {
-    const model = resolveRole({ role, roleFile, catalog, ...options }).ref
+    const model = resolveRole({ role, roleFile, catalog, ...options }).ref;
     for (const base of VARIANT_BASES)
-      variants.push({ id: variantID(base, role, options), base, role, ...options, ...(model ? { model } : {}) })
-  }
+      variants.push({
+        id: variantID(base, role, options),
+        base,
+        role,
+        ...options,
+        ...(model ? { model } : {}),
+      });
+  };
   for (const role of ROLES) {
     if (PANEL_ROLES.has(role)) {
-      const seats = (roleFile.roles[role] ?? DEFAULTS[role]).length
-      for (let seat = 1; seat <= seats; seat++) add(role, { seat })
-      continue
+      const seats = (roleFile.roles[role] ?? DEFAULTS[role]).length;
+      for (let seat = 1; seat <= seats; seat++) add(role, { seat });
+      continue;
     }
-    add(role, {})
-    for (const effort of EFFORTS) add(role, { effort })
+    add(role, {});
+    for (const effort of EFFORTS) add(role, { effort });
   }
-  return variants
+  return variants;
 }
 
 const fingerprint = (variants: readonly RoleVariant[]) =>
-  variants.map((variant) => `${variant.id}=${variant.model ? formatRef(variant.model) : "inherit"}`).join("\n")
+  variants
+    .map(
+      (variant) =>
+        `${variant.id}=${variant.model ? formatRef(variant.model) : "inherit"}`,
+    )
+    .join("\n");
 
 export class RoleAgents {
-  private variants: readonly RoleVariant[] = []
+  private variants: readonly RoleVariant[] = [];
 
-  constructor(private readonly ctx: Ctx) {}
+  private readonly ctx: Ctx;
+
+  constructor(ctx: Ctx) {
+    this.ctx = ctx;
+  }
 
   get(id: string) {
-    return this.variants.find((variant) => variant.id === id)
+    return this.variants.find((variant) => variant.id === id);
   }
 
   register() {
     return this.ctx.agent.transform((editor) => {
       for (const variant of this.variants) {
-        const base = editor.get(variant.base)
-        if (!base || editor.get(variant.id)) continue
-        const settings: Partial<typeof base> = structuredClone(base)
-        delete settings.id
-        delete settings.name
-        delete settings.model
+        const base = editor.get(variant.base);
+        if (!base || editor.get(variant.id)) continue;
+        const settings: Partial<typeof base> = structuredClone(base);
+        delete settings.id;
+        delete settings.name;
+        delete settings.model;
         editor.update(variant.id, (info) => {
-          Object.assign(info, settings)
-          info.mode = "subagent"
-          info.hidden = true
-          info.description = `${base.description ?? variant.base} (pstack ${variant.role}${variant.seat ? ` seat ${variant.seat}` : ""}${variant.effort ? ` at ${variant.effort}` : ""})`
-          if (variant.model) info.model = Model.Ref.parse(formatRef(variant.model))
-          else delete info.model
-        })
+          Object.assign(info, settings);
+          info.mode = "subagent";
+          info.hidden = true;
+          info.description = `${base.description ?? variant.base} (pstack ${variant.role}${typeof variant.seat === "number" ? ` seat ${String(variant.seat)}` : ""}${variant.effort ? ` at ${variant.effort}` : ""})`;
+          if (variant.model)
+            info.model = Model.Ref.parse(formatRef(variant.model));
+          else delete info.model;
+        });
       }
-    })
+    });
   }
 
   async refresh(preloaded?: RoleModelInputs) {
-    const next = await computeVariants(this.ctx, preloaded)
-    if (fingerprint(next) === fingerprint(this.variants)) return false
-    this.variants = next
-    await this.ctx.agent.reload()
-    return true
+    const next = await computeVariants(this.ctx, preloaded);
+    if (fingerprint(next) === fingerprint(this.variants)) return false;
+    this.variants = next;
+    await this.ctx.agent.reload();
+    return true;
   }
 }

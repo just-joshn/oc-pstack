@@ -27,7 +27,7 @@ Merge the entire source pack into the destination:
 3. Preserve destination-only files. Never delete unrelated files during install or refresh.
 4. Keep user-owned configuration, feature maps, and routing maps outside the destination. Never overwrite them.
 5. When an existing source-managed file differs, inspect the diff and merge without discarding local edits. If ownership is ambiguous, stop and ask before replacing it.
-6. Verify that the destination contains `FOR_AGENTS.md`, `check-verdict.ts`, this setup file, both operational files, their references, and the templates.
+6. Verify that the destination contains `FOR_AGENTS.md`, this setup file, both operational files, their references, and the templates.
 
 If this file is already being read from the target destination, treat the copy as complete and run the same verification before continuing.
 
@@ -37,13 +37,13 @@ Merge this entry into the existing JSON or JSONC:
 
 ```jsonc
 {
-	"plugins": ["./plugins/pstack"]
+  "plugins": ["@justjoshn/opencode-pstack"]
 }
 ```
 
-The plugin entry is a local package path, relative to the project config: replace `./plugins/pstack` with the path where the pstack package lives in the target repository. Preserve every unrelated top-level setting and every other plugin entry. If `plugins` already lists the pstack package, leave it. Preserve comments and valid JSONC syntax when the file uses JSONC. Validate the file after editing it.
+Preserve every unrelated top-level setting and every other plugin entry. If `plugins` already lists `@justjoshn/opencode-pstack` or a path to a pstack checkout, leave it. Preserve comments and valid JSONC syntax when the file uses JSONC. Validate the file after editing it.
 
-Verify from the target project's own scope, not this session: `opencode api config.get --param 'location[directory]=<target>'` must show the target's project document loading the pstack package path, and `opencode api skill.list --param 'location[directory]=<target>'` must list these shared pstack skills (a location's first read can return an empty list while it loads, so read it again before you treat a skill as missing):
+Verify from the target project's own scope, not this session: `opencode api config.get --param 'location[directory]=<target>'` must show the target's project document loading `@justjoshn/opencode-pstack`, and `opencode api skill.list --param 'location[directory]=<target>'` must list these shared pstack skills (a location's first read can return an empty list while it loads, so read it again before you treat a skill as missing):
 
 - `why`
 - `tdd`
@@ -132,7 +132,7 @@ The repro automation needs:
 
 Prefer the configured Slack MCP server's tools for reads and posts. The optional `BENNY_SLACK_BOT_TOKEN` may fill a narrow gap such as editing one operations status message or downloading an attachment. Store the value in a secret manager or environment, not in YAML.
 
-Do not use undocumented integration endpoints. In the fresh project session, verify that Bun can run the committed `check-verdict.ts` and that the Slack read action returns the original root and reply timestamps, author IDs and deletion state. An adapter may normalize these from the authenticated Slack response; it must not infer them from message text. If the gate cannot interpret the data, stop. Confirm that delegated workers cannot access Slack write tools or Slack credentials in their execution environment; if that boundary cannot be enforced, do not delegate.
+Do not use undocumented integration endpoints.
 
 ## 5. Prepare the routing map
 

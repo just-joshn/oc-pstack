@@ -10,7 +10,7 @@ Answer the user's question about pstack, hand them a prompt they can send, and l
 
 A message that asks for work, such as "use pstack to fix this bug", is not a help question. Read [`poteto-mode`](../poteto-mode/SKILL.md), do the work under it, and mention once that `/poteto-mode --on` keeps it on.
 
-This file maps questions to the skills and guide pages that hold the answers. Those files own the details. Read the file you route to before you quote it, and trust it when it disagrees with this map. The links here point into the installed pstack package (`opencode-pstack`). Give the user the file's absolute path there. Its upstream original, written for Cursor, is `https://github.com/cursor/plugins/blob/main/pstack/` followed by its path.
+This file maps questions to the skills and guide pages that hold the answers. Those files own the details. Read the file you route to before you quote it, and trust it when it disagrees with this map. The links here point into the installed `@justjoshn/opencode-pstack` package. Give the user the file's absolute path there. Its upstream original, written for Cursor, is `https://github.com/cursor/plugins/blob/main/pstack/` followed by its path.
 
 ## Find out what they need
 
@@ -35,7 +35,7 @@ When the role file is missing and it matters, ask whether the user wants to pick
 
 ## Get set up
 
-1. Install by adding the pstack package directory (`./plugins/pstack` from the repository root) to `plugins` in an OpenCode config, with `experimental.todo` on. The [README](../../README.md#install) has the snippet.
+1. Install by adding `@justjoshn/opencode-pstack` to `plugins` in an OpenCode config, with `experimental.todo` on. The [README](../../README.md#install) has the snippet.
 2. Run [`/setup-pstack`](../setup-pstack/SKILL.md). It asks for a reasoning budget, maps a model to each role, and writes the role file. It applies from the next spawn, in new and running sessions. Then it offers once each to generate a verification skill and a formal verification skill for the project, unless the project already has one.
 3. Start a real task with `/poteto-mode`, a goal, and a check that can pass or fail.
 
@@ -43,7 +43,7 @@ Installing changes nothing until the user invokes a skill. Only `/setup-pstack` 
 
 If cost is the worry, say where the tokens go and how to spend fewer. pstack spends extra tokens on subagents and review panels. Rerun `/setup-pstack` and pick a smaller budget or cheaper models. A role set to `auto` or `inherit-parent` runs on the chat's model, which saves tokens when the chat runs on Auto or a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Save `/poteto-mode` for work that needs rigor.
 
-pstack is built for Cursor. pstack for OpenCode (`opencode-pstack`, plugin ID `pstack`) is its native OpenCode port: each vendored file names the OpenCode mechanism in place of the Cursor one, and a step that needs a feature OpenCode lacks says so and stops. [CONFORMANCE.md](../../CONFORMANCE.md) lists what was verified.
+pstack is built for Cursor. `@justjoshn/opencode-pstack` (plugin ID `pstack`) is its native OpenCode port: each vendored file names the OpenCode mechanism in place of the Cursor one. [CONFORMANCE.md](../../CONFORMANCE.md) lists what was verified.
 
 Other tools can read the skills, because they use the Agent Skills format. But most workflow skills, including `/poteto-mode`, `/how`, and `/teach`, spawn subagents through this plugin's `pstack_spawn`, some with per-role models, and `/poteto-mode --on` and the pstack continuation are plugin features, so those parts may not work there.
 
@@ -82,7 +82,7 @@ The default answer is `/poteto-mode`, which runs most of the others when its ste
 | Have different models review a diff and try to break it | [`/interrogate`](../interrogate/SKILL.md) |
 | Fix a bug test-first when a cheap local test exists | [`/tdd`](../tdd/SKILL.md) |
 | Apply TypeScript rules to `.ts` or `.tsx` work | [`/typescript-best-practices`](../typescript-best-practices/SKILL.md) |
-| Remove comment noise while preserving useful design decisions and constraints | [`/no-comments`](../no-comments/SKILL.md) |
+| Strip comments before review, using a reviewer that didn't write them | [`/no-comments`](../no-comments/SKILL.md) |
 | Clean AI tells out of prose | [`/unslop`](../unslop/SKILL.md) |
 | Write docs, an RFC, a README, a PR description, or a commit message to a standard | [`/technical-writing`](../technical-writing/SKILL.md) |
 | Hear the last reply again in plain words | [`/bro`](../bro/SKILL.md) |
@@ -98,7 +98,8 @@ The default answer is `/poteto-mode`, which runs most of the others when its ste
 | Turn their own working habits into a personal mode skill | [`/automate-me`](../automate-me/SKILL.md) |
 | Turn what a finished task taught into skill edits | [`/reflect`](../reflect/SKILL.md) |
 | Stop agents from repeating the same mistakes in this repo | [`/correct`](../correct/SKILL.md) |
-| Build a page whose buttons wake a Grok Bot over a webhook (stops on OpenCode 2.4.3; OpenCode has no webhook automation panel) | [`/make-bot-ui`](../make-bot-ui/SKILL.md) |
+| Audit agent-facing prose, replace enforceable rules with code and checks, and prune the rest by blinded ablation | [`/no-prose`](../no-prose/SKILL.md) |
+| Build a page whose buttons wake a Grok Bot over a webhook | [`/make-bot-ui`](../make-bot-ui/SKILL.md) |
 | Find their way around pstack | `/poteto-help` |
 
 If a skill directory next to this one is missing from the table, read its frontmatter and route by its description. The `principle-*` directories are covered under principles below.
@@ -110,11 +111,12 @@ Close calls:
 - `/interrogate` reviews the diff. `/blast-radius` looks for breakage outside the diff and proves the one fact that makes the change safe.
 - `/recall` rebuilds context across recent chats. `/ketchup` covers only this chat since the user's last message. Resuming one specific chat or branch is the Session pickup playbook.
 - `/figure-it-out` designs one rigorous run. The Autonomous run playbook drives one task to a finish condition.
+- `/correct` starts from recurring agent mistakes and encodes fixes. `/no-prose` audits existing docs, rules, and skills top-down and deletes prose that fails blinded ablation.
 
 Not in pstack:
 
-- `/deslop`, `control-cli`, and `control-ui` come from Team Kit, which pstack bundles.
-- OpenCode has no loop or skill-authoring built-in. The pstack continuation (`pstack_run`) drives long runs, and pstack bundles a port-owned `create-skill` skill (with `validate.ts`) for OpenCode `SKILL.md` files.
+- `/deslop`, `control-cli`, and `control-ui` come from Team Kit, which this package bundles.
+- OpenCode has no loop or skill-authoring built-in. The pstack continuation (`pstack_run`) drives long runs, and the bundled `create-skill` skill authors `SKILL.md` files.
 - pstack has no `/orchestrate` skill. If the slash menu shows `/orchestrate`, another plugin provides it.
 
 ## Playbooks and principles
@@ -142,7 +144,7 @@ Principles are one-rule skills that `/poteto-mode` reads and cites in its replie
 | A question got treated as the next step of the last task | Say "new task", or say the turn doesn't need the mode. |
 | A new model choice had no effect | Check the role file with `pstack_models` (`read`). A value it cannot confirm falls back, and `pstack_spawn` says so. |
 | Runs cost more than expected | See the cost paragraph under Get set up. |
-| A skill didn't load on its own | Check the list of skills that load from your words in [Get set up](#get-set-up). For other skills, use the `/command`, mention `@skill-id`, or run the matching `/poteto-mode` playbook. |
+| A skill didn't load on its own | Only `/setup-pstack` and the bundled dependency skills load from the user's words. The others load when the user types them or when `/poteto-mode` runs them, and it doesn't run every skill. |
 | Parallel agents overwrote each other | Give each agent its own worktree, or run them on remote OpenCode hosts, which each get their own machine. |
 | An overnight run moved but finished nothing | The pstack continuation needs a check that can pass or fail, not a duration. See [guide page 7](../../docs/guide/07-overnight.md). |
 | The reply claims success from a green build | Ask for the real command, flow, stored value, or profile. That's the prove-it-works principle. |

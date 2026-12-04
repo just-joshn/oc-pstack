@@ -24,7 +24,7 @@ Match the check to the change:
 - A perf change compares before and after profiles.
 - A storage change reads back the written value.
 
-Ask for proof as an artifact you can inspect yourself: failing-before and passing-after evidence, a video, a trace, or a screenshot. If the fix already merged, run the same check against the branch it landed on. An artifact beats a plausible explanation, because you can challenge it without replaying the whole run.
+Ask for the proof as an artifact you can inspect yourself: the failing test and then the passing one, a before-and-after video, the trace, the screenshot. If the fix already merged, ask for the same check again on main. An artifact beats a plausible explanation, because you can challenge it without replaying the whole run.
 
 For a small diff you don't fully trust, [`/blast-radius`](../../skills/blast-radius/SKILL.md) finds what it could break elsewhere. It finds the one fact that makes the change safe and proves that fact by running code, not by arguing for it.
 
@@ -67,7 +67,7 @@ From then on, "verify it in the app" is a step any agent can execute, in this re
 ```
 
 ```text
-/poteto-mode repro this with @verify-<app>. if it repros on the target branch, fix it and show me a video as proof.
+/poteto-mode repro this with @verify-<app>. if it repros on main, fix it and show me a video as proof.
 ```
 
 Once the verify skill works, a [`/swarm`](../../skills/swarm/SKILL.md) can split a full pass by feature-map entry and aggregate the results. A swarm of verifiers also confirms a perf win over a big enough sample, or fuzzes the app for regressions before a PR ships.

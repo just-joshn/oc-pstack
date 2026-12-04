@@ -4,17 +4,15 @@ In this page you install the plugin, pick which models pstack uses, and run your
 
 ## Install the plugin
 
-Use OpenCode 2.4.3. Follow the [README](../../README.md#install) to install the package dependencies. Add the package directory, `plugins/pstack`, to `plugins` in your OpenCode config and turn on the todo tool the playbooks use. From the repository root:
+Use OpenCode 2.4.3. Follow the [README](../../README.md#install) to install the package dependencies. Add the checkout directory to `plugins` in your OpenCode config and turn on the todo tool and the nested subagents the playbooks use:
 
-```json
+```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["./plugins/pstack"],
-  "experimental": { "todo": true }
+  "plugins": ["@justjoshn/opencode-pstack"],
+  "experimental": { "todo": true, "subagent_depth": 2 }
 }
 ```
-
-Nested workers also need `experimental.subagent_depth` above its default of `1`.
 
 Changes under watched config directories reload automatically; changes to unwatched local dependencies may still require restarting OpenCode. The [README](../../README.md#install) covers config locations, the npm package target, and plugin options.
 

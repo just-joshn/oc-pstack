@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.3.0 - 2026-12-04
+
+Ports pstack 0.15.51 (cursor/plugins `aa9d1df`) and makes upstream's text the only source of truth. The workspace moves from Bun to npm and Node.js.
+
+### Changed
+
+- Every shipped skill, playbook, agent and guide page is upstream's text, changed only where a Cursor mechanism is swapped for its OpenCode one. 584 files ship byte-identical to upstream. The flowchart design document and the rules derived from it are gone, so behavior that drifted from upstream is upstream's again:
+  - `comment-sicko` kills workaround and surprise comments in our own code and flags them `MUST KILL`.
+  - Bugbot triage asks by default and when in doubt, as upstream does.
+  - Benny's fix flow writes the failing test first when it is cheap, and Benny's triage and reproduce skills use upstream's marker and dedupe rules.
+  - `deslop` runs before each commit, `worktree-audit.sh` resolves its base and buckets worktrees as upstream does, and Shipping lands the verified run without a grant step.
+  - Arena runs a cross-judge when the parent's vendor is unknown, with a note.
+- Each playbook's per-role model becomes `pstack_spawn` with that role, `/verify-<app>` becomes the `@verify-<app>` mention, and ketchup's `/visualize` charts become Mermaid charts.
+- The README installs `@justjoshn/opencode-pstack` from npm. A checkout runs `npm ci` and points `plugins` at its `plugins/pstack` directory.
+- The plugin checks each run, mode, worker, verdict, automation and hold record it reads from storage. It skips a malformed record instead of loading it with the wrong shape. Records that 0.1.0 through 0.2.1 wrote still load.
+- A remote host's reply to a worker hold, resume or tree request is checked. A malformed reply is reported as a failure for that host instead of being treated as success.
+- The plugin's RPC methods check their input before acting on it.
+- The `create-skill` validator no longer uses Bun-only APIs. The documented `bun` command still works, and Node.js runs it too.
+
+### Added
+
+- `/no-prose` audits agent-facing prose and prunes it by blinded ablation. It scans `AGENTS.md`, `CLAUDE.md`, the files the `instructions` array names, `.opencode/skills`, and nested `AGENTS.md` files.
+- The Eval playbook adds preregistration, control and negative-control arms, ablation for multi-part edits, `k >= 2` trials, deterministic grading before the judge, and intention-to-treat reporting.
+- `/make-bot-ui` builds a working webhook routine on OpenCode instead of stopping. The plugin registers a local MCP server, `pstack-webhooks`. Its `webhook_create` tool makes a hook, writes the URL and a random sender key to a 0600 `config.json` you name, and never returns the key. An authenticated `POST http://127.0.0.1:<port>/webhook/<id>` becomes a `webhook.received` push event, and an event automation made with Code Mode `tools.automation.create` wakes on it. The POST returns 200 only when a routine took the event, and 503 when none is listening. The server opens its port only once a hook exists.
+
+### Removed
+
+- The `pstack_grant` tool, its grant records and the grant lines in `pstack_run` `status`. A grant record that 0.2.x wrote is ignored.
+- Benny's `check-verdict.ts`, which only the port's extra verdict gate used.
+- Upstream's Claude Code adapter (`docs/harness/claude-code.md`), which maps Cursor names to Claude Code tools that do not exist on OpenCode.
+- `poteto-mode/references/watch-pr.md`, a port-only page no skill read.
+
+### Fixed
+
+- A stored worker record with an unknown placement or state is skipped instead of loaded.
+- A stored run with malformed wake state is skipped instead of loaded.
+- An unrecognized `session.execution.*` event is no longer reported to the parent as a finished round.
+- Projects on the same OpenCode server share one webhook listener. Concurrent changes preserve saved hook records, and a failed create leaves the UI's existing config intact.
+- The worktree audit matches OpenCode session directories by physical path and sends checkout candidates used by active sessions or workers to review.
+
+### Development
+
+- Use npm 11.21.3 and Node.js 26.14.0. Run `npm ci`, then `npm run setup`, which places the OpenCode and Bun binaries and applies the reviewed `@opencode/ai` declaration fix in `scripts/setup.ts`.
+- Bun 1.4.5 is an npm dev dependency, so CI no longer installs it separately. The upstream `watch-pr` suite and the packed skills the integration tests run still use it.
+- The vendored statechart suite uses Node.js 26.13.1 in its temporary checkout so the release can run the original tests and assertions. Workspace checks still use Node.js 26.14.0.
+- Run unit and integration tests with Node's test runner. `npm run check` runs formatting, TypeScript, ESLint, the build, the tests with 90% coverage gates, and `npm audit`. The Quality workflow runs it on every pull request.
+- npm `overrides` pin patched `cross-spawn`, `glob`, `minimatch` and `tar` releases in the workspace.
+- The checks skip `upstream/snapshot` and the files `npm run vendor` generates from it. `test/unit/vendored-paths.test.ts` keeps those exclusions in step with `upstream/revisions.json`.
+
+### Known limitations
+
+- Upstream's `worktree-audit.sh` reads worktree paths with `awk '{print $2}'`, so it cuts a path that contains a space.
+- Node.js 26.14.0 prints an internal source line when a statechart view module throws `null`, even when the caller catches it. Node 26.13.1 does not.
+
 ## 0.2.1 - 2026-12-02
 
 ### Changed

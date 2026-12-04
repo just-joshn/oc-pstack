@@ -1,8 +1,18 @@
-import { expect, test } from "bun:test"
-import { boot, keys, RunStore, type WorkerRecord } from "../../plugins/pstack/src/run-state.js"
-import { fakeCtx, MemoryStorage } from "./fakes.js"
+import { test } from "node:test";
+import { expect } from "expect";
+import {
+  keys,
+  RunStore,
+  type WorkerRecord,
+} from "../../plugins/pstack/src/run-state.ts";
+import { fakeCtx, MemoryStorage } from "./fakes.ts";
 
-const worker = (runID: string, id: string, parentID: string, extra: Partial<WorkerRecord> = {}): WorkerRecord => ({
+const worker = (
+  runID: string,
+  id: string,
+  parentID: string,
+  extra: Partial<WorkerRecord> = {},
+): WorkerRecord => ({
   id,
   runID,
   parentID,
@@ -14,26 +24,35 @@ const worker = (runID: string, id: string, parentID: string, extra: Partial<Work
   created: 1,
   updated: 1,
   ...extra,
-})
+});
 
-test("a decision made on stale run state is dropped instead of overwriting the newer state", async () => {
-  const store = new RunStore(new MemoryStorage())
-  const run = await store.createRun("ses_owner", { goal: "g" })
-  const paused = await store.updateRun(run.id, (current) => ({ ...current, status: "paused" }))
-  expect(paused?.status).toBe("paused")
+await test("a decision made on stale run state is dropped instead of overwriting the newer state", async () => {
+  const store = new RunStore(new MemoryStorage());
+  const run = await store.createRun("ses_owner", { goal: "g" });
+  const paused = await store.updateRun(run.id, (current) => ({
+    ...current,
+    status: "paused",
+  }));
+  expect(paused?.status).toBe("paused");
   expect(
-    await store.updateRun(run.id, (current) => ({ ...current, wake: { ...current.wake, round: 9 } }), run),
-  ).toBeUndefined()
-  expect((await store.getRun(run.id))?.wake.round).toBe(0)
-  expect(await store.updateRun("run_missing", (current) => current)).toBeUndefined()
-})
+    await store.updateRun(
+      run.id,
+      (current) => ({ ...current, wake: { ...current.wake, round: 9 } }),
+      run,
+    ),
+  ).toBeUndefined();
+  expect((await store.getRun(run.id))?.wake.round).toBe(0);
+  expect(
+    await store.updateRun("run_missing", (current) => current),
+  ).toBeUndefined();
+});
 
-test("a session's run is found through its mode, its worker record, its metadata or its ancestors", async () => {
-  const storage = new MemoryStorage()
-  const store = new RunStore(storage)
-  const run = await store.createRun("ses_owner")
-  await store.putMode("ses_owner", { mode: "one-shot", runID: run.id })
-  await store.putWorker(worker(run.id, "ses_worker", "ses_owner"))
+await test("a session's run is found through its mode, its worker record, its metadata or its ancestors", async () => {
+  const storage = new MemoryStorage();
+  const store = new RunStore(storage);
+  const run = await store.createRun("ses_owner");
+  await store.putMode("ses_owner", { mode: "one-shot", runID: run.id });
+  await store.putWorker(worker(run.id, "ses_worker", "ses_owner"));
   const { ctx } = fakeCtx({
     storage,
     sessions: [
@@ -43,62 +62,87 @@ test("a session's run is found through its mode, its worker record, its metadata
       { id: "ses_marked", metadata: { pstack: { runID: run.id } } },
       { id: "ses_stranger" },
     ],
-  })
-  for (const sessionID of ["ses_owner", "ses_worker", "ses_grandchild", "ses_marked"])
-    expect((await store.runForSession(ctx, sessionID))?.id, sessionID).toBe(run.id)
-  expect(await store.runForSession(ctx, "ses_stranger")).toBeUndefined()
-  expect(await store.runForSession(ctx, "ses_gone")).toBeUndefined()
-  expect((await new RunStore(storage as never).workerForSession("ses_worker"))?.runID).toBe(run.id)
-})
+  });
+  for (const sessionID of [
+    "ses_owner",
+    "ses_worker",
+    "ses_grandchild",
+    "ses_marked",
+  ])
+    expect((await store.runForSession(ctx, sessionID))?.id).toBe(run.id);
+  expect(await store.runForSession(ctx, "ses_stranger")).toBeUndefined();
+  expect(await store.runForSession(ctx, "ses_gone")).toBeUndefined();
+  expect(
+    (await new RunStore(storage).workerForSession("ses_worker"))?.runID,
+  ).toBe(run.id);
+});
 
-test("clearing a mode with no run removes its record", async () => {
-  const storage = new MemoryStorage()
-  const store = new RunStore(storage)
-  await store.putMode("ses_a", { mode: "persistent" })
-  expect(storage.data.has(keys.mode("ses_a"))).toBe(true)
-  await store.putMode("ses_a", { mode: null })
-  expect(storage.data.has(keys.mode("ses_a"))).toBe(false)
-})
+await test("clearing a mode with no run removes its record", async () => {
+  const storage = new MemoryStorage();
+  const store = new RunStore(storage);
+  await store.putMode("ses_a", { mode: "persistent" });
+  expect(storage.data.has(keys.mode("ses_a"))).toBe(true);
+  await store.putMode("ses_a", { mode: null });
+  expect(storage.data.has(keys.mode("ses_a"))).toBe(false);
+});
 
-test("fresh spawns share a new run after the old run closes", async () => {
-  const store = new RunStore(new MemoryStorage())
-  const old = await store.ensureRun("ses_owner")
-  await store.putMode("ses_owner", { mode: "one-shot", runID: old.id })
-  await store.updateRun(old.id, (run) => ({ ...run, status: "complete" }))
-  const [first, second] = await Promise.all([store.ensureRun("ses_owner"), store.ensureRun("ses_owner")])
-  expect(first).toEqual(second)
-  expect(first.id).not.toBe(old.id)
-  expect(first.status).toBe("active")
-  expect(await store.getMode("ses_owner")).toMatchObject({ mode: null, runID: first.id })
-  expect((await store.getRun(old.id))?.status).toBe("complete")
-})
+await test("fresh spawns share a new run after the old run closes", async () => {
+  const store = new RunStore(new MemoryStorage());
+  const old = await store.ensureRun("ses_owner");
+  await store.putMode("ses_owner", { mode: "one-shot", runID: old.id });
+  await store.updateRun(old.id, (run) => ({ ...run, status: "complete" }));
+  const [first, second] = await Promise.all([
+    store.ensureRun("ses_owner"),
+    store.ensureRun("ses_owner"),
+  ]);
+  expect(first).toEqual(second);
+  expect(first.id).not.toBe(old.id);
+  expect(first.status).toBe("active");
+  expect(await store.getMode("ses_owner")).toMatchObject({
+    mode: null,
+    runID: first.id,
+  });
+  expect((await store.getRun(old.id))?.status).toBe("complete");
+});
 
-test("grants carry the process that recorded them, and revoking is idempotent", async () => {
-  const store = new RunStore(new MemoryStorage())
-  const run = await store.createRun("ses_owner")
-  await store.addGrant(run.id, { action: "merge", items: ["#1"], sessionID: "ses_owner", granted: 1, boot: boot() })
-  await store.addGrant(run.id, {
-    action: "merge",
-    items: ["#2"],
-    sessionID: "ses_owner",
-    granted: 2,
-    boot: "earlier-process",
-  })
-  await store.revokeGrants(run.id)
-  const first = await store.getGrants(run.id)
-  expect(first.grants.every((grant) => grant.revoked !== undefined)).toBe(true)
-  await store.revokeGrants(run.id)
-  expect(await store.getGrants(run.id)).toEqual(first)
-  expect(first.grants.map((grant) => grant.boot)).toEqual([boot(), "earlier-process"])
-})
+await test("a grant record left by an earlier release is ignored and removed with its run", async () => {
+  const storage = new MemoryStorage();
+  const store = new RunStore(storage);
+  const run = await store.createRun("ses_owner");
+  await storage.set(`run:${run.id}:grant`, {
+    grants: [
+      {
+        action: "merge",
+        items: ["#1"],
+        sessionID: "ses_owner",
+        granted: 1,
+        boot: "earlier-process",
+      },
+    ],
+  });
+  await storage.set(`run:${run.id}`, {
+    ...(await store.getRun(run.id)),
+    grant: { action: "merge" },
+  });
 
-test("scans page through every record, and deleting a run removes all of its keys", async () => {
-  const storage = new MemoryStorage()
-  const store = new RunStore(storage)
-  const run = await store.createRun("ses_owner")
-  const other = await store.createRun("ses_other")
+  expect((await store.getRun(run.id))?.status).toBe("active");
+  expect((await store.allRuns()).map((entry) => entry.id)).toEqual([run.id]);
+  expect(await store.listWorkers(run.id)).toEqual([]);
+  await store.deleteRun(run.id);
+  expect(
+    [...storage.data.keys()].filter((key) => key.startsWith(`run:${run.id}`)),
+  ).toEqual([]);
+});
+
+await test("scans page through every record, and deleting a run removes all of its keys", async () => {
+  const storage = new MemoryStorage();
+  const store = new RunStore(storage);
+  const run = await store.createRun("ses_owner");
+  const other = await store.createRun("ses_other");
   for (let index = 0; index < 450; index++)
-    await store.putWorker(worker(run.id, `ses_w${String(index).padStart(4, "0")}`, "ses_owner"))
+    await store.putWorker(
+      worker(run.id, `ses_w${String(index).padStart(4, "0")}`, "ses_owner"),
+    );
   await store.putVerdict(run.id, {
     id: "v1",
     patch: "p",
@@ -108,77 +152,118 @@ test("scans page through every record, and deleting a run removes all of its key
     evidence: "e",
     sessionID: "ses_owner",
     created: 1,
-  })
-  await store.putAutomation(run.id, { id: "aut_1", purpose: "p", state: "armed", created: 1, updated: 1 })
-  expect(await store.listWorkers(run.id)).toHaveLength(450)
-  expect((await store.allRuns()).map((entry) => entry.id).toSorted()).toEqual([run.id, other.id].toSorted())
-  await store.deleteRun(run.id)
-  expect([...storage.data.keys()].filter((key) => key.startsWith(`run:${run.id}`))).toEqual([])
-  expect(await store.getRun(other.id)).toBeDefined()
-  expect(await store.workerForSession("ses_w0001")).toBeUndefined()
-})
+  });
+  await store.putAutomation(run.id, {
+    id: "aut_1",
+    purpose: "p",
+    state: "armed",
+    created: 1,
+    updated: 1,
+  });
+  expect(await store.listWorkers(run.id)).toHaveLength(450);
+  expect((await store.allRuns()).map((entry) => entry.id).toSorted()).toEqual(
+    [run.id, other.id].toSorted(),
+  );
+  await store.deleteRun(run.id);
+  expect(
+    [...storage.data.keys()].filter((key) => key.startsWith(`run:${run.id}`)),
+  ).toEqual([]);
+  expect(await store.getRun(other.id)).toBeDefined();
+  expect(await store.workerForSession("ses_w0001")).toBeUndefined();
+});
 
-test("worker lookup finds workers written by another RunStore instance without scanning on indexed hits", async () => {
-  const storage = new MemoryStorage()
-  let scans = 0
-  const originalScan = storage.scan.bind(storage)
+await test("worker lookup finds workers written by another RunStore instance without scanning on indexed hits", async () => {
+  const storage = new MemoryStorage();
+  let scans = 0;
+  const originalScan = storage.scan.bind(storage);
   storage.scan = async (options) => {
-    scans++
-    return originalScan(options)
-  }
-  const storeA = new RunStore(storage)
-  const storeB = new RunStore(storage)
-  const run = await storeA.createRun("ses_owner")
+    scans++;
+    return originalScan(options);
+  };
+  const storeA = new RunStore(storage);
+  const storeB = new RunStore(storage);
+  const run = await storeA.createRun("ses_owner");
 
-  expect(await storeB.workerForSession("ses_missing")).toBeUndefined()
-  await storeA.putWorker(worker(run.id, "ses_cross", "ses_owner"))
-  expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id)
+  expect(await storeB.workerForSession("ses_missing")).toBeUndefined();
+  await storeA.putWorker(worker(run.id, "ses_cross", "ses_owner"));
+  expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id);
 
-  const scansBeforeHit = scans
-  expect((await storeA.workerForSession("ses_cross"))?.runID).toBe(run.id)
-  expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id)
-  expect(scans).toBe(scansBeforeHit)
+  const scansBeforeHit = scans;
+  expect((await storeA.workerForSession("ses_cross"))?.runID).toBe(run.id);
+  expect((await storeB.workerForSession("ses_cross"))?.runID).toBe(run.id);
+  expect(scans).toBe(scansBeforeHit);
 
-  await storeA.deleteRun(run.id)
-  expect(await storeB.workerForSession("ses_cross")).toBeUndefined()
-})
+  await storeA.deleteRun(run.id);
+  expect(await storeB.workerForSession("ses_cross")).toBeUndefined();
+});
 
-test("concurrent worker lookups do not return false negatives when scans overlap with writes", async () => {
-  const storage = new MemoryStorage()
-  const storeA = new RunStore(storage)
-  const run = await storeA.createRun("ses_owner")
-  await storeA.putWorker(worker(run.id, "ses_existing", "ses_owner"))
+await test("concurrent worker lookups do not return false negatives when scans overlap with writes", async () => {
+  const storage = new MemoryStorage();
+  const storeA = new RunStore(storage);
+  const run = await storeA.createRun("ses_owner");
+  await storeA.putWorker(worker(run.id, "ses_existing", "ses_owner"));
 
-  let scans = 0
-  let releaseFirstScan!: () => void
+  let scans = 0;
+  let releaseFirstScan!: () => void;
   const firstScanBlocked = new Promise<void>((resolve) => {
-    releaseFirstScan = resolve
-  })
-  let firstScanStarted!: () => void
+    releaseFirstScan = resolve;
+  });
+  let firstScanStarted!: () => void;
   const waitFirstScanStarted = new Promise<void>((resolve) => {
-    firstScanStarted = resolve
-  })
-  const originalScan = storage.scan.bind(storage)
+    firstScanStarted = resolve;
+  });
+  const originalScan = storage.scan.bind(storage);
   storage.scan = async (options) => {
-    scans++
-    const result = await originalScan(options)
+    scans++;
+    const result = await originalScan(options);
     if (scans === 1) {
-      firstScanStarted()
-      await firstScanBlocked
+      firstScanStarted();
+      await firstScanBlocked;
     }
-    return result
-  }
+    return result;
+  };
 
-  const storeB = new RunStore(storage)
-  const lookupExisting = storeB.workerForSession("ses_existing")
-  await waitFirstScanStarted
+  const storeB = new RunStore(storage);
+  const lookupExisting = storeB.workerForSession("ses_existing");
+  await waitFirstScanStarted;
 
-  const lookupExistingConcurrent = storeB.workerForSession("ses_existing")
-  await storeA.putWorker(worker(run.id, "ses_written_mid_scan", "ses_owner"))
-  const lookupMidScanWrite = storeB.workerForSession("ses_written_mid_scan")
+  const lookupExistingConcurrent = storeB.workerForSession("ses_existing");
+  await storeA.putWorker(worker(run.id, "ses_written_mid_scan", "ses_owner"));
+  const lookupMidScanWrite = storeB.workerForSession("ses_written_mid_scan");
 
-  releaseFirstScan()
-  expect((await lookupExisting)?.id).toBe("ses_existing")
-  expect((await lookupExistingConcurrent)?.id).toBe("ses_existing")
-  expect((await lookupMidScanWrite)?.id).toBe("ses_written_mid_scan")
-})
+  releaseFirstScan();
+  expect((await lookupExisting)?.id).toBe("ses_existing");
+  expect((await lookupExistingConcurrent)?.id).toBe("ses_existing");
+  expect((await lookupMidScanWrite)?.id).toBe("ses_written_mid_scan");
+});
+
+await test("a stored run with malformed wake state is skipped instead of loaded", async () => {
+  const storage = new MemoryStorage();
+  const store = new RunStore(storage);
+  const run = await store.createRun("ses_owner");
+  await storage.set(keys.run(run.id), {
+    ...run,
+    wake: { idle: true, round: "9" },
+  });
+  expect(await store.getRun(run.id)).toBeUndefined();
+});
+
+await test("a stored worker with an unknown placement or state is skipped instead of loaded", async () => {
+  const storage = new MemoryStorage();
+  const store = new RunStore(storage);
+  const run = await store.createRun("ses_owner");
+  await store.putWorker(worker(run.id, "ses_good", "ses_owner"));
+  await storage.set(keys.worker(run.id, "ses_cloud"), {
+    ...worker(run.id, "ses_cloud", "ses_owner"),
+    placement: "cloud",
+  });
+  await storage.set(keys.worker(run.id, "ses_paused"), {
+    ...worker(run.id, "ses_paused", "ses_owner"),
+    state: "paused",
+  });
+  expect(await store.getWorker(run.id, "ses_cloud")).toBeUndefined();
+  expect(await store.getWorker(run.id, "ses_paused")).toBeUndefined();
+  expect((await store.listWorkers(run.id)).map((entry) => entry.id)).toEqual([
+    "ses_good",
+  ]);
+});

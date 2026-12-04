@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
 # Read-only worktree prune audit. Classifies every git worktree by size, merge
-# state, uncommitted work, remote/PR state, the most recent OpenCode session that
-# ran in it, and whether an active session or live worker uses it. Emits a table
-# sorted by size with a suggested bucket. Never fetches, writes refs or deletes
-# anything; deletion stays a human-gated step in the playbook.
+# state, uncommitted work, remote/PR state, and the most recent OpenCode
+# session that ran in it. Emits a table sorted by size with a suggested bucket. Never
+# deletes anything; deletion stays a human-gated step in the playbook.
 #
 # Usage: worktree-audit.sh [-b|--base <ref>] [--sessions-json <file>] [repo-path]
-#   --sessions-json takes the scoped JSON from pstack_history (worktrees). Its
-#   active sessions and live workers mark their checkouts in use.
+#   --sessions-json takes the scoped JSON from pstack_history (worktrees).
 #   repo-path defaults to the current repo.
-#   -b sets the actual base ref used by the MERGED column (e.g. upstream/integration).
-#   Without it, use the current branch's configured remote, or the sole remote,
-#   and that remote's default branch. Pass -b if the PR target differs or the base is unknown.
-#   The base is read as it is locally; fetch it yourself first if it may be stale.
+#   -b sets the ref the MERGED column checks against (e.g. origin/integration).
+#   Without it the base is origin/HEAD, then origin/main, then origin/master.
+#   origin/HEAD is the remote's default branch, not necessarily the branch PRs
+#   merge into; pass -b when they differ.
 set -u
 
 base=""
@@ -36,42 +34,24 @@ cd "$repo" || exit 1
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "error: not a git repo: $repo" >&2; exit 1; }
 
 # Main worktree is the first entry; everything else is a candidate.
-main_wt=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
+main_wt=$(git worktree list --porcelain | awk '/^worktree /{print $2; exit}')
 
-remotes=$(git remote)
 if [ -z "$base" ]; then
-	branch=$(git branch --show-current)
-	configured_remote=$(git config --get "branch.$branch.remote" 2>/dev/null || :)
-	if [[ -z "$configured_remote" || "$configured_remote" == "." ]]; then
-		[[ "$remotes" == *$'\n'* ]] || configured_remote=$remotes
-	fi
-	if [[ -n "$configured_remote" && "$configured_remote" != "." ]]; then
-		base=$(git symbolic-ref --short "refs/remotes/$configured_remote/HEAD" 2>/dev/null || :)
-	fi
-	[ -n "$base" ] || {
-		echo "error: no configured default base; pass -b <actual-base-ref>" >&2
-		exit 1
-	}
+	for cand in "$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main origin/master; do
+		[ -n "$cand" ] && git rev-parse --verify --quiet "$cand^{commit}" >/dev/null && { base="$cand"; break; }
+	done
+	[ -z "$base" ] && { echo "error: no base ref (origin/HEAD, origin/main, origin/master all missing); pass -b <ref>" >&2; exit 1; }
 	echo "warn: no -b given; MERGED checks against $base" >&2
 fi
 
-resolved_base=$(git rev-parse --symbolic-full-name --verify --quiet --end-of-options "$base" 2>/dev/null || :)
-base_remote=""
-if [[ -z "$resolved_base" || "$resolved_base" == refs/remotes/* ]]; then
-	tracking_ref=${resolved_base:-$base}
-	tracking_ref=${tracking_ref#refs/remotes/}
-	while IFS= read -r name; do
-		# Remote names can contain slashes; the longest match identifies the remote.
-		if [[ "$tracking_ref" == "$name/"* && ${#name} -gt ${#base_remote} ]]; then
-			base_remote=$name
-		fi
-	done <<<"$remotes"
-	[ -n "$base_remote" ] && base="refs/remotes/$tracking_ref"
-fi
-git rev-parse --verify --quiet --end-of-options "$base^{commit}" >/dev/null 2>&1 || {
-	echo "error: base ref not found: $base (the audit does not fetch; fetch it first)" >&2
-	exit 1
-}
+# The base drives the merge check. The fetch is best-effort (stale is fine for
+# a first pass) and runs before the check, since -b may name a branch not
+# fetched yet. The explicit refspec creates it even in a single-branch clone.
+case "$base" in
+origin/*) git fetch origin "+refs/heads/${base#origin/}:refs/remotes/$base" --quiet 2>/dev/null \
+	|| echo "warn: could not fetch $base; merged column may be stale" >&2 ;;
+esac
+git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1 || { echo "error: base ref not found: $base" >&2; exit 1; }
 
 # GNU coreutils (Linux, Homebrew gnubin) reads `stat -f` as file system status
 # and `date -r` as a file, so pick the stat and date flags once.
@@ -95,27 +75,32 @@ elif raw=$(gh pr list --author "@me" --state all --limit 1000 \
 fi
 [ -s "$prs" ] || echo "[]" > "$prs"
 
-# Paths compare canonically: OpenCode may report /private/var where Git says /var.
-canonical() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"; }
-
-recent_dirs=$(mktemp); busy_dirs=$(mktemp)
+# Newest OpenCode session in a worktree, in epoch seconds, from the scoped
+# inventory. Directories are compared by physical path so a symlink alias
+# matches. A session or worker that is still active counts as happening now.
+canon_dir() { (cd -P "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"; }
+session_index=$(mktemp)
 if [ -n "$sessions_json" ]; then
-	jq -r '.lastSessionUpdated // {} | to_entries[] | "\(.value / 1000 | floor)\t\(.key)"' "$sessions_json" |
-		while IFS=$'\t' read -r ts dir; do printf '%s\t%s\n' "$ts" "$(canonical "$dir")"; done > "$recent_dirs"
-	jq -r '((.sessions // [])[] | select(.active == true) | .directory),
-		((.workers // [])[] | select(.directory != null and .state != "removed" and .state != "lost") | .directory)' \
-		"$sessions_json" | while IFS= read -r dir; do canonical "$dir"; done > "$busy_dirs"
+  jq -r --argjson now "$(( $(date +%s) * 1000 ))" '
+    [ (.lastSessionUpdated // {} | to_entries[] | [.key, .value]),
+      (.sessions // [] | .[] | select(.active == true) | [.directory, $now]),
+      (.workers // [] | .[] | select(.host == null and (.state == "running" or .state == "pending" or .state == "placed")) | [.directory, $now])
+    ] | .[] | select(.[0] != null) | "\(.[0])\t\(.[1])"' "$sessions_json" \
+    | while IFS=$'\t' read -r dir ts; do
+      printf '%s\t%s\n' "$(canon_dir "$dir")" "$ts"
+    done > "$session_index"
 fi
-session_ts() { awk -F'\t' -v wt="$1" '$2 == wt && $1 > max {max = $1} END {print max + 0}' "$recent_dirs"; }
-in_use() { grep -Fxq -- "$1" "$busy_dirs"; }
+session_ts() {
+  awk -F'\t' -v wt="$(canon_dir "$1")" \
+    '$1 == wt && $2 > max { max = $2 } END { printf "%d\n", max / 1000 }' "$session_index"
+}
 now=$(date +%s)
 
 echo "# base: $base"
 printf "SIZE\tAGE\tMERGED\tDIRTY\tREMOTE\tPR\tLAST_CHAT\tBUCKET\tWORKTREE\n"
 
-git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}' | while read -r wt; do
+git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt; do
 	[ "$wt" = "$main_wt" ] && continue
-	wt_path=$(canonical "$wt")
 
 	size=$(du -sh "$wt" 2>/dev/null | awk '{print $1}')
 	head=$(git -C "$wt" rev-parse HEAD 2>/dev/null)
@@ -134,46 +119,32 @@ git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}' | while
 	else dirty="scratch:$(printf '%s\n' "$porcelain" | grep -c '^??')"; fi
 
 	branch=$(git -C "$wt" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
-	remote=no-remote
-	if [ -z "$branch" ]; then
-		remote=detached
-	else
-		published=$(git -C "$wt" rev-parse --symbolic-full-name --verify --quiet '@{push}' 2>/dev/null || :)
-		if [[ "$published" != refs/remotes/* ]]; then
-			published=$(git -C "$wt" rev-parse --symbolic-full-name --verify --quiet '@{upstream}' 2>/dev/null || :)
-		fi
-		if [[ "$published" != refs/remotes/* && -n "$base_remote" ]]; then
-			published="refs/remotes/$base_remote/$branch"
-		fi
-		if [[ "$published" == refs/remotes/* ]] && git -C "$wt" show-ref --verify --quiet "$published"; then
-			[ "$(git -C "$wt" rev-parse "$published")" = "$head" ] &&
-				remote=pushed ||
-				remote="ahead$(git -C "$wt" rev-list --count "$published..HEAD")"
-		fi
-	fi
+	if [ -z "$branch" ]; then remote=detached
+	elif git -C "$wt" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+		[ "$(git -C "$wt" rev-parse "origin/$branch" 2>/dev/null)" = "$head" ] \
+			&& remote=pushed \
+			|| remote="ahead$(git -C "$wt" rev-list --count "origin/$branch..HEAD" 2>/dev/null)"
+	else remote=no-remote; fi
 
 	pr=$([ -n "$branch" ] && jq -r --arg b "$branch" \
 		'.[] | select(.head==$b) | "#\(.number)/\(.state)"' "$prs" 2>/dev/null | head -1)
 	[ -z "$pr" ] && pr="-"
 
-	last="-"; last_ts=$(session_ts "$wt_path")
+	last="-"; last_ts=$(session_ts "$wt")
 	if [ "${last_ts:-0}" -gt 0 ] 2>/dev/null; then last=$(fmt_day "$last_ts" 2>/dev/null)
 	else last_ts=0; fi
 	recent=$([ "$last_ts" -gt 0 ] 2>/dev/null && [ $(( (now - last_ts) / 86400 )) -le 4 ] && echo yes || echo no)
 
-	if [[ "$dirty" == wip:* ]]; then bucket=hold-wip
-	elif [[ "$dirty" == scratch:* ]]; then bucket=hold-scratch
-	elif in_use "$wt_path"; then bucket=hold-in-use
-	else
+	case "$dirty" in wip:*) bucket=hold-wip ;; *)
 		case "$pr" in */open|*/draft) bucket=hold-open-pr ;; *)
 			if [ "$recent" = yes ]; then bucket=verify-recent-chat
-			elif [ "$merged" = YES ] || [[ "$pr" == */merged ]]; then bucket=safe
+			elif [ "$merged" = YES ] || [ "$pr" != "-" ]; then bucket=safe
 			else bucket=review; fi ;;
-		esac
-	fi
+		esac ;;
+	esac
 
 	printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" \
 		"$size" "$age" "$merged" "$dirty" "$remote" "$pr" "$last" "$bucket" "$wt"
 done | sort -t$'\t' -k1,1 -rh
 
-rm -f "$prs" "$recent_dirs" "$busy_dirs"
+rm -f "$prs" "$session_index"

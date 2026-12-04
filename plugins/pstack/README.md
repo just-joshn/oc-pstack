@@ -1,6 +1,6 @@
 # pstack
 
-> **@justjoshn/opencode-pstack** (plugin ID `pstack`) is the native OpenCode V2.4.3 port of pstack 0.15.50, with Team Kit's control-ui, control-cli and deslop bundled, pinned at cursor/plugins `43fc4fd`. It adheres to the design in [`opencode-v2-native-pstack-flowcharts.md`](../../opencode-v2-native-pstack-flowcharts.md). The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](../../upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
+> **@justjoshn/opencode-pstack** (plugin ID `pstack`) is the native OpenCode V2 port of pstack 0.15.51, with Team Kit 1.2.0's control-ui, control-cli and deslop bundled, pinned at cursor/plugins `aa9d1df`. The text below is upstream's, by poteto, with each runtime-specific passage substituted for its OpenCode mechanism. [`upstream/substitutions.yaml`](../../upstream/substitutions.yaml) lists every substitution, and [CONFORMANCE.md](./CONFORMANCE.md) records what was and was not verified.
 
 i'm [poteto](https://x.com/poteto). i'm not a president or ceo, but i've worked with millions of lines of code at Meta, Netflix, and Cursor. i'm also on the react core team where i help build and maintain react compiler.
 
@@ -16,17 +16,17 @@ fork it. improve it. make it yours. PRs are welcome!
 
 ## install
 
-use OpenCode 2.4.3. the package lives at `plugins/pstack` in this repository. run `bun install --frozen-lockfile` at the repository root, then add the package directory to `plugins` in `opencode.json(c)`. use `~/.config/opencode/opencode.json(c)` for every project, or `opencode.json(c)` or `.opencode/opencode.json(c)` for one project. the playbooks use `todowrite`. from the repository root, the native local configuration is:
+use OpenCode 2.4.3. add `@justjoshn/opencode-pstack` to `plugins` in `opencode.json(c)`. use `~/.config/opencode/opencode.json(c)` for every project, or `opencode.json(c)` or `.opencode/opencode.json(c)` for one project. the playbooks use `todowrite` and nested subagents:
 
-```json
+```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["./plugins/pstack"],
-  "experimental": { "todo": true }
+  "plugins": ["@justjoshn/opencode-pstack"],
+  "experimental": { "todo": true, "subagent_depth": 2 }
 }
 ```
 
-local plugin paths must be directories. relative plugin paths resolve from the config file containing the entry, so from any other config use the path to `plugins/pstack`. to install from npm instead of a local checkout, use `"@justjoshn/opencode-pstack"` in `plugins`. changes under watched config directories reload automatically; changes to unwatched local dependencies may still require restarting opencode. place the entry in your global config if you want workers to start in checkouts that don't have their own pstack entry.
+to run a checkout of this repository instead, run `npm ci` at its root and put the absolute path of its `plugins/pstack` directory in place of the package name. local plugin paths must be directories. relative plugin paths resolve from the config file containing the entry. changes under watched config directories reload automatically; changes to unwatched local dependencies, such as a checkout's `node_modules`, may still require restarting opencode. add `"-pstack"` after its entry in `plugins` to disable it. place the entry in your global config if you want workers to start in checkouts that don't have their own pstack entry.
 
 `experimental.todo` enables `todowrite`. `experimental.subagent_depth` defaults to `1`, so a subagent cannot launch another subagent until you raise it. `/setup-pstack` reports missing capabilities. see OpenCode's [Config](https://opencode.ai/docs/config/#experimental), [Plugins](https://opencode.ai/docs/plugins/), and [Building plugins](https://opencode.ai/docs/build/plugins/) docs.
 
@@ -37,7 +37,7 @@ the plugin takes two options. `hosts` names remote opencode servers that you pro
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "./plugins/pstack",
+      "package": "@justjoshn/opencode-pstack",
       "options": {
         "subagent_depth": 2,
         "hosts": [
@@ -167,14 +167,15 @@ to keep [`/poteto-mode`](./skills/poteto-mode/SKILL.md) on across turns, run `/p
 | [`/swarm`](./skills/swarm/SKILL.md) | you want N parallel workers across different slices or races, then one aggregated report. |
 | [`/interrogate`](./skills/interrogate/SKILL.md) | you have a diff and want different models to try to break it, keeping only findings a run proves. |
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
-| [`/make-bot-ui`](./skills/make-bot-ui/SKILL.md) | you want a page or dashboard whose buttons wake a Grok Bot over a webhook (stops on OpenCode 2.4.3; OpenCode has no webhook automation panel). |
-| [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | you want to pick which models pstack uses per role. detects your models and writes `pstack/models.json`. |
+| [`/make-bot-ui`](./skills/make-bot-ui/SKILL.md) | you want a page or dashboard whose buttons wake a Grok Bot over a webhook, including the sender-key handoff and Tailscale. |
+| [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | you want to pick which models pstack uses per role. detects your models and writes a config rule. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/correct`](./skills/correct/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes, fixes each at the highest level that works (architecture, then types, lint, and ci, then tests, with docs last), and keeps a table pairing each rule with what enforces it. |
+| [`/no-prose`](./skills/no-prose/SKILL.md) | you want to cut agent-facing markdown bloat. inventories docs, rules, and skills, replaces enforceable claims with code, types, lints, or tests, deletes dead prose, and drops surviving text that fails blinded ablation. |
 | [`/teach`](./skills/teach/SKILL.md) | you want to actually understand a change or subsystem, not just have it summarized. runs how + why and weaves one plain explanation, built up diagram by diagram. |
 | [`/tdd`](./skills/tdd/SKILL.md) | you're fixing a bug and there's a cheap local test path. write the failing test first, then the fix. |
 | [`/benchmark-checklist`](./skills/benchmark-checklist/SKILL.md) | you ran a benchmark or measured a speedup or regression. vets the number (limiter, tuning, errors, repeat runs, end-to-end relevance) before you report or act on it. |
-| [`/no-comments`](./skills/no-comments/SKILL.md) | review comments with Comment Sicko, removing noise and preserving non-obvious decisions and constraints. |
+| [`/no-comments`](./skills/no-comments/SKILL.md) | strip comments before review; spawns Comment Sicko, fixes accepted findings, offers encodings for claimed constraints. |
 | [`/typescript-best-practices`](./skills/typescript-best-practices/SKILL.md) | you're reading or editing typescript. grounds the type-system-discipline principle in syntax. |
 | [`/figure-it-out`](./skills/figure-it-out/SKILL.md) | no bundled playbook fits. designs a rigorous, auditable playbook for the task. |
 | [`/show-me-your-work`](./skills/show-me-your-work/SKILL.md) | you want a reviewable decision trail. logs decisions to a tsv you can commit. |
@@ -231,6 +232,7 @@ unslop:            can we unslop and tighten the new changes?
 reflect:           /reflect that took too long. capture what we learned so the next run doesn't
                    repeat it.
 correct:           /correct
+no-prose:          /no-prose
 show-me-your-work: /show-me-your-work keep a decision trail i can review when i'm back.
 automate-me:       /automate-me
 help:              /poteto-help which skill should i use to review this branch?
@@ -246,7 +248,7 @@ pstack also ships [`agent: "poteto-agent"`](./agents/poteto-agent.md) as the wra
 
 [`/poteto-mode`](./skills/poteto-mode/SKILL.md) and [`agent: "poteto-agent"`](./agents/poteto-agent.md) route through the same wrapper.
 
-pstack also ships [Comment Sicko](./agents/comment-sicko.md), a reviewer that cleans up redundant comments in its assigned checkout and retains useful rationale. use [`/no-comments`](./skills/no-comments/SKILL.md) or `agent: "comment-sicko"`.
+pstack also ships [Comment Sicko](./agents/comment-sicko.md), a read-only comment reviewer available as `agent: "comment-sicko"`. usually invoke it through [`/no-comments`](./skills/no-comments/SKILL.md), not directly.
 
 ## principles
 
@@ -291,7 +293,7 @@ a few things `poteto-mode` references come from team kit 1.2.0, which this packa
 - `/deslop` and the `deslop` skill.
 - `control-cli` (for CLIs and TUIs) and `control-ui` (for browser, Electron, web).
 
-opencode has no skill-authoring or pr-watching built-in. this package bundles a port-owned `create-skill` skill (with `validate.ts`) for OpenCode `SKILL.md` files, and inside `poteto-mode`, pr-status requests go to the [babysit playbook](./skills/poteto-mode/playbooks/babysit.md).
+opencode has no skill-authoring or pr-watching built-in. skills are plain `SKILL.md` files, and inside `poteto-mode`, pr-status requests go to the [babysit playbook](./skills/poteto-mode/playbooks/babysit.md).
 
 ## why are there no planning skills?
 
