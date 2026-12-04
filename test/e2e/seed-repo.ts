@@ -10,49 +10,66 @@
  * Without --yes it refuses to replace a main that already has commits. `--remote <url>` pushes somewhere else, such as a
  * local bare repository, to try the script without GitHub. Pushes use the operator's own git credentials.
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import path from "node:path"
-import { sh } from "./github-ops.js"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { sh } from "./github-ops.js";
 
-const IDENTITY = ["-c", "user.name=oc-pstack e2e", "-c", "user.email=e2e@example.invalid"]
+const IDENTITY = [
+  "-c",
+  "user.name=oc-pstack e2e",
+  "-c",
+  "user.email=e2e@example.invalid",
+];
 
 async function main(argv: string[]) {
-  const repo = process.env.OC_PSTACK_E2E_GITHUB_REPO ?? ""
+  const repo = process.env.OC_PSTACK_E2E_GITHUB_REPO ?? "";
   const remote = argv.includes("--remote")
     ? argv[argv.indexOf("--remote") + 1]!
     : repo
       ? `https://github.com/${repo}.git`
-      : ""
+      : "";
   if (!remote)
-    throw new Error("Set OC_PSTACK_E2E_GITHUB_REPO to the disposable repository (owner/name), or pass --remote <url>.")
+    throw new Error(
+      "Set OC_PSTACK_E2E_GITHUB_REPO to the disposable repository (owner/name), or pass --remote <url>.",
+    );
   const files = JSON.parse(
-    await readFile(path.join(import.meta.dir, "..", "fixtures", "e2e-repo.json"), "utf8"),
-  ) as Record<string, string>
-  const work = await mkdtemp(path.join(tmpdir(), "oc-pstack-e2e-seed-"))
+    await readFile(
+      path.join(import.meta.dir, "..", "fixtures", "e2e-repo.json"),
+      "utf8",
+    ),
+  ) as Record<string, string>;
+  const work = await mkdtemp(path.join(tmpdir(), "oc-pstack-e2e-seed-"));
   try {
-    const existing = await sh(["git", "ls-remote", remote, "refs/heads/main"], work).catch((error: unknown) => {
-      throw new Error(`cannot reach ${remote}: ${error instanceof Error ? error.message : String(error)}`)
-    })
+    const existing = await sh(
+      ["git", "ls-remote", remote, "refs/heads/main"],
+      work,
+    ).catch((error: unknown) => {
+      throw new Error(
+        `cannot reach ${remote}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
     if (existing && !argv.includes("--yes"))
       throw new Error(
         `${remote} already has a main (${existing.split(/\s/)[0]}). Pass --yes to replace it with the fixture.`,
-      )
-    const git = (...args: string[]) => sh(["git", ...IDENTITY, ...args], work)
-    await git("init", "-q", "-b", "main")
+      );
+    const git = (...args: string[]) => sh(["git", ...IDENTITY, ...args], work);
+    await git("init", "-q", "-b", "main");
     for (const [file, content] of Object.entries(files)) {
-      await mkdir(path.dirname(path.join(work, file)), { recursive: true })
-      await writeFile(path.join(work, file), content)
+      await mkdir(path.dirname(path.join(work, file)), { recursive: true });
+      await writeFile(path.join(work, file), content);
     }
-    await git("add", ".")
-    await git("commit", "-q", "-m", "end-to-end fixture")
-    await git("tag", "e2e-fixture")
-    await git("push", "-q", "--force", remote, "main", "refs/tags/e2e-fixture")
-    const head = await git("rev-parse", "HEAD")
-    console.log(`seeded ${remote}: main and e2e-fixture at ${head} (${Object.keys(files).length} files)`)
+    await git("add", ".");
+    await git("commit", "-q", "-m", "end-to-end fixture");
+    await git("tag", "e2e-fixture");
+    await git("push", "-q", "--force", remote, "main", "refs/tags/e2e-fixture");
+    const head = await git("rev-parse", "HEAD");
+    console.log(
+      `seeded ${remote}: main and e2e-fixture at ${head} (${Object.keys(files).length} files)`,
+    );
   } finally {
-    await rm(work, { recursive: true, force: true })
+    await rm(work, { recursive: true, force: true });
   }
 }
 
-if (import.meta.main) await main(process.argv.slice(2))
+if (import.meta.main) await main(process.argv.slice(2));

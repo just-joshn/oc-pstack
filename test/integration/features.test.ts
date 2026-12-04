@@ -1,47 +1,98 @@
-import { afterAll, beforeAll, expect, test } from "bun:test"
-import { at, call, promptAndWait, pstackStatus, resultText, type Server, startServer, toolCalls } from "./harness.js"
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  at,
+  call,
+  promptAndWait,
+  pstackStatus,
+  resultText,
+  type Server,
+  startServer,
+  toolCalls,
+} from "./harness.js";
 
-let server: Server
+let server: Server;
 
 beforeAll(async () => {
-  server = await startServer({ experimental: { todo: false }, config: { automations: false } })
-}, 120_000)
+  server = await startServer({
+    experimental: { todo: false },
+    config: { automations: false },
+  });
+}, 120_000);
 
 afterAll(async () => {
-  await server?.stop()
-})
+  await server?.stop();
+});
 
 test("detect names each missing feature and the setting that turns it on", async () => {
-  const session = await server.client.session.create({ ...at(server), title: "features" })
-  await promptAndWait(server, session.id, call("pstack_models", { action: "detect" }))
-  const [detect] = await toolCalls(server, session.id, "pstack_models")
-  expect(detect?.state.status).toBe("completed")
-  expect(detect?.state.metadata?.missing).toEqual(["todowrite", "automation_create"])
-  const text = resultText(detect!)
-  expect(text).toContain("- todowrite: set experimental.todo to true in opencode.json(c)")
-  expect(text).toContain("- automation_create: automations are off (top-level automations: false)")
-  const offered = server.model.requests.at(-1)?.tools?.map((tool) => tool.function.name) ?? []
-  expect(offered).not.toContain("todowrite")
-}, 60_000)
+  const session = await server.client.session.create({
+    ...at(server),
+    title: "features",
+  });
+  await promptAndWait(
+    server,
+    session.id,
+    call("pstack_models", { action: "detect" }),
+  );
+  const [detect] = await toolCalls(server, session.id, "pstack_models");
+  expect(detect?.state.status).toBe("completed");
+  expect(detect?.state.metadata?.missing).toEqual([
+    "todowrite",
+    "automation_create",
+  ]);
+  const text = resultText(detect!);
+  expect(text).toContain(
+    "- todowrite: set experimental.todo to true in opencode.json(c)",
+  );
+  expect(text).toContain(
+    "- automation_create: automations are off (top-level automations: false)",
+  );
+  const offered =
+    server.model.requests.at(-1)?.tools?.map((tool) => tool.function.name) ??
+    [];
+  expect(offered).not.toContain("todowrite");
+}, 60_000);
 
 test("setup and poteto mode stop before admission when native todos are off", async () => {
-  const session = await server.client.session.create({ ...at(server), title: "missing todos" })
-  for (const name of ["setup-pstack", "poteto-mode", "arena", "swarm", "figure-it-out"]) {
-    await expect(server.client.session.command({ sessionID: session.id, name, text: "start" })).rejects.toMatchObject({
+  const session = await server.client.session.create({
+    ...at(server),
+    title: "missing todos",
+  });
+  for (const name of [
+    "setup-pstack",
+    "poteto-mode",
+    "arena",
+    "swarm",
+    "figure-it-out",
+  ]) {
+    await expect(
+      server.client.session.command({
+        sessionID: session.id,
+        name,
+        text: "start",
+      }),
+    ).rejects.toMatchObject({
       message: expect.stringContaining("experimental.todo"),
-    })
+    });
   }
-  expect((await pstackStatus(server, session.id)).run).toBeNull()
-  expect(await server.client.session.context({ sessionID: session.id })).toEqual([])
-}, 60_000)
+  expect((await pstackStatus(server, session.id)).run).toBeNull();
+  expect(
+    await server.client.session.context({ sessionID: session.id }),
+  ).toEqual([]);
+}, 60_000);
 
 test("disabled automations and missing required hosts fail without side effects", async () => {
-  const session = await server.client.session.create({ ...at(server), title: "missing runtime dependencies" })
+  const session = await server.client.session.create({
+    ...at(server),
+    title: "missing runtime dependencies",
+  });
   await promptAndWait(
     server,
     session.id,
     [
-      call("pstack_run", { action: "start", predicate: "the fixture says done" }),
+      call("pstack_run", {
+        action: "start",
+        predicate: "the fixture says done",
+      }),
       call("pstack_run", {
         action: "schedule",
         trigger: { type: "every", every: "1 hour" },
@@ -56,12 +107,14 @@ test("disabled automations and missing required hosts fail without side effects"
         prompt: "REPLY must-not-start",
       }),
     ].join("\n"),
-  )
-  const schedule = (await toolCalls(server, session.id, "pstack_run")).at(-1)!
-  expect(schedule.state.status).toBe("error")
-  const [spawn] = await toolCalls(server, session.id, "pstack_spawn")
-  expect(resultText(spawn!)).toContain("BLOCKED: No remote OpenCode host is configured")
-  const status = await pstackStatus(server, session.id)
-  expect(status.automations).toEqual([])
-  expect(status.workers).toEqual([])
-}, 60_000)
+  );
+  const schedule = (await toolCalls(server, session.id, "pstack_run")).at(-1)!;
+  expect(schedule.state.status).toBe("error");
+  const [spawn] = await toolCalls(server, session.id, "pstack_spawn");
+  expect(resultText(spawn!)).toContain(
+    "BLOCKED: No remote OpenCode host is configured",
+  );
+  const status = await pstackStatus(server, session.id);
+  expect(status.automations).toEqual([]);
+  expect(status.workers).toEqual([]);
+}, 60_000);

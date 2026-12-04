@@ -6,62 +6,90 @@
  * that another source already defines keeps that definition, and the collision is reported instead of overwritten.
  * The Benny pack is never registered.
  */
-import { readdir, readFile } from "node:fs/promises"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
-import { Model, Skill } from "@opencode/plugin"
-import { ConfigAgent } from "@opencode/schema/config/agent"
-import { Schema } from "effect"
-import { parse } from "yaml"
-import { formatRef, type ModelRef } from "./models.js"
-import { type Ctx, isRecord } from "./run-state.js"
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Model, Skill } from "@opencode/plugin";
+import { ConfigAgent } from "@opencode/schema/config/agent";
+import { Schema } from "effect";
+import { parse } from "yaml";
+import { formatRef, type ModelRef } from "./models.js";
+import { type Ctx, isRecord } from "./run-state.js";
 
-export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+export const PACKAGE_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
 
 export interface VendoredAgent {
-  readonly id: string
-  readonly config: ConfigAgent.Info
+  readonly id: string;
+  readonly config: ConfigAgent.Info;
 }
 
-export function parseFrontmatter(text: string): { data: Record<string, unknown>; body: string } {
-  const block = /^\uFEFF?---[ \t]*\r?\n((?:[\s\S]*?\r?\n)?)---[ \t]*(?:\r?\n|$)/.exec(text)
-  if (!block) return { data: {}, body: text }
-  const data: unknown = parse(block[1]!)
-  if (data !== null && !isRecord(data)) throw new Error("Markdown frontmatter must be a YAML mapping")
-  return { data: data ?? {}, body: text.slice(block[0].length) }
+export function parseFrontmatter(text: string): {
+  data: Record<string, unknown>;
+  body: string;
+} {
+  const block =
+    /^\uFEFF?---[ \t]*\r?\n((?:[\s\S]*?\r?\n)?)---[ \t]*(?:\r?\n|$)/.exec(text);
+  if (!block) return { data: {}, body: text };
+  const data: unknown = parse(block[1]!);
+  if (data !== null && !isRecord(data))
+    throw new Error("Markdown frontmatter must be a YAML mapping");
+  return { data: data ?? {}, body: text.slice(block[0].length) };
 }
 
 // OpenCode 2.4.3 also accepts compatibility boolean spellings in either skill field.
 function skillBoolean(value: unknown) {
-  if (typeof value === "boolean") return value
-  const normalized = typeof value === "string" ? value.trim().toLowerCase() : value
-  if (normalized === 1 || ["true", "yes", "on", "1"].some((item) => item === normalized)) return true
-  if (normalized === 0 || ["false", "no", "off", "0"].some((item) => item === normalized)) return false
-  return undefined
+  if (typeof value === "boolean") return value;
+  const normalized =
+    typeof value === "string" ? value.trim().toLowerCase() : value;
+  if (
+    normalized === 1 ||
+    ["true", "yes", "on", "1"].some((item) => item === normalized)
+  )
+    return true;
+  if (
+    normalized === 0 ||
+    ["false", "no", "off", "0"].some((item) => item === normalized)
+  )
+    return false;
+  return undefined;
 }
 
 export async function loadSkills(root = PACKAGE_ROOT): Promise<Skill.Info[]> {
-  const directory = path.join(root, "skills")
-  const entries = await readdir(directory, { withFileTypes: true })
-  const skills: Skill.Info[] = []
+  const directory = path.join(root, "skills");
+  const entries = await readdir(directory, { withFileTypes: true });
+  const skills: Skill.Info[] = [];
   for (const entry of entries
-    .filter((item) => item.isDirectory() && !item.name.startsWith(".") && item.name !== "node_modules")
+    .filter(
+      (item) =>
+        item.isDirectory() &&
+        !item.name.startsWith(".") &&
+        item.name !== "node_modules",
+    )
     .toSorted((a, b) => a.name.localeCompare(b.name))) {
-    const file = path.join(directory, entry.name, "SKILL.md")
-    const source = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error
-    })
-    if (source === undefined) continue
-    const { data, body } = parseFrontmatter(source)
-    const { name, description, metadata } = data
+    const file = path.join(directory, entry.name, "SKILL.md");
+    const source = await readFile(file, "utf8").catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      },
+    );
+    if (source === undefined) continue;
+    const { data, body } = parseFrontmatter(source);
+    const { name, description, metadata } = data;
     if (
       (name !== undefined && typeof name !== "string") ||
       (description !== undefined && typeof description !== "string")
     )
-      throw new Error(`${file}: skill name and description must be strings when present`)
+      throw new Error(
+        `${file}: skill name and description must be strings when present`,
+      );
     const autoinvoke =
-      (isRecord(metadata) ? skillBoolean(metadata["opencode/autoinvoke"]) : undefined) ??
-      (skillBoolean(data["disable-model-invocation"]) ? false : undefined)
+      (isRecord(metadata)
+        ? skillBoolean(metadata["opencode/autoinvoke"])
+        : undefined) ??
+      (skillBoolean(data["disable-model-invocation"]) ? false : undefined);
     skills.push({
       id: Skill.ID.make(entry.name),
       name: Skill.Name.make(name ?? entry.name),
@@ -69,26 +97,29 @@ export async function loadSkills(root = PACKAGE_ROOT): Promise<Skill.Info[]> {
       ...(autoinvoke === undefined ? {} : { autoinvoke }),
       path: Skill.Info.fields.path.make(file),
       content: body,
-    })
+    });
   }
-  return skills
+  return skills;
 }
 
-const decodeAgent = Schema.decodeUnknownSync(ConfigAgent.Info)
+const decodeAgent = Schema.decodeUnknownSync(ConfigAgent.Info);
 
-export async function loadAgents(root = PACKAGE_ROOT): Promise<VendoredAgent[]> {
-  const directory = path.join(root, "agents")
-  const entries = await readdir(directory, { withFileTypes: true })
-  const agents: VendoredAgent[] = []
+export async function loadAgents(
+  root = PACKAGE_ROOT,
+): Promise<VendoredAgent[]> {
+  const directory = path.join(root, "agents");
+  const entries = await readdir(directory, { withFileTypes: true });
+  const agents: VendoredAgent[] = [];
   for (const entry of entries
     .filter((item) => item.isFile() && item.name.endsWith(".md"))
     .toSorted((a, b) => a.name.localeCompare(b.name))) {
-    const file = path.join(directory, entry.name)
-    const { data, body } = parseFrontmatter(await readFile(file, "utf8"))
-    const id = typeof data.name === "string" ? data.name : path.basename(file, ".md")
-    agents.push({ id, config: decodeAgent({ ...data, system: body.trim() }) })
+    const file = path.join(directory, entry.name);
+    const { data, body } = parseFrontmatter(await readFile(file, "utf8"));
+    const id =
+      typeof data.name === "string" ? data.name : path.basename(file, ".md");
+    agents.push({ id, config: decodeAgent({ ...data, system: body.trim() }) });
   }
-  return agents
+  return agents;
 }
 
 /**
@@ -99,11 +130,11 @@ export async function loadAgents(root = PACKAGE_ROOT): Promise<VendoredAgent[]> 
 export function registerSkills(ctx: Ctx, skills: readonly Skill.Info[]) {
   return ctx.skill.transform((editor) => {
     for (const skill of skills) {
-      const existing = editor.get(skill.id)
-      if (existing && existing.path !== skill.path) continue
-      editor.add(skill)
+      const existing = editor.get(skill.id);
+      if (existing && existing.path !== skill.path) continue;
+      editor.add(skill);
     }
-  })
+  });
 }
 
 /**
@@ -117,113 +148,149 @@ export function registerAgents(
 ) {
   return ctx.agent.transform((editor) => {
     for (const agent of agents) {
-      const { disabled, permissions, model, request, ...settings } = agent.config
-      if (disabled || editor.get(agent.id)) continue
+      const { disabled, permissions, model, request, ...settings } =
+        agent.config;
+      if (disabled || editor.get(agent.id)) continue;
       const selected =
         modelFor(agent) ??
         (model && {
           providerID: model.providerID,
           id: model.model,
           ...(model.variant === undefined ? {} : { variant: model.variant }),
-        })
+        });
       editor.update(agent.id, (info) => {
-        Object.assign(info, settings)
-        if (selected) info.model = Model.Ref.parse(formatRef(selected))
+        Object.assign(info, settings);
+        if (selected) info.model = Model.Ref.parse(formatRef(selected));
         if (request) {
-          Object.assign(info.request.headers, request.headers)
-          Object.assign(info.request.body, request.body)
+          Object.assign(info.request.headers, request.headers);
+          Object.assign(info.request.body, request.body);
         }
-        if (permissions) info.permissions.push(...permissions)
-      })
+        if (permissions) info.permissions.push(...permissions);
+      });
     }
-  })
+  });
 }
 
 export interface CommandSpec {
-  readonly name: string
-  readonly description?: string
-  readonly execute: (input: CommandInput) => Promise<void>
+  readonly name: string;
+  readonly description?: string;
+  readonly execute: (input: CommandInput) => Promise<void>;
 }
 
 export type CommandInput = Parameters<
   Parameters<Parameters<Ctx["command"]["transform"]>[0]>[0]["add"]
 >[0]["execute"] extends (input: infer I) => Promise<void>
   ? I
-  : never
+  : never;
 
 /**
  * Registers commands, skipping a name another source already uses. `existing` comes from `ctx.command.list()`; the
  * command editor cannot read entries, so a source registered later wins the same way it does for skills.
  */
-export async function registerCommands(ctx: Ctx, specs: readonly CommandSpec[], existing: ReadonlySet<string>) {
-  const owned = specs.filter((spec) => !existing.has(spec.name))
+export async function registerCommands(
+  ctx: Ctx,
+  specs: readonly CommandSpec[],
+  existing: ReadonlySet<string>,
+) {
+  const owned = specs.filter((spec) => !existing.has(spec.name));
   await ctx.command.transform((editor) => {
     for (const spec of owned)
       editor.add({
         name: spec.name,
         ...(spec.description ? { description: spec.description } : {}),
         execute: spec.execute,
-      })
-  })
-  return owned
+      });
+  });
+  return owned;
 }
 
 export interface Collisions {
-  readonly skills: readonly string[]
-  readonly agents: readonly string[]
-  readonly commands: readonly string[]
+  readonly skills: readonly string[];
+  readonly agents: readonly string[];
+  readonly commands: readonly string[];
 }
 
 export async function findCollisions(
   ctx: Ctx,
   vendored: {
-    readonly skills: readonly Skill.Info[]
-    readonly agents: readonly VendoredAgent[]
-    readonly commands: readonly CommandSpec[]
+    readonly skills: readonly Skill.Info[];
+    readonly agents: readonly VendoredAgent[];
+    readonly commands: readonly CommandSpec[];
   },
   directory?: string,
 ): Promise<Collisions> {
-  const at = directory ? { location: { directory } } : undefined
-  const [skills, agents, commands] = await Promise.all([ctx.skill.list(at), ctx.agent.list(at), ctx.command.list(at)])
-  const skillPaths = new Map(skills.data.map((skill) => [skill.id, skill.path]))
-  const agentSystems = new Map(agents.data.map((agent) => [agent.id, agent.system]))
-  const commandDescriptions = new Map(commands.data.map((command) => [command.name, command.description]))
+  const at = directory ? { location: { directory } } : undefined;
+  const [skills, agents, commands] = await Promise.all([
+    ctx.skill.list(at),
+    ctx.agent.list(at),
+    ctx.command.list(at),
+  ]);
+  const skillPaths = new Map(
+    skills.data.map((skill) => [skill.id, skill.path]),
+  );
+  const agentSystems = new Map(
+    agents.data.map((agent) => [agent.id, agent.system]),
+  );
+  const commandDescriptions = new Map(
+    commands.data.map((command) => [command.name, command.description]),
+  );
   return {
     skills: vendored.skills
-      .filter((skill) => skillPaths.has(skill.id) && skillPaths.get(skill.id) !== skill.path)
+      .filter(
+        (skill) =>
+          skillPaths.has(skill.id) && skillPaths.get(skill.id) !== skill.path,
+      )
       .map((skill) => skill.id),
     agents: vendored.agents
-      .filter((agent) => agentSystems.has(agent.id) && agentSystems.get(agent.id) !== agent.config.system)
+      .filter(
+        (agent) =>
+          agentSystems.has(agent.id) &&
+          agentSystems.get(agent.id) !== agent.config.system,
+      )
       .map((agent) => agent.id),
     commands: vendored.commands
       .filter(
         (command) =>
-          commandDescriptions.has(command.name) && commandDescriptions.get(command.name) !== command.description,
+          commandDescriptions.has(command.name) &&
+          commandDescriptions.get(command.name) !== command.description,
       )
       .map((command) => command.name),
-  }
+  };
 }
 
 export const describeCollisions = (collisions: Collisions) => [
   ...(collisions.skills.length > 0
-    ? [`Skills whose active definition comes from another source: ${collisions.skills.join(", ")}`]
+    ? [
+        `Skills whose active definition comes from another source: ${collisions.skills.join(", ")}`,
+      ]
     : []),
   ...(collisions.agents.length > 0
-    ? [`Agents with a system prompt from another source: ${collisions.agents.join(", ")}`]
+    ? [
+        `Agents with a system prompt from another source: ${collisions.agents.join(", ")}`,
+      ]
     : []),
   ...(collisions.commands.length > 0
-    ? [`Commands whose active definition comes from another source: ${collisions.commands.join(", ")}`]
+    ? [
+        `Commands whose active definition comes from another source: ${collisions.commands.join(", ")}`,
+      ]
     : []),
-]
+];
 
 export class SkillUnavailableError extends Error {}
 
 export async function assertSkill(ctx: Ctx, sessionID: string, id: string) {
-  const session = await ctx.session.get({ sessionID })
-  const { data } = await ctx.skill.list({ location: session.location })
+  const session = await ctx.session.get({ sessionID });
+  const { data } = await ctx.skill.list({ location: session.location });
   if (!data.some((skill) => skill.id === id))
-    throw new SkillUnavailableError(`Skill "${id}" is not available at this session's location.`)
-  await ctx.permission.assert({ sessionID, action: "skill", resources: [id], save: [id] })
+    throw new SkillUnavailableError(
+      `Skill "${id}" is not available at this session's location.`,
+    );
+  await ctx.permission.assert({
+    sessionID,
+    action: "skill",
+    resources: [id],
+    save: [id],
+  });
 }
 
 // OpenCode 2.4.3 reports a deny or a rejection with feedback as a Tool.Error around these, and a plain rejection as is.
@@ -231,24 +298,36 @@ const PERMISSION_OUTCOMES: ReadonlySet<string> = new Set([
   "Permission.BlockedError",
   "Permission.CorrectedError",
   "Permission.DeclinedError",
-])
+]);
 const tagOf = (value: unknown) =>
-  typeof value === "object" && value !== null && "_tag" in value && typeof value._tag === "string"
+  typeof value === "object" &&
+  value !== null &&
+  "_tag" in value &&
+  typeof value._tag === "string"
     ? value._tag
-    : undefined
+    : undefined;
 
 export function skillRefused(error: unknown) {
-  if (error instanceof SkillUnavailableError) return true
-  const cause = typeof error === "object" && error !== null && "error" in error ? error.error : undefined
-  return [tagOf(error), tagOf(cause)].some((tag) => tag !== undefined && PERMISSION_OUTCOMES.has(tag))
+  if (error instanceof SkillUnavailableError) return true;
+  const cause =
+    typeof error === "object" && error !== null && "error" in error
+      ? error.error
+      : undefined;
+  return [tagOf(error), tagOf(cause)].some(
+    (tag) => tag !== undefined && PERMISSION_OUTCOMES.has(tag),
+  );
 }
 
 /** Existing mention offsets are only valid for the original prompt text. Retain the attachments themselves. */
 export function withPromptText(
   prompt: CommandInput["prompt"],
   text: string,
-): Pick<Parameters<Ctx["session"]["prompt"]>[0], "text" | "files" | "agents" | "skills"> {
-  const keepMention = <T>(mention: T | undefined) => (prompt.text === text && mention !== undefined ? { mention } : {})
+): Pick<
+  Parameters<Ctx["session"]["prompt"]>[0],
+  "text" | "files" | "agents" | "skills"
+> {
+  const keepMention = <T>(mention: T | undefined) =>
+    prompt.text === text && mention !== undefined ? { mention } : {};
   return {
     text,
     files: prompt.files?.map(({ uri, source, name, description, mention }) => ({
@@ -258,44 +337,60 @@ export function withPromptText(
       ...(description === undefined ? {} : { description }),
       ...keepMention(mention),
     })),
-    agents: prompt.agents?.map(({ name, mention }) => ({ name, ...keepMention(mention) })),
-    skills: prompt.skills?.map(({ id, mention }) => ({ id, ...keepMention(mention) })),
-  }
+    agents: prompt.agents?.map(({ name, mention }) => ({
+      name,
+      ...keepMention(mention),
+    })),
+    skills: prompt.skills?.map(({ id, mention }) => ({
+      id,
+      ...keepMention(mention),
+    })),
+  };
 }
 
 export interface CommandFile {
-  readonly name: string
-  readonly skill: string
+  readonly name: string;
+  readonly skill: string;
 }
 
-export async function loadCommandFiles(root = PACKAGE_ROOT): Promise<CommandFile[]> {
-  const directory = path.join(root, "commands")
-  const files: CommandFile[] = []
+export async function loadCommandFiles(
+  root = PACKAGE_ROOT,
+): Promise<CommandFile[]> {
+  const directory = path.join(root, "commands");
+  const files: CommandFile[] = [];
   for (const entry of (await readdir(directory, { withFileTypes: true }))
     .filter((item) => item.isFile() && item.name.endsWith(".md"))
     .toSorted((a, b) => a.name.localeCompare(b.name))) {
-    const file = path.join(directory, entry.name)
-    const { data } = parseFrontmatter(await readFile(file, "utf8"))
-    if (typeof data.skill !== "string") throw new Error(`${file}: a command file names its skill`)
-    files.push({ name: path.basename(entry.name, ".md"), skill: data.skill })
+    const file = path.join(directory, entry.name);
+    const { data } = parseFrontmatter(await readFile(file, "utf8"));
+    if (typeof data.skill !== "string")
+      throw new Error(`${file}: a command file names its skill`);
+    files.push({ name: path.basename(entry.name, ".md"), skill: data.skill });
   }
-  return files
+  return files;
 }
 
 export function skillCommand(ctx: Ctx, skill: Skill.Info): CommandSpec {
   return {
     name: skill.id,
-    ...(skill.description ? { description: skill.description.split("\n")[0]!.slice(0, 160) } : {}),
+    ...(skill.description
+      ? { description: skill.description.split("\n")[0]!.slice(0, 160) }
+      : {}),
     execute: async (input) => {
-      await assertSkill(ctx, input.sessionID, skill.id)
-      const prompt = withPromptText(input.prompt, input.prompt.text.trim() === "" ? `/${skill.id}` : input.prompt.text)
-      const skills = prompt.skills ?? []
+      await assertSkill(ctx, input.sessionID, skill.id);
+      const prompt = withPromptText(
+        input.prompt,
+        input.prompt.text.trim() === "" ? `/${skill.id}` : input.prompt.text,
+      );
+      const skills = prompt.skills ?? [];
       await ctx.session.prompt({
         ...prompt,
         sessionID: input.sessionID,
-        skills: skills.some((attachment) => attachment.id === skill.id) ? skills : [...skills, { id: skill.id }],
+        skills: skills.some((attachment) => attachment.id === skill.id)
+          ? skills
+          : [...skills, { id: skill.id }],
         delivery: input.delivery,
-      })
+      });
     },
-  }
+  };
 }

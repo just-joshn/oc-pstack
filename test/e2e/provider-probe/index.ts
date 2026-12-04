@@ -1,10 +1,16 @@
-import { appendFile } from "node:fs/promises"
-import { Plugin } from "@opencode/plugin"
-import { formatRef } from "../../../plugins/pstack/src/models.js"
+import { appendFile } from "node:fs/promises";
+import { Plugin } from "@opencode/plugin";
+import { formatRef } from "../../../plugins/pstack/src/models.js";
 
 export type ProviderWire =
-  | { kind: "request"; ref: string; model?: string; effort?: string; speed?: string }
-  | { kind: "response"; ref: string; status: number; speeds: string[] }
+  | {
+      kind: "request";
+      ref: string;
+      model?: string;
+      effort?: string;
+      speed?: string;
+    }
+  | { kind: "response"; ref: string; status: number; speeds: string[] };
 
 function speeds(payload: string): string[] {
   const events = payload.startsWith("{")
@@ -12,63 +18,69 @@ function speeds(payload: string): string[] {
     : payload
         .split(/\r?\n/)
         .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trim())
+        .map((line) => line.slice(5).trim());
   return [
     ...new Set(
       events.flatMap((line) => {
-        if (!line.startsWith("{")) return []
-        const frame = JSON.parse(line)
-        const speed = frame.usage?.speed ?? frame.message?.usage?.speed
-        return speed === "fast" || speed === "standard" ? [speed] : []
+        if (!line.startsWith("{")) return [];
+        const frame = JSON.parse(line);
+        const speed = frame.usage?.speed ?? frame.message?.usage?.speed;
+        return speed === "fast" || speed === "standard" ? [speed] : [];
       }),
     ),
-  ]
+  ];
 }
 
 export default Plugin.define({
   id: "oc-pstack-provider-probe",
   async setup(ctx) {
-    const file = process.env.OC_PSTACK_E2E_PROVIDER_WIRE
-    if (!file) throw new Error("Provider probe is missing its private wire log path.")
-    const save = (entry: ProviderWire) => appendFile(file, `${JSON.stringify(entry)}\n`)
+    const file = process.env.OC_PSTACK_E2E_PROVIDER_WIRE;
+    if (!file)
+      throw new Error("Provider probe is missing its private wire log path.");
+    const save = (entry: ProviderWire) =>
+      appendFile(file, `${JSON.stringify(entry)}\n`);
     const generation = await ctx.session.hook("generate", (event) => {
-      for (const name of Object.keys(event.tools)) delete event.tools[name]
-      event.options.maxTokens = 2_048
-    })
+      for (const name of Object.keys(event.tools)) delete event.tools[name];
+      event.options.maxTokens = 2_048;
+    });
     const request = await ctx.session.hook("http.request", async (event) => {
-      if (event.kind !== "generate") return
+      if (event.kind !== "generate") return;
       const body = (await event.request.clone().json()) as {
-        model?: string
-        speed?: string
-        output_config?: { effort?: string }
-        generationConfig?: { thinkingConfig?: { thinkingLevel?: string } }
-      }
-      const pathname = new URL(event.request.url).pathname
-      const model = body.model ?? /\/models\/([^/:]+):/.exec(pathname)?.[1]
-      const effort = body.output_config?.effort ?? body.generationConfig?.thinkingConfig?.thinkingLevel?.toLowerCase()
+        model?: string;
+        speed?: string;
+        output_config?: { effort?: string };
+        generationConfig?: { thinkingConfig?: { thinkingLevel?: string } };
+      };
+      const pathname = new URL(event.request.url).pathname;
+      const model = body.model ?? /\/models\/([^/:]+):/.exec(pathname)?.[1];
+      const effort =
+        body.output_config?.effort ??
+        body.generationConfig?.thinkingConfig?.thinkingLevel?.toLowerCase();
       await save({
         kind: "request",
         ref: formatRef(event.model),
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
         ...(body.speed === undefined ? {} : { speed: body.speed }),
-      })
-    })
+      });
+    });
     const response = await ctx.session.hook("http.response", async (event) => {
-      if (event.kind !== "generate") return
-      const { status, ok } = event.response
+      if (event.kind !== "generate") return;
+      const { status, ok } = event.response;
       await save({
         kind: "response",
         ref: formatRef(event.model),
         status,
         speeds:
-          ok && event.model.providerID === "anthropic" ? speeds((await event.response.clone().text()).trim()) : [],
-      })
-    })
+          ok && event.model.providerID === "anthropic"
+            ? speeds((await event.response.clone().text()).trim())
+            : [],
+      });
+    });
     return async () => {
-      await generation.dispose()
-      await request.dispose()
-      await response.dispose()
-    }
+      await generation.dispose();
+      await request.dispose();
+      await response.dispose();
+    };
   },
-})
+});

@@ -3,18 +3,18 @@
  * It is a canonical path: on macOS `os.tmpdir()` sits behind the `/var` symlink, and the statechart launcher test
  * builds a relative symlink that only resolves from the canonical folder.
  */
-import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import path from "node:path"
+import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-const ROOT = path.resolve(import.meta.dir, "..")
+const ROOT = path.resolve(import.meta.dir, "..");
 
 interface Suite {
-  readonly name: string
-  readonly source: string
-  readonly cwd: string
-  readonly install: readonly string[]
-  readonly test: readonly string[]
+  readonly name: string;
+  readonly source: string;
+  readonly cwd: string;
+  readonly install: readonly string[];
+  readonly test: readonly string[];
 }
 
 const SUITES: readonly Suite[] = [
@@ -32,43 +32,55 @@ const SUITES: readonly Suite[] = [
     source: "plugins/pstack/skills/statechart",
     cwd: "scripts",
     install: ["bun", "install"],
-    test: ["node", "--disable-warning=ExperimentalWarning", "--test", "test/*.test.ts"],
+    test: [
+      "node",
+      "--disable-warning=ExperimentalWarning",
+      "--test",
+      "test/*.test.ts",
+    ],
   },
-]
+];
 
-const exec = (command: readonly string[], cwd: string, env: Record<string, string | undefined>) =>
-  Bun.spawn([...command], { cwd, env, stdout: "inherit", stderr: "inherit" }).exited
+const exec = (
+  command: readonly string[],
+  cwd: string,
+  env: Record<string, string | undefined>,
+) =>
+  Bun.spawn([...command], { cwd, env, stdout: "inherit", stderr: "inherit" })
+    .exited;
 
 async function main() {
-  const temp = await realpath(tmpdir())
-  const results: Array<{ name: string; code: number }> = []
+  const temp = await realpath(tmpdir());
+  const results: Array<{ name: string; code: number }> = [];
   for (const suite of SUITES) {
-    const work = await mkdtemp(path.join(temp, `oc-pstack-${suite.name}-`))
-    const copy = path.join(work, "suite")
-    const tmp = path.join(work, "tmp")
-    const env = { ...process.env, TMPDIR: tmp }
+    const work = await mkdtemp(path.join(temp, `oc-pstack-${suite.name}-`));
+    const copy = path.join(work, "suite");
+    const tmp = path.join(work, "tmp");
+    const env = { ...process.env, TMPDIR: tmp };
     try {
-      await mkdir(tmp)
+      await mkdir(tmp);
       await cp(path.join(ROOT, suite.source), copy, {
         recursive: true,
         filter: (source) => !source.split(path.sep).includes("node_modules"),
-      })
-      const cwd = path.join(copy, suite.cwd)
-      console.log(`\n== ${suite.name}: ${suite.install.join(" ")}`)
-      let code = await exec(suite.install, cwd, env)
+      });
+      const cwd = path.join(copy, suite.cwd);
+      console.log(`\n== ${suite.name}: ${suite.install.join(" ")}`);
+      let code = await exec(suite.install, cwd, env);
       if (code === 0) {
-        console.log(`\n== ${suite.name}: ${suite.test.join(" ")}`)
-        code = await exec(suite.test, cwd, env)
+        console.log(`\n== ${suite.name}: ${suite.test.join(" ")}`);
+        code = await exec(suite.test, cwd, env);
       }
-      results.push({ name: suite.name, code })
+      results.push({ name: suite.name, code });
     } finally {
-      await rm(work, { recursive: true, force: true })
+      await rm(work, { recursive: true, force: true });
     }
   }
-  console.log("")
+  console.log("");
   for (const result of results)
-    console.log(`${result.code === 0 ? "pass" : "FAIL"} ${result.name} (exit ${result.code})`)
-  process.exit(results.every((result) => result.code === 0) ? 0 : 1)
+    console.log(
+      `${result.code === 0 ? "pass" : "FAIL"} ${result.name} (exit ${result.code})`,
+    );
+  process.exit(results.every((result) => result.code === 0) ? 0 : 1);
 }
 
-if (import.meta.main) await main()
+if (import.meta.main) await main();

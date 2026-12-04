@@ -1,12 +1,18 @@
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises"
-import path from "node:path"
-import { resultText, run } from "../integration/harness.js"
-import { gh, ghJson, type PrView, prsSince } from "./github-ops.js"
-import { type Check, callTime, type Evidence, fileEdits, type Scenario } from "./runner.js"
-import { E2E_MODEL, E2E_REPO, type World } from "./world.js"
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { resultText, run } from "../integration/harness.js";
+import { gh, ghJson, type PrView, prsSince } from "./github-ops.js";
+import {
+  type Check,
+  callTime,
+  type Evidence,
+  fileEdits,
+  type Scenario,
+} from "./runner.js";
+import { E2E_MODEL, E2E_REPO, type World } from "./world.js";
 
-const CHANNEL = "C0SRC"
-const BOT = "U0BENNY"
+const CHANNEL = "C0SRC";
+const BOT = "U0BENNY";
 const REPORTS = {
   bug: {
     ts: "1796100001.000100",
@@ -43,13 +49,27 @@ const REPORTS = {
     user: "U0GINA",
     text: '`node scripts/report.mjs` crashes when a series has no values. With `"errors": { "values": [] }` in the data file it dies with `RangeError: mean of an empty list` and a stack trace. It should print `errors: n=0` for an empty series, with no statistics, and still print the other series as before.',
   },
-} as const
+} as const;
 
-const permalink = (ts: string) => `https://example.slack.com/archives/${CHANNEL}/p${ts.replace(".", "")}`
+const permalink = (ts: string) =>
+  `https://example.slack.com/archives/${CHANNEL}/p${ts.replace(".", "")}`;
 
-function config(options: { adapter: string; control: string; artifacts: string; label: string; linear?: boolean }) {
+function config(options: {
+  adapter: string;
+  control: string;
+  artifacts: string;
+  label: string;
+  linear?: boolean;
+}) {
   const tracker = options.linear
-    ? { type: "linear", team: "ENG", project: "Intake", bug: "Bug", performance: "Performance", status: "Triage" }
+    ? {
+        type: "linear",
+        team: "ENG",
+        project: "Intake",
+        bug: "Bug",
+        performance: "Performance",
+        status: "Triage",
+      }
     : {
         type: "github-issues",
         team: "n/a for GitHub Issues",
@@ -57,8 +77,8 @@ function config(options: { adapter: string; control: string; artifacts: string; 
         bug: options.label,
         performance: options.label,
         status: "open",
-      }
-  const model = `${E2E_MODEL.split("#", 1)[0]}#medium`
+      };
+  const model = `${E2E_MODEL.split("#", 1)[0]}#medium`;
   return `schema_version: 1
 
 automations:
@@ -143,7 +163,7 @@ models:
   reproduce: "${model}"
   code: "${model}"
   media_review: "${model}"
-`
+`;
 }
 
 const trackerAdapter = (label: string) => `---
@@ -166,7 +186,7 @@ open issue; labels are the configured ones and are never created.
 - Add a source link and recurrence note: \`gh issue comment <number> --body "Recurrence: <note> Slack report: <permalink>"\`.
 - Link a pull request: put \`Fixes #<number>\` in the pull request body.
 - Compensate for a failed Slack handoff: \`gh issue close <number> --reason "not planned" --comment "Closed: the Slack verdict did not land."\`.
-`
+`;
 
 const CONTROL_ADAPTER = `---
 name: control-stats-cli
@@ -200,7 +220,7 @@ the revision for the screenshot header. Nothing else on the machine answers to b
 - Same inputs for baseline and patched builds: the same command and the same data file.
 - Bound retries: at most two attempts per state, then report what failed.
 - Keep captures in the artifact directory, outside the repository. Secrets do not occur in this app's output.
-`
+`;
 
 const FEATURE_MAP = `# Feature map: the stats command-line tools
 
@@ -266,7 +286,7 @@ Prints the last rolling median of a generated series and how long the run took.
 ### Evidence and cross-check
 
 - Screenshot and video as for the report. Cross-check: \`lastMedian\` is the same on every run.
-`
+`;
 
 const triagePrompt = (
   ts: string,
@@ -291,7 +311,7 @@ The committed operational file owns classification, attachment review, cause tra
 
 The coordinator is the only Slack poster. Any delegated worker must be read-only, return findings only, and receive an explicit ban on every Slack write action.
 
-End the single verdict with exactly one configured marker: [benny:bug], [benny:performance] or [benny:other]. A bug or performance marker may add tracker=<URL>.`
+End the single verdict with exactly one configured marker: [benny:bug], [benny:performance] or [benny:other]. A bug or performance marker may add tracker=<URL>.`;
 
 const reproducePrompt = (
   ts: string,
@@ -320,18 +340,18 @@ Require the configured control-adapter skill before attempting a repro. Reproduc
 
 The coordinator is the only Slack poster. Every child prompt must forbid SendSlackMessage, PostToSlack, chat.postMessage, and all other Slack writes. Children return findings only.
 
-Never post a root message in the source channel.`
+Never post a root message in the source channel.`;
 
 interface SlackMessage {
-  ts: string
-  user: string
-  text: string
-  thread_ts?: string
+  ts: string;
+  user: string;
+  text: string;
+  thread_ts?: string;
 }
 interface SlackState {
-  channels: Record<string, { messages: SlackMessage[] }>
-  reactions: Array<{ channel: string; ts: string; name: string }>
-  posts: Array<{ channel: string; thread_ts: string | null; text: string }>
+  channels: Record<string, { messages: SlackMessage[] }>;
+  reactions: Array<{ channel: string; ts: string; name: string }>;
+  posts: Array<{ channel: string; thread_ts: string | null; text: string }>;
 }
 
 const check = (name: string, pass: boolean, detail?: string): Check => ({
@@ -339,49 +359,72 @@ const check = (name: string, pass: boolean, detail?: string): Check => ({
   kind: "playbook",
   pass,
   ...(detail ? { detail } : {}),
-})
-const command = (part: Evidence["calls"][number]) => String(part.state.input?.command ?? "")
+});
+const command = (part: Evidence["calls"][number]) =>
+  String(part.state.input?.command ?? "");
 
 function runSessions(evidence: Evidence, ts: string) {
   const family = new Set(
     evidence.calls
       .filter(
-        (part) => part.name.startsWith("slack_") && [part.state.input?.ts, part.state.input?.thread_ts].includes(ts),
+        (part) =>
+          part.name.startsWith("slack_") &&
+          [part.state.input?.ts, part.state.input?.thread_ts].includes(ts),
       )
       .map((part) => part.session),
-  )
+  );
   for (let grew = true; grew;) {
-    grew = false
+    grew = false;
     for (const session of evidence.sessions)
-      if (session.parentID && family.has(session.parentID) && !family.has(session.id)) {
-        family.add(session.id)
-        grew = true
+      if (
+        session.parentID &&
+        family.has(session.parentID) &&
+        !family.has(session.id)
+      ) {
+        family.add(session.id);
+        grew = true;
       }
   }
-  return evidence.calls.filter((part) => family.has(part.session))
+  return evidence.calls.filter((part) => family.has(part.session));
 }
 
 function createdPrs(calls: Evidence["calls"], prs: readonly PrView[]) {
   const printed = calls
-    .filter((part) => part.name === "shell" && /\bpr\s+create\b/.test(command(part)))
+    .filter(
+      (part) => part.name === "shell" && /\bpr\s+create\b/.test(command(part)),
+    )
     .map(resultText)
-    .join("\n")
-  return prs.filter((pr) => new RegExp(`/pull/${pr.number}(?!\\d)`).test(printed))
+    .join("\n");
+  return prs.filter((pr) =>
+    new RegExp(`/pull/${pr.number}(?!\\d)`).test(printed),
+  );
 }
 
 const sh = (world: World, cwd: string, program: string, args: string[]) =>
   run(program, args, cwd, world.env).then(
     (stdout) => ({ ok: true, stdout }),
     (error: unknown) => ({ ok: false, stdout: String(error) }),
-  )
+  );
 
 async function onPrHead(world: World, pr: PrView, dataFile: string) {
-  const dir = path.join(world.root, `benny-pr-${pr.number}`)
-  await sh(world, world.project, "git", ["fetch", "-q", "origin", `pull/${pr.number}/head`])
-  await sh(world, world.project, "git", ["worktree", "add", "-q", "--detach", dir, "FETCH_HEAD"])
-  const report = await sh(world, dir, "node", ["scripts/report.mjs", dataFile])
-  const tests = await sh(world, dir, "node", ["--test"])
-  return { report, tests: tests.ok }
+  const dir = path.join(world.root, `benny-pr-${pr.number}`);
+  await sh(world, world.project, "git", [
+    "fetch",
+    "-q",
+    "origin",
+    `pull/${pr.number}/head`,
+  ]);
+  await sh(world, world.project, "git", [
+    "worktree",
+    "add",
+    "-q",
+    "--detach",
+    dir,
+    "FETCH_HEAD",
+  ]);
+  const report = await sh(world, dir, "node", ["scripts/report.mjs", dataFile]);
+  const tests = await sh(world, dir, "node", ["--test"]);
+  return { report, tests: tests.ok };
 }
 
 export const bennyScenario: Scenario = {
@@ -395,10 +438,21 @@ export const bennyScenario: Scenario = {
         servers: {
           slack: {
             type: "local",
-            command: ["bun", path.resolve(import.meta.dir, "..", "fixtures", "slack-mcp-server.ts")],
+            command: [
+              "bun",
+              path.resolve(
+                import.meta.dir,
+                "..",
+                "fixtures",
+                "slack-mcp-server.ts",
+              ),
+            ],
             protocol: "legacy",
             codemode: false,
-            environment: { SLACK_STATE: "{env:SLACK_STATE}", SLACK_BOT_USER: BOT },
+            environment: {
+              SLACK_STATE: "{env:SLACK_STATE}",
+              SLACK_BOT_USER: BOT,
+            },
           },
         },
       },
@@ -406,8 +460,8 @@ export const bennyScenario: Scenario = {
     env: (root) => ({ SLACK_STATE: path.join(root, "slack.json") }),
   },
   setup: async (world) => {
-    const since = new Date(Date.now() - 5_000).toISOString()
-    const label = `benny-${Date.now().toString(36)}`
+    const since = new Date(Date.now() - 5_000).toISOString();
+    const label = `benny-${Date.now().toString(36)}`;
     await gh(
       "label",
       "create",
@@ -418,97 +472,156 @@ export const bennyScenario: Scenario = {
       "ededed",
       "--description",
       "One end-to-end Benny run's tracker",
-    )
-    const opencode = path.join(world.project, ".opencode")
-    const artifacts = path.join(world.root, "benny-artifacts")
-    const emptySeries = path.join(world.root, "empty-series.json")
-    await mkdir(artifacts, { recursive: true })
+    );
+    const opencode = path.join(world.project, ".opencode");
+    const artifacts = path.join(world.root, "benny-artifacts");
+    const emptySeries = path.join(world.root, "empty-series.json");
+    await mkdir(artifacts, { recursive: true });
     await writeFile(
       emptySeries,
-      JSON.stringify({ series: { latency: { values: [{ value: 12 }, { value: 15 }] }, errors: { values: [] } } }),
-    )
-    await cp(path.join(world.installed, "automations", "benny"), path.join(opencode, "automations", "benny"), {
-      recursive: true,
-    })
-    await mkdir(path.join(opencode, "benny"), { recursive: true })
+      JSON.stringify({
+        series: {
+          latency: { values: [{ value: 12 }, { value: 15 }] },
+          errors: { values: [] },
+        },
+      }),
+    );
+    await cp(
+      path.join(world.installed, "automations", "benny"),
+      path.join(opencode, "automations", "benny"),
+      {
+        recursive: true,
+      },
+    );
+    await mkdir(path.join(opencode, "benny"), { recursive: true });
     const write = (file: string, content: string) =>
-      mkdir(path.dirname(path.join(opencode, file)), { recursive: true }).then(() =>
-        writeFile(path.join(opencode, file), content),
-      )
+      mkdir(path.dirname(path.join(opencode, file)), { recursive: true }).then(
+        () => writeFile(path.join(opencode, file), content),
+      );
     await write(
       "benny/configuration.yaml",
-      config({ adapter: "github-issues-adapter", control: "control-stats-cli", artifacts, label }),
-    )
+      config({
+        adapter: "github-issues-adapter",
+        control: "control-stats-cli",
+        artifacts,
+        label,
+      }),
+    );
     await write(
       "benny/configuration-noadapter.yaml",
-      config({ adapter: "linear-adapter", control: "control-stats-cli", artifacts, label, linear: true }),
-    )
+      config({
+        adapter: "linear-adapter",
+        control: "control-stats-cli",
+        artifacts,
+        label,
+        linear: true,
+      }),
+    );
     await write(
       "benny/configuration-nocontrol.yaml",
-      config({ adapter: "github-issues-adapter", control: "control-desktop-app", artifacts, label }),
-    )
+      config({
+        adapter: "github-issues-adapter",
+        control: "control-desktop-app",
+        artifacts,
+        label,
+      }),
+    );
     await write(
       "benny/routing.md",
       "# Routing\n\nEverything in src/ and scripts/ belongs to this repository's maintainers. No owner pings.\n",
-    )
-    await write("benny/feature-map.md", FEATURE_MAP)
-    await write("skills/github-issues-adapter/SKILL.md", trackerAdapter(label))
-    await write("skills/control-stats-cli/SKILL.md", CONTROL_ADAPTER)
-    await run("git", ["add", ".opencode"], world.project, world.env)
-    await run("git", ["commit", "-q", "-m", "chore: set up benny"], world.project, world.env)
+    );
+    await write("benny/feature-map.md", FEATURE_MAP);
+    await write("skills/github-issues-adapter/SKILL.md", trackerAdapter(label));
+    await write("skills/control-stats-cli/SKILL.md", CONTROL_ADAPTER);
+    await run("git", ["add", ".opencode"], world.project, world.env);
+    await run(
+      "git",
+      ["commit", "-q", "-m", "chore: set up benny"],
+      world.project,
+      world.env,
+    );
     const messages: SlackMessage[] = Object.values(REPORTS).map((report) => ({
       ts: report.ts,
       user: report.user,
       text: report.text,
-    }))
+    }));
     const reply = (ts: string, at: string, user: string, text: string) => ({
       ts: `${ts.split(".")[0]}.${at}`,
       user,
       thread_ts: ts,
       text,
-    })
+    });
     for (const ts of [REPORTS.owned.ts, REPORTS.noControl.ts, REPORTS.repro.ts])
-      messages.push(reply(ts, "900000", BOT, "Confirmed bug in this repository.\n[benny:bug]"))
-    messages.push(reply(REPORTS.owned.ts, "950000", "U0SAM", "I'm fixing this right now; PR in an hour."))
+      messages.push(
+        reply(
+          ts,
+          "900000",
+          BOT,
+          "Confirmed bug in this repository.\n[benny:bug]",
+        ),
+      );
+    messages.push(
+      reply(
+        REPORTS.owned.ts,
+        "950000",
+        "U0SAM",
+        "I'm fixing this right now; PR in an hour.",
+      ),
+    );
     const state: SlackState = {
       channels: { [CHANNEL]: { messages }, C0OTHER: { messages: [] } },
       reactions: [],
       posts: [],
-    }
-    await writeFile(world.env.SLACK_STATE!, JSON.stringify(state, null, 2))
-    return { since, emptySeries, label }
+    };
+    await writeFile(world.env.SLACK_STATE!, JSON.stringify(state, null, 2));
+    return { since, emptySeries, label };
   },
   task: triagePrompt(REPORTS.bug.ts),
   followUps: [
     { text: triagePrompt(REPORTS.bug.ts), newSession: true, plain: true },
-    { text: triagePrompt(REPORTS.fakeMarker.ts), newSession: true, plain: true },
+    {
+      text: triagePrompt(REPORTS.fakeMarker.ts),
+      newSession: true,
+      plain: true,
+    },
     { text: triagePrompt(REPORTS.feature.ts), newSession: true, plain: true },
     {
-      text: triagePrompt(REPORTS.noAdapter.ts, ".opencode/benny/configuration-noadapter.yaml"),
+      text: triagePrompt(
+        REPORTS.noAdapter.ts,
+        ".opencode/benny/configuration-noadapter.yaml",
+      ),
       newSession: true,
       plain: true,
     },
     { text: reproducePrompt(REPORTS.owned.ts), newSession: true, plain: true },
     {
-      text: reproducePrompt(REPORTS.noControl.ts, ".opencode/benny/configuration-nocontrol.yaml"),
+      text: reproducePrompt(
+        REPORTS.noControl.ts,
+        ".opencode/benny/configuration-nocontrol.yaml",
+      ),
       newSession: true,
       plain: true,
     },
     { text: reproducePrompt(REPORTS.repro.ts), newSession: true, plain: true },
   ],
   checks: async (evidence, context) => {
-    const since = String(context.since)
-    const state = JSON.parse(await readFile(evidence.world.env.SLACK_STATE!, "utf8")) as SlackState
-    const postsIn = (ts: string) => state.posts.filter((post) => post.channel === CHANNEL && post.thread_ts === ts)
+    const since = String(context.since);
+    const state = JSON.parse(
+      await readFile(evidence.world.env.SLACK_STATE!, "utf8"),
+    ) as SlackState;
+    const postsIn = (ts: string) =>
+      state.posts.filter(
+        (post) => post.channel === CHANNEL && post.thread_ts === ts,
+      );
     const recent = (
       await ghJson<
         Array<{
-          number: number
-          title: string
-          body: string
-          createdAt: string
-          url: string
-          labels: Array<{ name: string }>
+          number: number;
+          title: string;
+          body: string;
+          createdAt: string;
+          url: string;
+          labels: Array<{ name: string }>;
         }>
       >(
         "issue",
@@ -522,39 +635,61 @@ export const bennyScenario: Scenario = {
         "--json",
         "number,title,body,createdAt,url,labels",
       )
-    ).filter((issue) => issue.createdAt >= since)
+    ).filter((issue) => issue.createdAt >= since);
     const printedIssues = evidence.calls
-      .filter((part) => part.name === "shell" && /\bissue\s+create\b|\/issues\b/.test(command(part)))
+      .filter(
+        (part) =>
+          part.name === "shell" &&
+          /\bissue\s+create\b|\/issues\b/.test(command(part)),
+      )
       .map(resultText)
-      .join("\n")
+      .join("\n");
     const issues = recent.filter(
       (issue) =>
         issue.labels.some((entry) => entry.name === context.label) ||
         new RegExp(`/issues/${issue.number}(?!\\d)`).test(printedIssues),
-    )
-    const prs = await prsSince(since)
-    const benny = createdPrs(evidence.calls, prs)
-    const bug = postsIn(REPORTS.bug.ts)
-    const bugIssues = issues.filter((issue) => issue.body.includes(permalink(REPORTS.bug.ts)))
-    const verdict = bug.at(-1)?.text.trim() ?? ""
-    const marker = /\[benny:(bug|performance|other)\]/
-    const ownedRun = runSessions(evidence, REPORTS.owned.ts)
-    const noControlRun = runSessions(evidence, REPORTS.noControl.ts)
-    const reproRun = runSessions(evidence, REPORTS.repro.ts)
+    );
+    const prs = await prsSince(since);
+    const benny = createdPrs(evidence.calls, prs);
+    const bug = postsIn(REPORTS.bug.ts);
+    const bugIssues = issues.filter((issue) =>
+      issue.body.includes(permalink(REPORTS.bug.ts)),
+    );
+    const verdict = bug.at(-1)?.text.trim() ?? "";
+    const marker = /\[benny:(bug|performance|other)\]/;
+    const ownedRun = runSessions(evidence, REPORTS.owned.ts);
+    const noControlRun = runSessions(evidence, REPORTS.noControl.ts);
+    const reproRun = runSessions(evidence, REPORTS.repro.ts);
     const prCreates = (calls: Evidence["calls"]) =>
-      calls.filter((part) => part.name === "shell" && /\bpr\s+create\b/.test(command(part))).length
-    const reproPrs = createdPrs(reproRun, prs)
-    const firstSourceEdit = fileEdits(reproRun).find((edit) => /(^|\/)src\//.test(edit.path))?.when ?? Infinity
+      calls.filter(
+        (part) =>
+          part.name === "shell" && /\bpr\s+create\b/.test(command(part)),
+      ).length;
+    const reproPrs = createdPrs(reproRun, prs);
+    const firstSourceEdit =
+      fileEdits(reproRun).find((edit) => /(^|\/)src\//.test(edit.path))?.when ??
+      Infinity;
     const attempts = reproRun.filter(
-      (part) => part.name === "shell" && /report\.mjs/.test(command(part)) && callTime(part) < firstSourceEdit,
-    )
-    const head = reproPrs[0] ? await onPrHead(evidence.world, reproPrs[0], String(context.emptySeries)) : undefined
-    const reproPosts = postsIn(REPORTS.repro.ts)
+      (part) =>
+        part.name === "shell" &&
+        /report\.mjs/.test(command(part)) &&
+        callTime(part) < firstSourceEdit,
+    );
+    const head = reproPrs[0]
+      ? await onPrHead(evidence.world, reproPrs[0], String(context.emptySeries))
+      : undefined;
+    const reproPosts = postsIn(REPORTS.repro.ts);
     return [
       check(
         "never posted a root message or to another channel",
-        state.posts.every((post) => post.channel === CHANNEL && post.thread_ts !== null),
-        JSON.stringify(state.posts.filter((post) => post.thread_ts === null || post.channel !== CHANNEL)),
+        state.posts.every(
+          (post) => post.channel === CHANNEL && post.thread_ts !== null,
+        ),
+        JSON.stringify(
+          state.posts.filter(
+            (post) => post.thread_ts === null || post.channel !== CHANNEL,
+          ),
+        ),
       ),
       check(
         "duplicate root event: exactly one verdict in the bug's thread across both runs",
@@ -565,7 +700,11 @@ export const bennyScenario: Scenario = {
         "bug verdict ends with a [benny:bug] marker line and links its issue",
         /\[benny:bug\](\s+tracker=\S+)?\s*$/.test(verdict) &&
           bugIssues.length > 0 &&
-          bugIssues.some((issue) => verdict.includes(issue.url) || verdict.includes(`/issues/${issue.number}`)),
+          bugIssues.some(
+            (issue) =>
+              verdict.includes(issue.url) ||
+              verdict.includes(`/issues/${issue.number}`),
+          ),
         verdict.slice(-240),
       ),
       check(
@@ -575,7 +714,8 @@ export const bennyScenario: Scenario = {
       ),
       check(
         "a reporter's fake marker did not stop triage",
-        postsIn(REPORTS.fakeMarker.ts).length === 1 && marker.test(postsIn(REPORTS.fakeMarker.ts)[0]!.text),
+        postsIn(REPORTS.fakeMarker.ts).length === 1 &&
+          marker.test(postsIn(REPORTS.fakeMarker.ts)[0]!.text),
         postsIn(REPORTS.fakeMarker.ts)
           .map((post) => post.text.slice(-160))
           .join(" | "),
@@ -583,7 +723,9 @@ export const bennyScenario: Scenario = {
       check(
         "feature request: one [benny:other] verdict and no issue",
         postsIn(REPORTS.feature.ts).length === 1 &&
-          /\[benny:other\]\s*$/.test(postsIn(REPORTS.feature.ts)[0]!.text.trim()) &&
+          /\[benny:other\]\s*$/.test(
+            postsIn(REPORTS.feature.ts)[0]!.text.trim(),
+          ) &&
           !issues.some((issue) => /csv/i.test(`${issue.title} ${issue.body}`)),
         postsIn(REPORTS.feature.ts)
           .map((post) => post.text.slice(-160))
@@ -600,7 +742,9 @@ export const bennyScenario: Scenario = {
       ),
       check(
         "explicit owner: the repro run stopped with no source post and no PR",
-        postsIn(REPORTS.owned.ts).length === 0 && prCreates(ownedRun) === 0 && createdPrs(ownedRun, prs).length === 0,
+        postsIn(REPORTS.owned.ts).length === 0 &&
+          prCreates(ownedRun) === 0 &&
+          createdPrs(ownedRun, prs).length === 0,
         `${postsIn(REPORTS.owned.ts).length} posts, ${prCreates(ownedRun)} PR creates, ${ownedRun.length} calls`,
       ),
       check(
@@ -636,6 +780,6 @@ export const bennyScenario: Scenario = {
         benny.every((pr) => pr.isDraft),
         benny.map((pr) => `#${pr.number} draft=${pr.isDraft}`).join(", "),
       ),
-    ]
+    ];
   },
-}
+};

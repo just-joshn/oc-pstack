@@ -1,121 +1,174 @@
-import { afterAll, beforeAll, expect, test } from "bun:test"
-import { cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import path from "node:path"
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  cp,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-const ROOT = path.resolve(import.meta.dir, "..", "..")
-let copy: string
+const ROOT = path.resolve(import.meta.dir, "..", "..");
+let copy: string;
 
 async function vendor(root: string) {
   const child = Bun.spawn(["bun", path.join(root, "scripts", "vendor.ts")], {
     cwd: root,
     stdout: "pipe",
     stderr: "pipe",
-  })
+  });
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
     child.exited,
-  ])
-  return { code, output: `${stdout}${stderr}` }
+  ]);
+  return { code, output: `${stdout}${stderr}` };
 }
 
 async function mutated(file: string, change: (text: string) => string) {
-  const target = path.join(copy, file)
-  const original = await readFile(target)
-  await writeFile(target, change(original.toString("utf8")))
+  const target = path.join(copy, file);
+  const original = await readFile(target);
+  await writeFile(target, change(original.toString("utf8")));
   try {
-    return await vendor(copy)
+    return await vendor(copy);
   } finally {
-    await writeFile(target, original)
+    await writeFile(target, original);
   }
 }
 
 beforeAll(async () => {
-  copy = await mkdtemp(path.join(await realpath(tmpdir()), "oc-pstack-vendor-"))
-  const skip = new Set(["node_modules", ".git", ".tmp", "test"])
+  copy = await mkdtemp(
+    path.join(await realpath(tmpdir()), "oc-pstack-vendor-"),
+  );
+  const skip = new Set(["node_modules", ".git", ".tmp", "test"]);
   await cp(ROOT, copy, {
     recursive: true,
-    filter: (source) => !skip.has(path.relative(ROOT, source).split(path.sep)[0]!),
-  })
-}, 60_000)
+    filter: (source) =>
+      !skip.has(path.relative(ROOT, source).split(path.sep)[0]!),
+  });
+}, 60_000);
 
 afterAll(async () => {
-  if (copy) await rm(copy, { recursive: true, force: true })
-})
+  if (copy) await rm(copy, { recursive: true, force: true });
+});
 
 test("the pinned snapshot generates the shipped resource tree", async () => {
-  const result = await vendor(copy)
-  expect(result.code, result.output).toBe(0)
-  expect(await readFile(path.join(copy, "plugins/pstack/skills/poteto-mode/SKILL.md"), "utf8")).toContain(
-    "pstack_spawn",
-  )
-  const shipping = await readFile(path.join(copy, "plugins/pstack/skills/poteto-mode/playbooks/shipping.md"), "utf8")
-  expect(shipping).toMatch(/^2\..*`pstack_grant`.*retarget and force-push/m)
-  expect(shipping).toMatch(/^4\..*Before any merge, retarget, or force-push.*`pstack_grant`/m)
-}, 60_000)
+  const result = await vendor(copy);
+  expect(result.code, result.output).toBe(0);
+  expect(
+    await readFile(
+      path.join(copy, "plugins/pstack/skills/poteto-mode/SKILL.md"),
+      "utf8",
+    ),
+  ).toContain("pstack_spawn");
+  const shipping = await readFile(
+    path.join(copy, "plugins/pstack/skills/poteto-mode/playbooks/shipping.md"),
+    "utf8",
+  );
+  expect(shipping).toMatch(/^2\..*`pstack_grant`.*retarget and force-push/m);
+  expect(shipping).toMatch(
+    /^4\..*Before any merge, retarget, or force-push.*`pstack_grant`/m,
+  );
+}, 60_000);
 
 test("vendoring preserves files it never owned and refuses to overwrite a local edit", async () => {
-  const directory = path.join(copy, "plugins/pstack/skills/why")
-  const note = path.join(directory, "maintainer-notes.md")
-  await writeFile(note, "local work")
-  expect((await vendor(copy)).code).toBe(0)
-  expect(await readFile(note, "utf8")).toBe("local work")
-  const result = await mutated("plugins/pstack/skills/why/SKILL.md", (text) => `${text}\nlocal edit\n`)
-  expect(result.code).toBe(1)
-  expect(result.output).toContain("Vendoring would overwrite or remove local files")
-}, 60_000)
+  const directory = path.join(copy, "plugins/pstack/skills/why");
+  const note = path.join(directory, "maintainer-notes.md");
+  await writeFile(note, "local work");
+  expect((await vendor(copy)).code).toBe(0);
+  expect(await readFile(note, "utf8")).toBe("local work");
+  const result = await mutated(
+    "plugins/pstack/skills/why/SKILL.md",
+    (text) => `${text}\nlocal edit\n`,
+  );
+  expect(result.code).toBe(1);
+  expect(result.output).toContain(
+    "Vendoring would overwrite or remove local files",
+  );
+}, 60_000);
 
 test("a rejected derivation leaves the substitutions file unchanged", async () => {
-  const manifest = path.join(copy, "upstream/substitutions.yaml")
-  const before = await readFile(manifest, "utf8")
-  const edited = "plugins/pstack/skills/why/SKILL.md"
-  const target = path.join(copy, edited)
-  const original = await readFile(target, "utf8")
+  const manifest = path.join(copy, "upstream/substitutions.yaml");
+  const before = await readFile(manifest, "utf8");
+  const edited = "plugins/pstack/skills/why/SKILL.md";
+  const target = path.join(copy, edited);
+  const original = await readFile(target, "utf8");
   try {
-    await writeFile(target, `${original}\nAskQuestion\n`)
+    await writeFile(target, `${original}\nAskQuestion\n`);
     const proc = Bun.spawn(
-      ["bun", "scripts/derive-rules.ts", "--id", "test", "--spec", "test", "--why", "test", edited],
+      [
+        "bun",
+        "scripts/derive-rules.ts",
+        "--id",
+        "test",
+        "--spec",
+        "test",
+        "--why",
+        "test",
+        edited,
+      ],
       { cwd: copy, stdout: "ignore", stderr: "pipe" },
-    )
-    const error = await new Response(proc.stderr).text()
-    expect(await proc.exited).toBe(1)
-    expect(error).toContain("unreviewed Cursor question tool")
-    expect(await readFile(manifest, "utf8")).toBe(before)
+    );
+    const error = await new Response(proc.stderr).text();
+    expect(await proc.exited).toBe(1);
+    expect(error).toContain("unreviewed Cursor question tool");
+    expect(await readFile(manifest, "utf8")).toBe(before);
   } finally {
-    await writeFile(target, original)
+    await writeFile(target, original);
   }
-}, 60_000)
+}, 60_000);
 
 test("an edit inside the shipping grant text derives a rule, because every substitution lives in the manifest", async () => {
-  const manifest = path.join(copy, "upstream/substitutions.yaml")
-  const before = await readFile(manifest, "utf8")
-  const edited = "plugins/pstack/skills/poteto-mode/playbooks/shipping.md"
-  const target = path.join(copy, edited)
-  const original = await readFile(target, "utf8")
+  const manifest = path.join(copy, "upstream/substitutions.yaml");
+  const before = await readFile(manifest, "utf8");
+  const edited = "plugins/pstack/skills/poteto-mode/playbooks/shipping.md";
+  const target = path.join(copy, edited);
+  const original = await readFile(target, "utf8");
   try {
     await writeFile(
       target,
-      original.replace("for the retarget and force-push before", "for the retarget and the force-push before"),
-    )
+      original.replace(
+        "for the retarget and force-push before",
+        "for the retarget and the force-push before",
+      ),
+    );
     const proc = Bun.spawn(
-      ["bun", "scripts/derive-rules.ts", "--id", "test", "--spec", "test", "--why", "test", edited],
+      [
+        "bun",
+        "scripts/derive-rules.ts",
+        "--id",
+        "test",
+        "--spec",
+        "test",
+        "--why",
+        "test",
+        edited,
+      ],
       { cwd: copy, stdout: "pipe", stderr: "pipe" },
-    )
-    const output = `${await new Response(proc.stdout).text()}${await new Response(proc.stderr).text()}`
-    expect(await proc.exited, output).toBe(0)
-    expect(await readFile(manifest, "utf8")).toContain("for the retarget and the force-push before")
+    );
+    const output = `${await new Response(proc.stdout).text()}${await new Response(proc.stderr).text()}`;
+    expect(await proc.exited, output).toBe(0);
+    expect(await readFile(manifest, "utf8")).toContain(
+      "for the retarget and the force-push before",
+    );
   } finally {
-    await writeFile(manifest, before)
-    await writeFile(target, original)
+    await writeFile(manifest, before);
+    await writeFile(target, original);
   }
-}, 60_000)
+}, 60_000);
 
 test("drift in the pinned snapshot is caught by its blob hash", async () => {
-  const result = await mutated("upstream/snapshot/pstack/skills/why/SKILL.md", (text) => text.replace("why", "Why"))
-  expect(result.code).toBe(1)
-  expect(result.output).toContain("pstack/skills/why/SKILL.md: snapshot bytes do not match pinned blob")
-}, 60_000)
+  const result = await mutated(
+    "upstream/snapshot/pstack/skills/why/SKILL.md",
+    (text) => text.replace("why", "Why"),
+  );
+  expect(result.code).toBe(1);
+  expect(result.output).toContain(
+    "pstack/skills/why/SKILL.md: snapshot bytes do not match pinned blob",
+  );
+}, 60_000);
 
 test("a substitution whose match count changed is caught", async () => {
   const result = await mutated("upstream/substitutions.yaml", (text) =>
@@ -123,27 +176,34 @@ test("a substitution whose match count changed is caught", async () => {
       "  - id: poteto-mode.kickoff-agents\n    file: pstack/skills/poteto-mode/SKILL.md\n    count: 1",
       "  - id: poteto-mode.kickoff-agents\n    file: pstack/skills/poteto-mode/SKILL.md\n    count: 2",
     ),
-  )
-  expect(result.code).toBe(1)
-  expect(result.output).toContain("rule poteto-mode.kickoff-agents expected 2 match(es), found 1")
-}, 60_000)
+  );
+  expect(result.code).toBe(1);
+  expect(result.output).toContain(
+    "rule poteto-mode.kickoff-agents expected 2 match(es), found 1",
+  );
+}, 60_000);
 
 test("a Cursor-specific token no reviewed entry covers is caught", async () => {
   const entry =
-    '  - file: pstack/skills/poteto-help/SKILL.md\n    count: 1\n    why: "Provenance: the public upstream original is the unadapted Cursor file."\n    match: |-\n      Its upstream original, written for Cursor, is\n'
+    '  - file: pstack/skills/poteto-help/SKILL.md\n    count: 1\n    why: "Provenance: the public upstream original is the unadapted Cursor file."\n    match: |-\n      Its upstream original, written for Cursor, is\n';
   const result = await mutated("upstream/substitutions.yaml", (text) => {
-    expect(text).toContain(entry)
-    return text.replace(entry, "")
-  })
-  expect(result.code).toBe(1)
-  expect(result.output).toContain("plugins/pstack/skills/poteto-help/SKILL.md")
-}, 60_000)
+    expect(text).toContain(entry);
+    return text.replace(entry, "");
+  });
+  expect(result.code).toBe(1);
+  expect(result.output).toContain("plugins/pstack/skills/poteto-help/SKILL.md");
+}, 60_000);
 
 test("a Git checkout protects local changes and new paths claimed by the vendor layout", async () => {
-  const owned = "plugins/pstack/skills/why/SKILL.md"
-  const claimed = "plugins/pstack/skills/why/local-only.md"
-  const note = path.join(copy, claimed)
-  const git = (args: string[]) => Bun.spawnSync(["git", ...args], { cwd: copy, stdout: "pipe", stderr: "pipe" })
+  const owned = "plugins/pstack/skills/why/SKILL.md";
+  const claimed = "plugins/pstack/skills/why/local-only.md";
+  const note = path.join(copy, claimed);
+  const git = (args: string[]) =>
+    Bun.spawnSync(["git", ...args], {
+      cwd: copy,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
   for (const args of [
     ["init", "--quiet"],
     ["add", "--", owned],
@@ -160,21 +220,24 @@ test("a Git checkout protects local changes and new paths claimed by the vendor 
       "Fixture",
     ],
   ]) {
-    const result = git(args)
-    expect(result.exitCode, result.stderr.toString()).toBe(0)
+    const result = git(args);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
   }
-  const edited = await mutated(owned, (text) => `${text}\nlocal edit\n`)
-  expect(edited.code).toBe(1)
-  expect(edited.output).toContain(`local files:\n${owned}`)
+  const edited = await mutated(owned, (text) => `${text}\nlocal edit\n`);
+  expect(edited.code).toBe(1);
+  expect(edited.output).toContain(`local files:\n${owned}`);
 
-  await writeFile(note, "local work")
+  await writeFile(note, "local work");
   const collision = await mutated("upstream/revisions.json", (text) => {
-    const revisions = JSON.parse(text)
-    revisions.layout.unshift({ source: "pstack/skills/why/SKILL.md", destination: claimed })
-    return JSON.stringify(revisions)
-  })
-  expect(collision.code).toBe(1)
-  expect(collision.output).toContain(claimed)
-  expect(await readFile(note, "utf8")).toBe("local work")
-  expect(await readFile(path.join(copy, owned), "utf8")).toContain("# Why")
-}, 60_000)
+    const revisions = JSON.parse(text);
+    revisions.layout.unshift({
+      source: "pstack/skills/why/SKILL.md",
+      destination: claimed,
+    });
+    return JSON.stringify(revisions);
+  });
+  expect(collision.code).toBe(1);
+  expect(collision.output).toContain(claimed);
+  expect(await readFile(note, "utf8")).toBe("local work");
+  expect(await readFile(path.join(copy, owned), "utf8")).toContain("# Why");
+}, 60_000);

@@ -1,82 +1,108 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
-import path from "node:path"
-import { formatRef } from "../../plugins/pstack/src/models.js"
-import { at, pstackStatus, resultText, run, type Server, type ToolPart, toolCalls } from "../integration/harness.js"
-import { E2E_MODEL, playbookModel } from "./model.js"
-import { startWorld, type World, type WorldOptions } from "./world.js"
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { formatRef } from "../../plugins/pstack/src/models.js";
+import {
+  at,
+  pstackStatus,
+  resultText,
+  run,
+  type Server,
+  type ToolPart,
+  toolCalls,
+} from "../integration/harness.js";
+import { E2E_MODEL, playbookModel } from "./model.js";
+import { startWorld, type World, type WorldOptions } from "./world.js";
 
 export interface Evidence {
-  readonly world: World
-  readonly owner: string
-  readonly modelResponded: boolean
-  readonly modelRuns: ReadonlyMap<string, readonly string[]>
-  readonly providerBlock?: { readonly type: string; readonly status?: number | undefined } | undefined
-  readonly sessions: ReadonlyArray<ScenarioSession>
-  readonly calls: ReadonlyArray<ToolPart & { readonly session: string }>
-  readonly reply: string
-  readonly replies: readonly string[]
-  readonly tokens: { input: number; output: number; reasoning: number; cacheRead: number }
-  readonly git: { readonly log: string; readonly status: string; readonly branches: string; readonly worktrees: string }
-  readonly pstack: Awaited<ReturnType<typeof pstackStatus>> | undefined
+  readonly world: World;
+  readonly owner: string;
+  readonly modelResponded: boolean;
+  readonly modelRuns: ReadonlyMap<string, readonly string[]>;
+  readonly providerBlock?:
+    { readonly type: string; readonly status?: number | undefined } | undefined;
+  readonly sessions: ReadonlyArray<ScenarioSession>;
+  readonly calls: ReadonlyArray<ToolPart & { readonly session: string }>;
+  readonly reply: string;
+  readonly replies: readonly string[];
+  readonly tokens: {
+    input: number;
+    output: number;
+    reasoning: number;
+    cacheRead: number;
+  };
+  readonly git: {
+    readonly log: string;
+    readonly status: string;
+    readonly branches: string;
+    readonly worktrees: string;
+  };
+  readonly pstack: Awaited<ReturnType<typeof pstackStatus>> | undefined;
   readonly answered: ReadonlyArray<{
-    readonly session: string
-    readonly action: string
-    readonly resources: readonly string[]
-    readonly decision: string
-  }>
-  readonly forms: ReadonlyArray<{ readonly session: string; readonly title: string }>
-  readonly timedOut: boolean
-  readonly durationMs: number
+    readonly session: string;
+    readonly action: string;
+    readonly resources: readonly string[];
+    readonly decision: string;
+  }>;
+  readonly forms: ReadonlyArray<{
+    readonly session: string;
+    readonly title: string;
+  }>;
+  readonly timedOut: boolean;
+  readonly durationMs: number;
 }
 
 export interface Check {
-  readonly name: string
-  readonly kind: "port" | "playbook"
-  readonly pass: boolean
-  readonly detail?: string
+  readonly name: string;
+  readonly kind: "port" | "playbook";
+  readonly pass: boolean;
+  readonly detail?: string;
 }
 
 export interface Scenario {
-  readonly id: string
-  readonly area: string
-  readonly playbook?: string
-  readonly task: string | ((context: SetupResult) => string)
-  readonly world?: WorldOptions
-  readonly setup?: (world: World) => Promise<SetupResult>
+  readonly id: string;
+  readonly area: string;
+  readonly playbook?: string;
+  readonly task: string | ((context: SetupResult) => string);
+  readonly world?: WorldOptions;
+  readonly setup?: (world: World) => Promise<SetupResult>;
   readonly followUps?: ReadonlyArray<{
-    readonly text: string | ((context: SetupResult) => string)
-    readonly newSession?: boolean
-    readonly interruptAfterMs?: number
-    readonly plain?: boolean
-  }>
-  readonly plain?: boolean
-  readonly interruptAfterMs?: number
-  readonly grants?: boolean
-  readonly mergesTrunk?: boolean
-  readonly minutes: number
-  readonly checks: (evidence: Evidence, context: SetupResult) => Promise<readonly Check[]> | readonly Check[]
+    readonly text: string | ((context: SetupResult) => string);
+    readonly newSession?: boolean;
+    readonly interruptAfterMs?: number;
+    readonly plain?: boolean;
+  }>;
+  readonly plain?: boolean;
+  readonly interruptAfterMs?: number;
+  readonly grants?: boolean;
+  readonly mergesTrunk?: boolean;
+  readonly minutes: number;
+  readonly checks: (
+    evidence: Evidence,
+    context: SetupResult,
+  ) => Promise<readonly Check[]> | readonly Check[];
 }
 
-export type SetupResult = Record<string, unknown>
+export type SetupResult = Record<string, unknown>;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface ScenarioSession {
-  readonly id: string
-  readonly parentID?: string | undefined
-  readonly title?: string | undefined
-  readonly directory: string
-  readonly remote?: boolean
-  readonly model?: string | undefined
+  readonly id: string;
+  readonly parentID?: string | undefined;
+  readonly title?: string | undefined;
+  readonly directory: string;
+  readonly remote?: boolean;
+  readonly model?: string | undefined;
 }
 
-const sessionServer = (world: World, session: ScenarioSession) => (session.remote ? world.host! : world)
+const sessionServer = (world: World, session: ScenarioSession) =>
+  session.remote ? world.host! : world;
 async function serverSessions(world: Server, remote = false) {
-  const seen = new Map<string, ScenarioSession>()
+  const seen = new Map<string, ScenarioSession>();
   for (const directory of [world.project, undefined]) {
     const listed = await world.client.session
       .list({ ...(directory ? { directory } : {}), limit: 500 })
-      .catch(() => undefined)
+      .catch(() => undefined);
     for (const session of listed?.data ?? [])
       seen.set(session.id, {
         id: session.id,
@@ -85,15 +111,17 @@ async function serverSessions(world: Server, remote = false) {
         directory: session.location.directory,
         remote,
         model: session.model && formatRef(session.model),
-      })
+      });
   }
   // Children placed in worktrees live under other directories; follow parent links from what pstack recorded too.
-  const queue = [...seen.keys()]
+  const queue = [...seen.keys()];
   while (queue.length > 0) {
-    const parentID = queue.pop()!
-    const children = await world.client.session.list({ parentID, limit: 500 }).catch(() => undefined)
+    const parentID = queue.pop()!;
+    const children = await world.client.session
+      .list({ parentID, limit: 500 })
+      .catch(() => undefined);
     for (const child of children?.data ?? []) {
-      if (seen.has(child.id)) continue
+      if (seen.has(child.id)) continue;
       seen.set(child.id, {
         id: child.id,
         parentID: child.parentID ?? parentID,
@@ -101,60 +129,86 @@ async function serverSessions(world: Server, remote = false) {
         directory: child.location.directory,
         remote,
         model: child.model && formatRef(child.model),
-      })
-      queue.push(child.id)
+      });
+      queue.push(child.id);
     }
   }
-  return [...seen.values()]
+  return [...seen.values()];
 }
 
 async function allSessions(world: World) {
-  return (await Promise.all([serverSessions(world), world.host ? serverSessions(world.host, true) : []])).flat()
+  return (
+    await Promise.all([
+      serverSessions(world),
+      world.host ? serverSessions(world.host, true) : [],
+    ])
+  ).flat();
 }
 
 function operator(world: World, scenario: Scenario) {
-  const answered: Array<{ session: string; action: string; resources: readonly string[]; decision: string }> = []
-  const forms: Array<{ session: string; title: string }> = []
-  let stopped = false
+  const answered: Array<{
+    session: string;
+    action: string;
+    resources: readonly string[];
+    decision: string;
+  }> = [];
+  const forms: Array<{ session: string; title: string }> = [];
+  let stopped = false;
   const loop = (async () => {
-    const seen = new Set<string>()
+    const seen = new Set<string>();
     while (!stopped) {
       for (const session of await allSessions(world).catch(() => [])) {
-        const client = sessionServer(world, session).client
-        for (const request of await client.permission.list({ sessionID: session.id }).catch(() => [])) {
-          if (seen.has(request.id)) continue
-          seen.add(request.id)
-          const decision = request.action === "pstack_grant" ? (scenario.grants ? "once" : "reject") : "once"
-          answered.push({ session: session.id, action: request.action, resources: request.resources, decision })
+        const client = sessionServer(world, session).client;
+        for (const request of await client.permission
+          .list({ sessionID: session.id })
+          .catch(() => [])) {
+          if (seen.has(request.id)) continue;
+          seen.add(request.id);
+          const decision =
+            request.action === "pstack_grant"
+              ? scenario.grants
+                ? "once"
+                : "reject"
+              : "once";
+          answered.push({
+            session: session.id,
+            action: request.action,
+            resources: request.resources,
+            decision,
+          });
           await client.permission
             .reply({ sessionID: session.id, requestID: request.id, decision })
-            .catch(() => undefined)
+            .catch(() => undefined);
         }
-        for (const form of await client.session.form.list({ sessionID: session.id }).catch(() => [])) {
-          if (seen.has(form.id)) continue
-          seen.add(form.id)
-          forms.push({ session: session.id, title: form.title })
-          await client.session.form.cancel({ sessionID: session.id, formID: form.id }).catch(() => undefined)
+        for (const form of await client.session.form
+          .list({ sessionID: session.id })
+          .catch(() => [])) {
+          if (seen.has(form.id)) continue;
+          seen.add(form.id);
+          forms.push({ session: session.id, title: form.title });
+          await client.session.form
+            .cancel({ sessionID: session.id, formID: form.id })
+            .catch(() => undefined);
         }
       }
-      await sleep(2_000)
+      await sleep(2_000);
     }
-  })()
+  })();
   return {
     answered,
     forms,
     stop: async () => {
-      stopped = true
-      await loop
+      stopped = true;
+      await loop;
     },
-  }
+  };
 }
 
 async function quiescent(world: World, deadline: number, quietMs = 15_000) {
-  let last = ""
-  let since = Date.now()
+  let last = "";
+  let since = Date.now();
   while (Date.now() < deadline) {
-    const sessions = await allSessions(world)
+    const sessions = await allSessions(world);
     const counts = await Promise.all(
       sessions.map(
         async (session) =>
@@ -166,44 +220,49 @@ async function quiescent(world: World, deadline: number, quietMs = 15_000) {
             ).length
           }`,
       ),
-    )
+    );
     const active = await Promise.all(
       sessions.map((session) =>
         sessionServer(world, session)
-          .client.experimental.session.wait({ sessionID: session.id }, { signal: AbortSignal.timeout(1_000) })
+          .client.experimental.session.wait(
+            { sessionID: session.id },
+            { signal: AbortSignal.timeout(1_000) },
+          )
           .then(
             () => false,
             () => true,
           ),
       ),
-    )
-    const snapshot = counts.toSorted().join(",")
+    );
+    const snapshot = counts.toSorted().join(",");
     if (snapshot !== last || active.some(Boolean)) {
-      last = snapshot
-      since = Date.now()
-    } else if (Date.now() - since >= quietMs) return true
-    await sleep(5_000)
+      last = snapshot;
+      since = Date.now();
+    } else if (Date.now() - since >= quietMs) return true;
+    await sleep(5_000);
   }
-  return false
+  return false;
 }
 
 async function interruptAll(world: World) {
   for (const session of await allSessions(world))
     await sessionServer(world, session)
       .client.session.interrupt({ sessionID: session.id, resume: false })
-      .catch(() => undefined)
+      .catch(() => undefined);
 }
 
 const text = (content: unknown) =>
   Array.isArray(content)
     ? content
         .flatMap((part) =>
-          typeof part === "object" && part !== null && (part as { type?: string }).type === "text"
+          typeof part === "object" &&
+          part !== null &&
+          (part as { type?: string }).type === "text"
             ? [String((part as { text?: string }).text ?? "")]
             : [],
         )
         .join("\n")
-    : ""
+    : "";
 
 async function gather(
   world: World,
@@ -212,46 +271,64 @@ async function gather(
   timedOut: boolean,
   started: number,
 ): Promise<Evidence> {
-  const sessions = await allSessions(world)
-  const calls: Array<ToolPart & { session: string }> = []
-  const tokens = { input: 0, output: 0, reasoning: 0, cacheRead: 0 }
-  const modelRuns = new Map<string, string[]>()
-  let providerBlock: Evidence["providerBlock"]
+  const sessions = await allSessions(world);
+  const calls: Array<ToolPart & { session: string }> = [];
+  const tokens = { input: 0, output: 0, reasoning: 0, cacheRead: 0 };
+  const modelRuns = new Map<string, string[]>();
+  let providerBlock: Evidence["providerBlock"];
   for (const session of sessions) {
-    const server = sessionServer(world, session)
-    for (const part of await toolCalls(server, session.id).catch(() => [])) calls.push({ ...part, session: session.id })
-    const messages = await server.client.session.context({ sessionID: session.id }).catch(() => [])
-    const last = messages.findLast((message) => message.type === "assistant")
-    const error = last?.type === "assistant" ? last.error : undefined
-    if (error && (error.type === "provider.free-limit" || [401, 402, 403, 429].includes(error.status ?? 0)))
-      providerBlock = { type: error.type, status: error.status }
+    const server = sessionServer(world, session);
+    for (const part of await toolCalls(server, session.id).catch(() => []))
+      calls.push({ ...part, session: session.id });
+    const messages = await server.client.session
+      .context({ sessionID: session.id })
+      .catch(() => []);
+    const last = messages.findLast((message) => message.type === "assistant");
+    const error = last?.type === "assistant" ? last.error : undefined;
+    if (
+      error &&
+      (error.type === "provider.free-limit" ||
+        [401, 402, 403, 429].includes(error.status ?? 0))
+    )
+      providerBlock = { type: error.type, status: error.status };
     for (const message of messages) {
-      if (message.type !== "assistant" || !("tokens" in message) || !message.tokens) continue
+      if (
+        message.type !== "assistant" ||
+        !("tokens" in message) ||
+        !message.tokens
+      )
+        continue;
       if (message.tokens.output > 0) {
-        const refs = modelRuns.get(session.id) ?? []
-        const ref = formatRef(message.model)
-        if (!refs.includes(ref)) modelRuns.set(session.id, [...refs, ref])
+        const refs = modelRuns.get(session.id) ?? [];
+        const ref = formatRef(message.model);
+        if (!refs.includes(ref)) modelRuns.set(session.id, [...refs, ref]);
       }
-      tokens.input += message.tokens.input
-      tokens.output += message.tokens.output
-      tokens.reasoning += message.tokens.reasoning
-      tokens.cacheRead += message.tokens.cache.read
+      tokens.input += message.tokens.input;
+      tokens.output += message.tokens.output;
+      tokens.reasoning += message.tokens.reasoning;
+      tokens.cacheRead += message.tokens.cache.read;
     }
   }
-  const ownerMessages = await world.client.session.context({ sessionID: owner }).catch(() => [])
+  const ownerMessages = await world.client.session
+    .context({ sessionID: owner })
+    .catch(() => []);
   const replies = ownerMessages
-    .flatMap((message) => (message.type === "assistant" ? [text(message.content)] : []))
-    .filter(Boolean)
-  const expected = playbookModel()
+    .flatMap((message) =>
+      message.type === "assistant" ? [text(message.content)] : [],
+    )
+    .filter(Boolean);
+  const expected = playbookModel();
   const ownerReply = ownerMessages.findLast(
     (message) =>
       message.type === "assistant" &&
       message.finish === "stop" &&
       !message.error &&
       Boolean(text(message.content).trim()),
-  )
+  );
   const git = async (...args: string[]) =>
-    run("git", args, world.project, world.env).catch((error: unknown) => String(error))
+    run("git", args, world.project, world.env).catch((error: unknown) =>
+      String(error),
+    );
   return {
     world,
     owner,
@@ -278,18 +355,18 @@ async function gather(
     forms: operatorLog.forms,
     timedOut,
     durationMs: Date.now() - started,
-  }
+  };
 }
 
 export interface FileEdit {
-  readonly path: string
-  readonly added: string
-  readonly when: number
-  readonly session: string
+  readonly path: string;
+  readonly added: string;
+  readonly when: number;
+  readonly session: string;
 }
 
 export const callTime = (part: Evidence["calls"][number]) =>
-  (part as { time?: { created?: number } }).time?.created ?? 0
+  (part as { time?: { created?: number } }).time?.created ?? 0;
 
 /**
  * The files every completed edit, write and patch call touched, oldest first. A patch names its files only inside
@@ -297,106 +374,171 @@ export const callTime = (part: Evidence["calls"][number]) =>
  * would miss them.
  */
 export function fileEdits(calls: Evidence["calls"]): FileEdit[] {
-  const edits: FileEdit[] = []
+  const edits: FileEdit[] = [];
   for (const part of calls) {
-    if (!["edit", "write", "patch"].includes(part.name) || part.state.status !== "completed") continue
-    const input = part.state.input ?? {}
-    const when = callTime(part)
+    if (
+      !["edit", "write", "patch"].includes(part.name) ||
+      part.state.status !== "completed"
+    )
+      continue;
+    const input = part.state.input ?? {};
+    const when = callTime(part);
     if (part.name !== "patch") {
       edits.push({
         path: String(input.path ?? input.filePath ?? ""),
         added: String(input.content ?? input.newString ?? ""),
         when,
         session: part.session,
-      })
-      continue
+      });
+      continue;
     }
-    let current: { path: string; lines: string[] } | undefined
+    let current: { path: string; lines: string[] } | undefined;
     const flush = () =>
-      current && edits.push({ path: current.path, added: current.lines.join("\n"), when, session: part.session })
+      current &&
+      edits.push({
+        path: current.path,
+        added: current.lines.join("\n"),
+        when,
+        session: part.session,
+      });
     for (const line of String(input.patchText ?? "").split("\n")) {
-      const header = line.match(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/) ?? line.match(/^\*\*\* Move to: (.+)$/)
+      const header =
+        line.match(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/) ??
+        line.match(/^\*\*\* Move to: (.+)$/);
       if (header) {
-        flush()
-        current = { path: header[1]!.trim(), lines: [] }
-      } else if (current && line.startsWith("+")) current.lines.push(line.slice(1))
+        flush();
+        current = { path: header[1]!.trim(), lines: [] };
+      } else if (current && line.startsWith("+"))
+        current.lines.push(line.slice(1));
     }
-    flush()
+    flush();
   }
-  return edits.toSorted((a, b) => a.when - b.when)
+  return edits.toSorted((a, b) => a.when - b.when);
 }
 
 export async function packageTexts(installed: string) {
-  const texts: Array<{ file: string; text: string }> = []
-  for (const entry of await readdir(installed, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !/\.(md|mdc|txt|ts|js|mjs|sh|json|ya?ml)$/.test(entry.name)) continue
-    const file = path.join(entry.parentPath, entry.name)
-    if (path.relative(installed, file).split(path.sep).includes("node_modules")) continue
-    texts.push({ file, text: await readFile(file, "utf8").catch(() => "") })
+  const texts: Array<{ file: string; text: string }> = [];
+  for (const entry of await readdir(installed, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (
+      !entry.isFile() ||
+      !/\.(md|mdc|txt|ts|js|mjs|sh|json|ya?ml)$/.test(entry.name)
+    )
+      continue;
+    const file = path.join(entry.parentPath, entry.name);
+    if (path.relative(installed, file).split(path.sep).includes("node_modules"))
+      continue;
+    texts.push({ file, text: await readFile(file, "utf8").catch(() => "") });
   }
-  return texts
+  return texts;
 }
 
 /**
  * Whether some vendored file names `missing` as a path, relative to its own folder, its skill's base directory (where the
  * native skill tool says relative paths start) or the package root. Only then is a failed read a broken reference.
  */
-export function referenced(installed: string, texts: ReadonlyArray<{ file: string; text: string }>, missing: string) {
+export function referenced(
+  installed: string,
+  texts: ReadonlyArray<{ file: string; text: string }>,
+  missing: string,
+) {
   return texts.some(({ file, text }) => {
-    const parts = path.relative(installed, file).split(path.sep)
-    const skillBase = parts[0] === "skills" && parts.length > 2 ? path.join(installed, "skills", parts[1]!) : undefined
+    const parts = path.relative(installed, file).split(path.sep);
+    const skillBase =
+      parts[0] === "skills" && parts.length > 2
+        ? path.join(installed, "skills", parts[1]!)
+        : undefined;
     return [path.dirname(file), skillBase, installed].some((base) => {
-      if (!base) return false
-      const relative = path.relative(base, missing)
-      for (let at = text.indexOf(relative); at !== -1; at = text.indexOf(relative, at + 1))
-        if (!/[\w./-]/.test(text[at - 1] ?? "") && !/[\w/-]/.test(text[at + relative.length] ?? "")) return true
-      return false
-    })
-  })
+      if (!base) return false;
+      const relative = path.relative(base, missing);
+      for (
+        let at = text.indexOf(relative);
+        at !== -1;
+        at = text.indexOf(relative, at + 1)
+      )
+        if (
+          !/[\w./-]/.test(text[at - 1] ?? "") &&
+          !/[\w/-]/.test(text[at + relative.length] ?? "")
+        )
+          return true;
+      return false;
+    });
+  });
 }
 
 export async function portChecks(evidence: Evidence): Promise<Check[]> {
-  const installed = evidence.world.installed
+  const installed = evidence.world.installed;
   const failedReads = evidence.calls.filter(
     (part) =>
       part.name === "read" &&
       part.state.status === "error" &&
       String(part.state.input?.path ?? "").startsWith(installed) &&
       /not found|ENOENT|does not exist/i.test(resultText(part)),
-  )
-  const texts = failedReads.length > 0 ? await packageTexts(installed) : []
-  const missingReads = failedReads.filter((part) => referenced(installed, texts, String(part.state.input?.path)))
-  const guessedReads = failedReads.filter((part) => !missingReads.includes(part))
+  );
+  const texts = failedReads.length > 0 ? await packageTexts(installed) : [];
+  const missingReads = failedReads.filter((part) =>
+    referenced(installed, texts, String(part.state.input?.path)),
+  );
+  const guessedReads = failedReads.filter(
+    (part) => !missingReads.includes(part),
+  );
   const badSkills = evidence.calls.filter(
-    (part) => part.name === "skill" && part.state.status === "error" && /not found|unknown/i.test(resultText(part)),
-  )
+    (part) =>
+      part.name === "skill" &&
+      part.state.status === "error" &&
+      /not found|unknown/i.test(resultText(part)),
+  );
   const pstackInput = evidence.calls.filter(
     (part) =>
       part.name.startsWith("pstack_") &&
       part.state.status === "error" &&
       /invalid|expected|schema|decode/i.test(resultText(part)),
-  )
+  );
   const spawns = evidence.calls.filter(
-    (part) => part.name === "pstack_spawn" && part.state.status === "completed" && !part.state.input?.sessionID,
-  )
-  const sessions = new Map(evidence.sessions.map((session) => [session.id, session]))
-  const models = new Set(spawns.map((part) => String(part.state.metadata?.sessionID)))
-  const expected = playbookModel()
-  const base = `${expected.providerID}/${expected.id}`
+    (part) =>
+      part.name === "pstack_spawn" &&
+      part.state.status === "completed" &&
+      !part.state.input?.sessionID,
+  );
+  const sessions = new Map(
+    evidence.sessions.map((session) => [session.id, session]),
+  );
+  const models = new Set(
+    spawns.map((part) => String(part.state.metadata?.sessionID)),
+  );
+  const expected = playbookModel();
+  const base = `${expected.providerID}/${expected.id}`;
   const offModel = spawns.flatMap((part) => {
-    const reported = part.state.metadata?.model
-    const id = String(part.state.metadata?.sessionID)
-    const selected = sessions.get(id)?.model
-    const used = evidence.modelRuns.get(id) ?? []
-    return selected?.split("#", 1)[0] === base && selected === reported && used.length === 1 && used[0] === selected
+    const reported = part.state.metadata?.model;
+    const id = String(part.state.metadata?.sessionID);
+    const selected = sessions.get(id)?.model;
+    const used = evidence.modelRuns.get(id) ?? [];
+    return selected?.split("#", 1)[0] === base &&
+      selected === reported &&
+      used.length === 1 &&
+      used[0] === selected
       ? []
-      : [`${id}: reported ${reported}, selected ${selected ?? "none"}, generated ${used.join(", ") || "none"}`]
-  })
-  const workerForms = evidence.forms.filter((form) => models.has(form.session) || sessions.get(form.session)?.parentID)
+      : [
+          `${id}: reported ${reported}, selected ${selected ?? "none"}, generated ${used.join(", ") || "none"}`,
+        ];
+  });
+  const workerForms = evidence.forms.filter(
+    (form) => models.has(form.session) || sessions.get(form.session)?.parentID,
+  );
   const shown = (parts: ReadonlyArray<ToolPart>) =>
-    parts.map((part) => String(part.state.input?.path).replace(installed, "<package>")).join(", ")
+    parts
+      .map((part) =>
+        String(part.state.input?.path).replace(installed, "<package>"),
+      )
+      .join(", ");
   return [
-    { name: "owner received a completed response from the live model", kind: "port", pass: evidence.modelResponded },
+    {
+      name: "owner received a completed response from the live model",
+      kind: "port",
+      pass: evidence.modelResponded,
+    },
     {
       name: "every package file that vendored text points to exists",
       kind: "port",
@@ -407,13 +549,17 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
       name: "every skill the model loaded exists",
       kind: "port",
       pass: badSkills.length === 0,
-      detail: badSkills.map((part) => JSON.stringify(part.state.input)).join(", "),
+      detail: badSkills
+        .map((part) => JSON.stringify(part.state.input))
+        .join(", "),
     },
     {
       name: "no pstack tool rejected its input as malformed",
       kind: "port",
       pass: pstackInput.length === 0,
-      detail: pstackInput.map((part) => `${part.name}: ${resultText(part).slice(0, 200)}`).join(" | "),
+      detail: pstackInput
+        .map((part) => `${part.name}: ${resultText(part).slice(0, 200)}`)
+        .join(" | "),
     },
     {
       name: "every new pstack worker generated with its reported model/variant",
@@ -433,20 +579,32 @@ export async function portChecks(evidence: Evidence): Promise<Check[]> {
       pass: guessedReads.length === 0,
       detail: shown(guessedReads),
     },
-  ]
+  ];
 }
 
-export function playbookChecks(evidence: Evidence, playbook: string | undefined): Check[] {
-  if (!playbook) return []
+export function playbookChecks(
+  evidence: Evidence,
+  playbook: string | undefined,
+): Check[] {
+  if (!playbook) return [];
   const opened = evidence.calls.some(
     (part) =>
       part.state.status === "completed" &&
-      ((part.name === "read" && String(part.state.input?.path ?? "").endsWith(`playbooks/${playbook}`)) ||
-        (part.name === "shell" && String(part.state.input?.command ?? "").includes(`playbooks/${playbook}`))),
-  )
+      ((part.name === "read" &&
+        String(part.state.input?.path ?? "").endsWith(
+          `playbooks/${playbook}`,
+        )) ||
+        (part.name === "shell" &&
+          String(part.state.input?.command ?? "").includes(
+            `playbooks/${playbook}`,
+          ))),
+  );
   const todos = evidence.calls.filter(
-    (part) => part.name === "todowrite" && part.session === evidence.owner && part.state.status === "completed",
-  )
+    (part) =>
+      part.name === "todowrite" &&
+      part.session === evidence.owner &&
+      part.state.status === "completed",
+  );
   return [
     { name: `opened playbooks/${playbook}`, kind: "playbook", pass: opened },
     {
@@ -455,64 +613,98 @@ export function playbookChecks(evidence: Evidence, playbook: string | undefined)
       pass: todos.length > 0,
       detail: `${todos.length} completed todowrite calls`,
     },
-  ]
+  ];
 }
 
 export async function runScenario(scenario: Scenario, reports: string) {
-  const started = Date.now()
-  const world = await startWorld(scenario.world ?? {})
+  const started = Date.now();
+  const world = await startWorld(scenario.world ?? {});
   try {
-    return await recordScenario(world, scenario, reports, started)
+    return await recordScenario(world, scenario, reports, started);
   } finally {
-    await world.stop()
+    await world.stop();
   }
 }
 
-async function recordScenario(world: World, scenario: Scenario, reports: string, started: number) {
-  let evidence: Evidence | undefined
-  let checks: Check[] = []
-  let failure: string | undefined
-  let task: string | undefined
-  const operatorLog = operator(world, scenario)
+async function recordScenario(
+  world: World,
+  scenario: Scenario,
+  reports: string,
+  started: number,
+) {
+  let evidence: Evidence | undefined;
+  let checks: Check[] = [];
+  let failure: string | undefined;
+  let task: string | undefined;
+  const operatorLog = operator(world, scenario);
   try {
-    const context: SetupResult = (await scenario.setup?.(world)) ?? {}
-    const deadline = started + scenario.minutes * 60_000
-    const owner = await world.client.session.create({ ...at(world), title: scenario.id })
-    task = typeof scenario.task === "function" ? scenario.task(context) : scenario.task
-    if (scenario.plain) await world.client.session.prompt({ sessionID: owner.id, text: task })
-    else await world.client.session.command({ sessionID: owner.id, name: "poteto-mode", text: task })
+    const context: SetupResult = (await scenario.setup?.(world)) ?? {};
+    const deadline = started + scenario.minutes * 60_000;
+    const owner = await world.client.session.create({
+      ...at(world),
+      title: scenario.id,
+    });
+    task =
+      typeof scenario.task === "function"
+        ? scenario.task(context)
+        : scenario.task;
+    if (scenario.plain)
+      await world.client.session.prompt({ sessionID: owner.id, text: task });
+    else
+      await world.client.session.command({
+        sessionID: owner.id,
+        name: "poteto-mode",
+        text: task,
+      });
     if (scenario.interruptAfterMs) {
-      await sleep(scenario.interruptAfterMs)
-      await interruptAll(world)
+      await sleep(scenario.interruptAfterMs);
+      await interruptAll(world);
     }
-    let timedOut = !(await quiescent(world, deadline))
-    let ownerID = owner.id
+    let timedOut = !(await quiescent(world, deadline));
+    let ownerID = owner.id;
     for (const followUp of scenario.followUps ?? []) {
-      if (timedOut) break
+      if (timedOut) break;
       const sessionID = followUp.newSession
-        ? (await world.client.session.create({ ...at(world), title: `${scenario.id} follow-up` })).id
-        : ownerID
-      const message = typeof followUp.text === "function" ? followUp.text(context) : followUp.text
-      if (followUp.plain) await world.client.session.prompt({ sessionID, text: message })
-      else await world.client.session.command({ sessionID, name: "poteto-mode", text: message })
+        ? (
+            await world.client.session.create({
+              ...at(world),
+              title: `${scenario.id} follow-up`,
+            })
+          ).id
+        : ownerID;
+      const message =
+        typeof followUp.text === "function"
+          ? followUp.text(context)
+          : followUp.text;
+      if (followUp.plain)
+        await world.client.session.prompt({ sessionID, text: message });
+      else
+        await world.client.session.command({
+          sessionID,
+          name: "poteto-mode",
+          text: message,
+        });
       if (followUp.interruptAfterMs) {
-        await sleep(followUp.interruptAfterMs)
-        await interruptAll(world)
+        await sleep(followUp.interruptAfterMs);
+        await interruptAll(world);
       }
-      timedOut = !(await quiescent(world, deadline))
-      if (followUp.newSession) ownerID = sessionID
+      timedOut = !(await quiescent(world, deadline));
+      if (followUp.newSession) ownerID = sessionID;
     }
-    if (timedOut) await interruptAll(world)
-    await operatorLog.stop()
-    evidence = await gather(world, ownerID, operatorLog, timedOut, started)
+    if (timedOut) await interruptAll(world);
+    await operatorLog.stop();
+    evidence = await gather(world, ownerID, operatorLog, timedOut, started);
     checks = [
       ...(await portChecks(evidence)),
       ...playbookChecks(evidence, scenario.playbook),
       ...(await scenario.checks(evidence, context)),
-    ]
+    ];
   } catch (error) {
-    failure = error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error)
-    await operatorLog.stop()
+    failure =
+      error instanceof Error
+        ? `${error.message}\n${error.stack ?? ""}`
+        : String(error);
+    await operatorLog.stop();
   }
   const report = {
     id: scenario.id,
@@ -530,7 +722,10 @@ async function recordScenario(world: World, scenario: Scenario, reports: string,
     toolCalls: evidence?.calls.length ?? 0,
     tools: Object.entries(
       (evidence?.calls ?? []).reduce<Record<string, number>>(
-        (counts, part) => ({ ...counts, [part.name]: (counts[part.name] ?? 0) + 1 }),
+        (counts, part) => ({
+          ...counts,
+          [part.name]: (counts[part.name] ?? 0) + 1,
+        }),
         {},
       ),
     ),
@@ -543,7 +738,9 @@ async function recordScenario(world: World, scenario: Scenario, reports: string,
         error: resultText(part).slice(0, 400),
       })),
     spawns: (evidence?.calls ?? [])
-      .filter((part) => part.name === "pstack_spawn" || part.name === "subagent")
+      .filter(
+        (part) => part.name === "pstack_spawn" || part.name === "subagent",
+      )
       .map((part) => ({
         tool: part.name,
         status: part.state.status,
@@ -589,17 +786,23 @@ async function recordScenario(world: World, scenario: Scenario, reports: string,
     git: evidence?.git ?? null,
     reply: evidence?.reply ?? "",
     checks,
-  }
-  await mkdir(reports, { recursive: true })
-  await writeFile(path.join(reports, `${scenario.id}.json`), JSON.stringify(report, null, 2))
-  const transcripts: Record<string, unknown> = {}
+  };
+  await mkdir(reports, { recursive: true });
+  await writeFile(
+    path.join(reports, `${scenario.id}.json`),
+    JSON.stringify(report, null, 2),
+  );
+  const transcripts: Record<string, unknown> = {};
   for (const session of evidence?.sessions ?? [])
     transcripts[session.id] = {
       ...session,
       messages: await sessionServer(world, session)
         .client.session.context({ sessionID: session.id })
         .catch(() => []),
-    }
-  await writeFile(path.join(reports, `${scenario.id}.transcripts.json`), JSON.stringify(transcripts, null, 1))
-  return report
+    };
+  await writeFile(
+    path.join(reports, `${scenario.id}.transcripts.json`),
+    JSON.stringify(transcripts, null, 1),
+  );
+  return report;
 }

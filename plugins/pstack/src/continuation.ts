@@ -1,8 +1,11 @@
-import { Goal } from "@opencode/schema/goal"
-import type { SessionContext, SessionPrompt } from "@opencode/plugin/promise/session"
-import type { ToolContext } from "@opencode/plugin/promise/tool"
-import { Message } from "@opencode/ai"
-import { Effect } from "effect"
+import { Goal } from "@opencode/schema/goal";
+import type {
+  SessionContext,
+  SessionPrompt,
+} from "@opencode/plugin/promise/session";
+import type { ToolContext } from "@opencode/plugin/promise/tool";
+import { Message } from "@opencode/ai";
+import { Effect } from "effect";
 import {
   type AutomationRecord,
   type Ctx,
@@ -13,113 +16,159 @@ import {
   type RunInput,
   type RunRecord,
   type RunStore,
-} from "./run-state.js"
+} from "./run-state.js";
 
 export interface IdleWork {
-  readonly kind: string
-  readonly sessionID: string
+  readonly kind: string;
+  readonly sessionID: string;
 }
 
-type TimerTick = { readonly automationID: string; readonly overlap: boolean; delivered: boolean }
+type TimerTick = {
+  readonly automationID: string;
+  readonly overlap: boolean;
+  delivered: boolean;
+};
 
 export class Continuation {
-  private readonly scheduling = new Set<string>()
-  private readonly timerTicks = new Map<string, Map<string, TimerTick>>()
+  private readonly scheduling = new Set<string>();
+  private readonly timerTicks = new Map<string, Map<string, TimerTick>>();
   constructor(
     private readonly ctx: Ctx,
     private readonly store: RunStore,
     private readonly cleanupStopped?: (run: RunRecord) => Promise<void>,
   ) {}
 
-  wakeEnqueued(sessionID: string, messageID: string, metadata?: Record<string, unknown>) {
-    const wake = metadata?.["pstack-wake"]
-    if (!isRecord(wake) || wake.timerMessageID !== messageID || typeof wake.automationID !== "string") return
-    const ticks = this.timerTicks.get(sessionID) ?? new Map<string, TimerTick>()
+  wakeEnqueued(
+    sessionID: string,
+    messageID: string,
+    metadata?: Record<string, unknown>,
+  ) {
+    const wake = metadata?.["pstack-wake"];
+    if (
+      !isRecord(wake) ||
+      wake.timerMessageID !== messageID ||
+      typeof wake.automationID !== "string"
+    )
+      return;
+    const ticks =
+      this.timerTicks.get(sessionID) ?? new Map<string, TimerTick>();
     if (!ticks.has(messageID)) {
       ticks.set(messageID, {
         automationID: wake.automationID,
         overlap: this.hasTimerTick(sessionID, wake.automationID),
         delivered: false,
-      })
-      this.timerTicks.set(sessionID, ticks)
+      });
+      this.timerTicks.set(sessionID, ticks);
     }
   }
 
   wakeDelivered(sessionID: string, messageID: string) {
-    const tick = this.timerTicks.get(sessionID)?.get(messageID)
-    if (tick) tick.delivered = true
+    const tick = this.timerTicks.get(sessionID)?.get(messageID);
+    if (tick) tick.delivered = true;
   }
 
   wakeCancelled(sessionID: string, messageID: string) {
-    const ticks = this.timerTicks.get(sessionID)
-    ticks?.delete(messageID)
-    if (ticks?.size === 0) this.timerTicks.delete(sessionID)
+    const ticks = this.timerTicks.get(sessionID);
+    ticks?.delete(messageID);
+    if (ticks?.size === 0) this.timerTicks.delete(sessionID);
   }
 
   sessionSettled(sessionID: string) {
     for (const [messageID, tick] of this.timerTicks.get(sessionID) ?? [])
-      if (tick.delivered) this.wakeCancelled(sessionID, messageID)
+      if (tick.delivered) this.wakeCancelled(sessionID, messageID);
   }
 
-  private hasTimerTick(sessionID: string, automationID: string, except?: string) {
+  private hasTimerTick(
+    sessionID: string,
+    automationID: string,
+    except?: string,
+  ) {
     for (const [id, tick] of this.timerTicks.get(sessionID) ?? [])
-      if (id !== except && !tick.overlap && tick.automationID === automationID) return true
-    return false
+      if (id !== except && !tick.overlap && tick.automationID === automationID)
+        return true;
+    return false;
   }
 
   async idle(sessionID: string, background: readonly IdleWork[]) {
-    const mode = await this.store.getMode(sessionID)
-    const run = mode?.runID ? await this.store.getRun(mode.runID) : undefined
-    if (!run || run.sessionID !== sessionID || run.status !== "active" || !run.wake.idle) return
+    const mode = await this.store.getMode(sessionID);
+    const run = mode?.runID ? await this.store.getRun(mode.runID) : undefined;
+    if (
+      !run ||
+      run.sessionID !== sessionID ||
+      run.status !== "active" ||
+      !run.wake.idle
+    )
+      return;
     if (await this.goalActive(sessionID))
-      return this.quiet(run, "a native /goal is active in this session, so the pstack continuation stands down")
+      return this.quiet(
+        run,
+        "a native /goal is active in this session, so the pstack continuation stands down",
+      );
     // The session's own job, shell or subagent wakes it with its own notice, and this hook runs again then. A
     // grandchild's work wakes its own parent, never this session, so it is not waited on here.
-    if (background.some((work) => work.sessionID === sessionID)) return
-    const workers = await this.store.listWorkers(run.id)
+    if (background.some((work) => work.sessionID === sessionID)) return;
+    const workers = await this.store.listWorkers(run.id);
     if (
       workers.some(
         (worker) =>
-          !worker.linked && worker.parentID === sessionID && ["pending", "placed", "running"].includes(worker.state),
+          !worker.linked &&
+          worker.parentID === sessionID &&
+          ["pending", "placed", "running"].includes(worker.state),
       )
     )
-      return
+      return;
     if (run.wake.round > 0 && !(await this.progressed(sessionID, run)))
       return this.quiet(
         run,
         "the last continuation made no tool call, so this one waits for new input, a report or a heartbeat",
-      )
+      );
     const next = await this.store.updateRun(
       run.id,
-      (current) => ({ ...current, wake: { idle: current.wake.idle, round: current.wake.round + 1, last: Date.now() } }),
+      (current) => ({
+        ...current,
+        wake: {
+          idle: current.wake.idle,
+          round: current.wake.round + 1,
+          last: Date.now(),
+        },
+      }),
       run,
-    )
-    if (!next) return
+    );
+    if (!next) return;
     await this.ctx.session.synthetic({
       sessionID,
       text: continuationText(next),
       description: "pstack: continue the run",
       metadata: { source: "pstack", runID: next.id, round: next.wake.round },
-    })
+    });
   }
 
   private async quiet(run: RunRecord, reason: string) {
-    if (run.wake.quiet === reason) return
-    await this.store.updateRun(run.id, (current) => ({ ...current, wake: { ...current.wake, quiet: reason } }), run)
+    if (run.wake.quiet === reason) return;
+    await this.store.updateRun(
+      run.id,
+      (current) => ({ ...current, wake: { ...current.wake, quiet: reason } }),
+      run,
+    );
   }
 
   private async goalActive(sessionID: string) {
     try {
-      const goal = await this.ctx.rpc(Goal.Definition).get({ sessionID })
-      return isRecord(goal) && goal.status === "active"
+      const goal = await this.ctx.rpc(Goal.Definition).get({ sessionID });
+      return isRecord(goal) && goal.status === "active";
     } catch (error) {
-      if (isRecord(error) && (error.type === "rpc.unavailable" || error.type === "rpc.method_not_found")) return false
-      throw error
+      if (
+        isRecord(error) &&
+        (error.type === "rpc.unavailable" ||
+          error.type === "rpc.method_not_found")
+      )
+        return false;
+      throw error;
     }
   }
 
   private async progressed(sessionID: string, run: RunRecord) {
-    const messages = await this.ctx.session.context({ sessionID })
+    const messages = await this.ctx.session.context({ sessionID });
     const start = messages.findLastIndex(
       (message) =>
         message.type === "synthetic" &&
@@ -127,39 +176,53 @@ export class Continuation {
         message.metadata.source === "pstack" &&
         message.metadata.runID === run.id &&
         typeof message.metadata.round === "number",
-    )
-    if (start === -1) return true
+    );
+    if (start === -1) return true;
     return messages
       .slice(start + 1)
       .some(
         (message) =>
           message.type === "user" ||
           message.type === "synthetic" ||
-          (message.type === "assistant" && message.content.some((part) => part.type === "tool")),
-      )
+          (message.type === "assistant" &&
+            message.content.some((part) => part.type === "tool")),
+      );
   }
 
   async record(run: RunRecord, automationID: string, purpose: string) {
-    const bound = await this.automationRun(run.sessionID, automationID)
-    if (bound && bound.id !== run.id) throw new Error(`Automation ${automationID} belongs to run ${bound.id}.`)
-    const recorded = await this.store.listAutomations(run.id)
-    const automations = await this.ctx.experimental.automation.list({ sessionID: run.sessionID })
-    const automation = automations.find((entry) => entry.id === automationID && entry.sessionID === run.sessionID)
+    const bound = await this.automationRun(run.sessionID, automationID);
+    if (bound && bound.id !== run.id)
+      throw new Error(`Automation ${automationID} belongs to run ${bound.id}.`);
+    const recorded = await this.store.listAutomations(run.id);
+    const automations = await this.ctx.experimental.automation.list({
+      sessionID: run.sessionID,
+    });
+    const automation = automations.find(
+      (entry) => entry.id === automationID && entry.sessionID === run.sessionID,
+    );
     if (!automation)
       throw new Error(
         `No automation ${automationID} owned by this session. Create it in the run's owner session first.`,
-      )
-    if (automation.action.type !== "prompt" || automation.action.to.session !== run.sessionID)
-      throw new Error("A pstack wake must be a prompt to the original owner session.")
-    if (automation.status === "done") throw new Error(`Automation ${automationID} has already ended.`)
-    const trigger = automation.trigger.type === "event" ? "event" : "timer"
-    await this.reconcileMissing(run, recorded, automations)
-    const previous = recorded.find((entry) => entry.id === automationID)
+      );
+    if (
+      automation.action.type !== "prompt" ||
+      automation.action.to.session !== run.sessionID
+    )
+      throw new Error(
+        "A pstack wake must be a prompt to the original owner session.",
+      );
+    if (automation.status === "done")
+      throw new Error(`Automation ${automationID} has already ended.`);
+    const trigger = automation.trigger.type === "event" ? "event" : "timer";
+    await this.reconcileMissing(run, recorded, automations);
+    const previous = recorded.find((entry) => entry.id === automationID);
     if ((await this.store.getRun(run.id))?.status !== "active") {
-      await this.ctx.experimental.automation.delete({ automationID })
-      throw new Error(`Run ${run.id} is no longer active; the wake was deleted.`)
+      await this.ctx.experimental.automation.delete({ automationID });
+      throw new Error(
+        `Run ${run.id} is no longer active; the wake was deleted.`,
+      );
     }
-    const now = Date.now()
+    const now = Date.now();
     await this.store.armAutomation(run.id, {
       id: automationID,
       purpose,
@@ -167,7 +230,7 @@ export class Continuation {
       state: "armed",
       created: previous?.created ?? now,
       updated: now,
-    })
+    });
   }
 
   private async reconcileMissing(
@@ -175,7 +238,11 @@ export class Continuation {
     recorded: readonly AutomationRecord[],
     native: readonly { id: string; status: string }[],
   ) {
-    const live = new Set(native.filter((entry) => entry.status !== "done").map((entry) => entry.id))
+    const live = new Set(
+      native
+        .filter((entry) => entry.status !== "done")
+        .map((entry) => entry.id),
+    );
     for (const entry of recorded) {
       if (entry.state === "armed" && !live.has(entry.id))
         await this.store.putAutomation(run.id, {
@@ -183,27 +250,35 @@ export class Continuation {
           state: "disarmed",
           reason: "it ended or was deleted",
           updated: Date.now(),
-        })
+        });
     }
   }
 
   async schedule(run: RunRecord, input: RunInput, context: ToolContext) {
-    const trigger = input.trigger!
-    const purpose = input.purpose!
-    const group = trigger.type === "event" ? "event" : "timer"
-    const key = `${run.id}:${group}`
-    if (this.scheduling.has(key)) throw new Error(`A ${group} for this run is already being scheduled.`)
-    this.scheduling.add(key)
+    const trigger = input.trigger!;
+    const purpose = input.purpose!;
+    const group = trigger.type === "event" ? "event" : "timer";
+    const key = `${run.id}:${group}`;
+    if (this.scheduling.has(key))
+      throw new Error(`A ${group} for this run is already being scheduled.`);
+    this.scheduling.add(key);
     try {
-      const { signal } = context
-      const recorded = await this.store.listAutomations(run.id)
-      const native = await this.ctx.experimental.automation.list({ sessionID: run.sessionID }, { signal })
-      await this.reconcileMissing(run, recorded, native)
+      const { signal } = context;
+      const recorded = await this.store.listAutomations(run.id);
+      const native = await this.ctx.experimental.automation.list(
+        { sessionID: run.sessionID },
+        { signal },
+      );
+      await this.reconcileMissing(run, recorded, native);
       if (
-        (await this.store.listAutomations(run.id)).some((entry) => entry.state === "armed" && entry.trigger === group)
+        (await this.store.listAutomations(run.id)).some(
+          (entry) => entry.state === "armed" && entry.trigger === group,
+        )
       )
-        throw new Error(`This run already has an armed ${group}. Disarm it before replacing it.`)
-      signal.throwIfAborted()
+        throw new Error(
+          `This run already has an armed ${group}. Disarm it before replacing it.`,
+        );
+      signal.throwIfAborted();
       const created = await Effect.runPromise(
         context.tool.call("automation_create", {
           name: `pstack: ${purpose}`,
@@ -215,49 +290,66 @@ export class Continuation {
           },
           ...(input.expires ? { expires: input.expires } : {}),
         }),
-      )
+      );
       const automationID =
-        isRecord(created.output) && typeof created.output.id === "string" ? created.output.id : undefined
-      if (!automationID) throw new Error("OpenCode did not return an automation ID; do not claim the wake was armed.")
+        isRecord(created.output) && typeof created.output.id === "string"
+          ? created.output.id
+          : undefined;
+      if (!automationID)
+        throw new Error(
+          "OpenCode did not return an automation ID; do not claim the wake was armed.",
+        );
       try {
-        signal.throwIfAborted()
-        await this.record(run, automationID, purpose)
+        signal.throwIfAborted();
+        await this.record(run, automationID, purpose);
       } catch (error) {
         try {
-          await this.delete(run, automationID)
+          await this.delete(run, automationID);
         } catch (cleanupError) {
           throw new AggregateError(
             [error, cleanupError],
             `${errorText(error)} The automation ${automationID} could not be deleted either (${errorText(cleanupError)}), so it may still fire.`,
             { cause: cleanupError },
-          )
+          );
         }
-        throw error
+        throw error;
       }
-      return { content: `Scheduled ${automationID} for run ${run.id}: ${purpose}.`, metadata: { automationID } }
+      return {
+        content: `Scheduled ${automationID} for run ${run.id}: ${purpose}.`,
+        metadata: { automationID },
+      };
     } finally {
-      this.scheduling.delete(key)
+      this.scheduling.delete(key);
     }
   }
 
   async prepareWake(event: SessionPrompt) {
-    const automation = event.metadata?.automation
-    if (!isRecord(automation) || typeof automation.id !== "string") return
-    const wake = /^pstack wake (run_[a-z0-9]+)\n/.exec(event.prompt.text)
-    const wakeRunID = wake?.[1]
+    const automation = event.metadata?.automation;
+    if (!isRecord(automation) || typeof automation.id !== "string") return;
+    const wake = /^pstack wake (run_[a-z0-9]+)\n/.exec(event.prompt.text);
+    const wakeRunID = wake?.[1];
     const run = wakeRunID
       ? await this.store.getRun(wakeRunID)
-      : await this.automationRun(event.sessionID, automation.id)
-    if (!wake && !run) return
-    const record = run ? await this.armedAutomation(run, event.sessionID, automation.id) : undefined
-    if (!run || !record) throw new Error("That pstack wake is no longer armed.")
-    const timer = record.trigger === "timer"
+      : await this.automationRun(event.sessionID, automation.id);
+    if (!wake && !run) return;
+    const record = run
+      ? await this.armedAutomation(run, event.sessionID, automation.id)
+      : undefined;
+    if (!run || !record)
+      throw new Error("That pstack wake is no longer armed.");
+    const timer = record.trigger === "timer";
     if (timer && this.hasTimerTick(event.sessionID, automation.id))
-      throw new Error("A tick for this pstack timer is already active; skipping overlapping tick.")
+      throw new Error(
+        "A tick for this pstack timer is already active; skipping overlapping tick.",
+      );
     if (wake) {
-      event.prompt.text = `${continuationText(run)}\n${event.prompt.text.slice(wake[0].length)}`
-      for (const attachments of [event.prompt.files, event.prompt.agents, event.prompt.skills]) {
-        for (const attachment of attachments ?? []) delete attachment.mention
+      event.prompt.text = `${continuationText(run)}\n${event.prompt.text.slice(wake[0].length)}`;
+      for (const attachments of [
+        event.prompt.files,
+        event.prompt.agents,
+        event.prompt.skills,
+      ]) {
+        for (const attachment of attachments ?? []) delete attachment.mention;
       }
     }
     event.metadata = {
@@ -267,22 +359,32 @@ export class Continuation {
         automationID: automation.id,
         ...(timer ? { timerMessageID: event.messageID } : {}),
       },
-    }
-    event.delivery = "queue"
+    };
+    event.delivery = "queue";
   }
 
   private async automationRun(sessionID: string, automationID: string) {
     for (const run of await this.store.allRuns()) {
-      if (run.sessionID !== sessionID || run.mirrored) continue
-      if ((await this.store.listAutomations(run.id)).some((entry) => entry.id === automationID)) return run
+      if (run.sessionID !== sessionID || run.mirrored) continue;
+      if (
+        (await this.store.listAutomations(run.id)).some(
+          (entry) => entry.id === automationID,
+        )
+      )
+        return run;
     }
   }
 
-  private async armedAutomation(run: RunRecord, sessionID: string, automationID: string) {
-    if (run.sessionID !== sessionID || run.status !== "active") return undefined
+  private async armedAutomation(
+    run: RunRecord,
+    sessionID: string,
+    automationID: string,
+  ) {
+    if (run.sessionID !== sessionID || run.status !== "active")
+      return undefined;
     return (await this.store.listAutomations(run.id)).find(
       (entry) => entry.id === automationID && entry.state === "armed",
-    )
+    );
   }
 
   /**
@@ -290,59 +392,101 @@ export class Continuation {
    * tool-driven step of a round, so a round that has started keeps its steps even if it closed its own run.
    */
   async checkQueuedWake(event: SessionContext) {
-    const lastAssistant = event.messages.findLastIndex((message) => message.role === "assistant")
-    let cancelled = false
-    for (let index = event.messages.length - 1; index > lastAssistant; index--) {
-      const message = event.messages[index]!
-      if (message.role !== "user") continue
-      const metadata = message.metadata
-      const wake = metadata?.["pstack-wake"]
-      const marker = isRecord(wake) ? wake : undefined
-      const idle = metadata?.source === "pstack" && typeof metadata.round === "number"
-      const runID = marker ? marker.runID : idle ? metadata.runID : undefined
-      if (typeof runID !== "string") continue
-      const automationID = typeof marker?.automationID === "string" ? marker.automationID : undefined
-      const messageID = typeof marker?.timerMessageID === "string" ? marker.timerMessageID : undefined
-      const tick = messageID === undefined ? undefined : this.timerTicks.get(event.sessionID)?.get(messageID)
+    const lastAssistant = event.messages.findLastIndex(
+      (message) => message.role === "assistant",
+    );
+    let cancelled = false;
+    for (
+      let index = event.messages.length - 1;
+      index > lastAssistant;
+      index--
+    ) {
+      const message = event.messages[index]!;
+      if (message.role !== "user") continue;
+      const metadata = message.metadata;
+      const wake = metadata?.["pstack-wake"];
+      const marker = isRecord(wake) ? wake : undefined;
+      const idle =
+        metadata?.source === "pstack" && typeof metadata.round === "number";
+      const runID = marker ? marker.runID : idle ? metadata.runID : undefined;
+      if (typeof runID !== "string") continue;
+      const automationID =
+        typeof marker?.automationID === "string"
+          ? marker.automationID
+          : undefined;
+      const messageID =
+        typeof marker?.timerMessageID === "string"
+          ? marker.timerMessageID
+          : undefined;
+      const tick =
+        messageID === undefined
+          ? undefined
+          : this.timerTicks.get(event.sessionID)?.get(messageID);
       const overlap =
         tick?.overlap ||
         (messageID !== undefined &&
           automationID !== undefined &&
-          this.hasTimerTick(event.sessionID, automationID, messageID))
-      const run = await this.store.getRun(runID)
+          this.hasTimerTick(event.sessionID, automationID, messageID));
+      const run = await this.store.getRun(runID);
       const active =
         !overlap &&
         run !== undefined &&
         (automationID !== undefined
-          ? (await this.armedAutomation(run, event.sessionID, automationID)) !== undefined
-          : run.status === "active" && run.wake.idle && run.sessionID === event.sessionID)
-      if (active) continue
-      event.messages.splice(index, 1)
-      cancelled = true
+          ? (await this.armedAutomation(run, event.sessionID, automationID)) !==
+            undefined
+          : run.status === "active" &&
+            run.wake.idle &&
+            run.sessionID === event.sessionID);
+      if (active) continue;
+      event.messages.splice(index, 1);
+      cancelled = true;
     }
-    if (!cancelled || event.messages.slice(lastAssistant + 1).some((message) => message.role === "user")) return
-    event.messages.push(Message.user("This queued pstack wake was cancelled. End this turn without doing work."))
-    for (const tool of Object.keys(event.tools)) delete event.tools[tool]
+    if (
+      !cancelled ||
+      event.messages
+        .slice(lastAssistant + 1)
+        .some((message) => message.role === "user")
+    )
+      return;
+    event.messages.push(
+      Message.user(
+        "This queued pstack wake was cancelled. End this turn without doing work.",
+      ),
+    );
+    for (const tool of Object.keys(event.tools)) delete event.tools[tool];
   }
 
   async disarmOne(run: RunRecord, automationID: string, reason: string) {
-    const automations = await this.store.listAutomations(run.id)
-    const automation = automations.find((entry) => entry.id === automationID)
-    if (!automation) throw new Error(`Run ${run.id} has no recorded automation ${automationID}.`)
-    if (automation.state === "disarmed" && !automation.deletePending) return
-    const disarmed = { ...automation, state: "disarmed" as const, reason, updated: Date.now() }
-    await this.store.putAutomation(run.id, { ...disarmed, deletePending: true })
-    await this.delete(run, automation.id)
-    delete disarmed.deletePending
-    await this.store.putAutomation(run.id, disarmed)
+    const automations = await this.store.listAutomations(run.id);
+    const automation = automations.find((entry) => entry.id === automationID);
+    if (!automation)
+      throw new Error(
+        `Run ${run.id} has no recorded automation ${automationID}.`,
+      );
+    if (automation.state === "disarmed" && !automation.deletePending) return;
+    const disarmed = {
+      ...automation,
+      state: "disarmed" as const,
+      reason,
+      updated: Date.now(),
+    };
+    await this.store.putAutomation(run.id, {
+      ...disarmed,
+      deletePending: true,
+    });
+    await this.delete(run, automation.id);
+    delete disarmed.deletePending;
+    await this.store.putAutomation(run.id, disarmed);
   }
 
   private async delete(run: RunRecord, automationID: string) {
     try {
-      await this.ctx.experimental.automation.delete({ automationID })
+      await this.ctx.experimental.automation.delete({ automationID });
     } catch (error) {
-      const remaining = await this.ctx.experimental.automation.list({ sessionID: run.sessionID })
-      if (remaining.some((entry) => entry.id === automationID)) throw error
+      const remaining = await this.ctx.experimental.automation.list({
+        sessionID: run.sessionID,
+      });
+      if (remaining.some((entry) => entry.id === automationID)) throw error;
     }
   }
 
@@ -350,92 +494,129 @@ export class Continuation {
   async disarm(run: RunRecord, reason: string) {
     const armed = (await this.store.listAutomations(run.id)).filter(
       (automation) => automation.state === "armed" || automation.deletePending,
-    )
-    const results = await Promise.allSettled(armed.map((automation) => this.disarmOne(run, automation.id, reason)))
+    );
+    const results = await Promise.allSettled(
+      armed.map((automation) => this.disarmOne(run, automation.id, reason)),
+    );
     await this.store.updateRun(run.id, (current) =>
-      current.wake.idle ? { ...current, wake: { ...current.wake, idle: false } } : current,
-    )
-    const failed = results.flatMap((result, index) => (result.status === "rejected" ? [armed[index]!.id] : []))
-    if (failed.length > 0) throw new Error(`Could not delete ${failed.join(", ")}.`)
+      current.wake.idle
+        ? { ...current, wake: { ...current.wake, idle: false } }
+        : current,
+    );
+    const failed = results.flatMap((result, index) =>
+      result.status === "rejected" ? [armed[index]!.id] : [],
+    );
+    if (failed.length > 0)
+      throw new Error(`Could not delete ${failed.join(", ")}.`);
   }
 
   async sessionDeleted(sessionID: string) {
-    this.timerTicks.delete(sessionID)
-    const owned = (await this.store.allRuns()).filter((run) => !run.mirrored && run.sessionID === sessionID)
+    this.timerTicks.delete(sessionID);
+    const owned = (await this.store.allRuns()).filter(
+      (run) => !run.mirrored && run.sessionID === sessionID,
+    );
     const results = await Promise.allSettled(
       owned.map(async (run) => {
         if (!OPEN_STATUSES.has(run.status) && !run.stopCleanupPending)
-          return this.disarm(run, "its session was deleted")
+          return this.disarm(run, "its session was deleted");
         const stopped = await this.store.updateRun(run.id, (current) => ({
           ...current,
-          ...(OPEN_STATUSES.has(current.status) ? { status: "stopped", reason: "its session was deleted" } : {}),
+          ...(OPEN_STATUSES.has(current.status)
+            ? { status: "stopped", reason: "its session was deleted" }
+            : {}),
           wake: { ...current.wake, idle: false },
           stopCleanupPending: true,
-        }))
-        if (stopped) await this.cleanStop(stopped)
+        }));
+        if (stopped) await this.cleanStop(stopped);
       }),
-    )
-    await this.store.removeMode(sessionID)
-    const errors = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
-    if (errors.length) throw new AggregateError(errors, `Cleanup failed for deleted session ${sessionID}.`)
+    );
+    await this.store.removeMode(sessionID);
+    const errors = results.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    if (errors.length)
+      throw new AggregateError(
+        errors,
+        `Cleanup failed for deleted session ${sessionID}.`,
+      );
   }
 
   async cleanStop(run: RunRecord) {
     const results = await Promise.allSettled([
       this.disarm(run, run.reason ?? `run ${run.status}`),
       this.cleanupStopped?.(run),
-    ])
-    const errors = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
-    if (errors.length) throw new Error(`Cleanup failed for run ${run.id}: ${errors.map(String).join("; ")}`)
+    ]);
+    const errors = results.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    if (errors.length)
+      throw new Error(
+        `Cleanup failed for run ${run.id}: ${errors.map(String).join("; ")}`,
+      );
     await this.store.updateRun(run.id, (current) => {
-      const next = { ...current }
-      delete next.stopCleanupPending
-      return next
-    })
+      const next = { ...current };
+      delete next.stopCleanupPending;
+      return next;
+    });
   }
 
   async reconcile() {
-    const runs = await this.store.allRuns()
-    const deleted = new Set<string>()
+    const runs = await this.store.allRuns();
+    const deleted = new Set<string>();
     for (const run of runs) {
-      if (run.mirrored || deleted.has(run.sessionID)) continue
+      if (run.mirrored || deleted.has(run.sessionID)) continue;
       if (run.stopCleanupPending) {
-        await this.cleanStop(run).catch((error: unknown) => console.warn("pstack: stop cleanup failed", error))
-        continue
+        await this.cleanStop(run).catch((error: unknown) =>
+          console.warn("pstack: stop cleanup failed", error),
+        );
+        continue;
       }
-      let session
+      let session;
       try {
-        session = await getSessionIfFound(this.ctx, run.sessionID)
+        session = await getSessionIfFound(this.ctx, run.sessionID);
       } catch (error) {
-        console.warn(`pstack: could not inspect session ${run.sessionID} during reconciliation`, error)
-        continue
+        console.warn(
+          `pstack: could not inspect session ${run.sessionID} during reconciliation`,
+          error,
+        );
+        continue;
       }
       if (!session) {
-        deleted.add(run.sessionID)
+        deleted.add(run.sessionID);
         await this.sessionDeleted(run.sessionID).catch((error: unknown) =>
           console.warn("pstack: deleted session cleanup failed", error),
-        )
-        continue
+        );
+        continue;
       }
-      const automations = await this.store.listAutomations(run.id)
+      const automations = await this.store.listAutomations(run.id);
       for (const automation of automations)
         if (automation.deletePending)
-          await this.disarmOne(run, automation.id, automation.reason ?? "disarmed").catch((error: unknown) =>
+          await this.disarmOne(
+            run,
+            automation.id,
+            automation.reason ?? "disarmed",
+          ).catch((error: unknown) =>
             console.warn("pstack: wake cleanup failed", error),
-          )
-      const recorded = automations.filter((automation) => automation.state === "armed")
-      if (recorded.length === 0) continue
+          );
+      const recorded = automations.filter(
+        (automation) => automation.state === "armed",
+      );
+      if (recorded.length === 0) continue;
       if (run.status !== "active") {
         await this.disarm(run, `run ${run.status}`).catch((error: unknown) =>
           console.warn("pstack: wake disarm failed", error),
-        )
-        continue
+        );
+        continue;
       }
-      const listed = await this.ctx.experimental.automation.list({ sessionID: run.sessionID }).catch(() => undefined)
-      if (!listed) continue
+      const listed = await this.ctx.experimental.automation
+        .list({ sessionID: run.sessionID })
+        .catch(() => undefined);
+      if (!listed) continue;
       const existing = new Set(
-        listed.filter((automation) => automation.status !== "done").map((automation) => automation.id),
-      )
+        listed
+          .filter((automation) => automation.status !== "done")
+          .map((automation) => automation.id),
+      );
       for (const automation of recorded)
         if (!existing.has(automation.id))
           await this.store.putAutomation(run.id, {
@@ -443,9 +624,9 @@ export class Continuation {
             state: "disarmed",
             reason: "it no longer exists",
             updated: Date.now(),
-          })
+          });
     }
-    return this.store.allRuns()
+    return this.store.allRuns();
   }
 }
 
@@ -454,11 +635,16 @@ export function continuationText(run: RunRecord) {
     `<pstack-continuation run="${run.id}" round="${run.wake.round}">`,
     "This pstack run is still active, and its done predicate is not recorded as met.",
     ...(run.goal ? [`Goal: ${run.goal}`] : []),
-    ...(run.playbook ? [`Playbook: ${run.playbook}`, "Re-read the playbook and verify its gates before acting."] : []),
+    ...(run.playbook
+      ? [
+          `Playbook: ${run.playbook}`,
+          "Re-read the playbook and verify its gates before acting.",
+        ]
+      : []),
     ...(run.predicate ? [`Done predicate: ${run.predicate}`] : []),
     ...(run.phase ? [`Phase: ${run.phase}`] : []),
     "Check that the predicate still needs work. Take the next atomic step the playbook calls for, verify it against the predicate, and append its row to the decision trail.",
     "When the predicate holds on the real artifact, record that with pstack_run (complete, with the evidence). At a genuine dead end, record it with pstack_run (block, with the reason). A plateau is not a stop: pivot past it, and never relax the predicate.",
     "</pstack-continuation>",
-  ].join("\n")
+  ].join("\n");
 }
