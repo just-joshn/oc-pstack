@@ -2,13 +2,41 @@
 
 ## Unreleased
 
-### Removed
+Ports pstack 0.15.51 (cursor/plugins `aa9d1df`), and makes upstream's text the only source of truth.
 
-- The `pstack_grant` tool, its grant records and the grant lines in `pstack_run` `status`. Upstream pstack has no grant mechanism and no shipped text asked for one. A grant record that 0.2.x wrote is ignored.
+### Changed
+
+- Every shipped skill, playbook, agent and guide page is upstream's text, changed only where a Cursor mechanism is swapped for its OpenCode one. 584 files ship byte-identical to upstream. The flowchart design document and the rules derived from it are gone, so behavior that drifted from upstream is upstream's again:
+  - `comment-sicko` kills workaround and surprise comments in our own code and flags them `MUST KILL`.
+  - Bugbot triage asks by default and when in doubt, as upstream does.
+  - Benny's fix flow writes the failing test first when it is cheap, and Benny's triage and reproduce skills use upstream's marker and dedupe rules.
+  - `deslop` runs before each commit, `worktree-audit.sh` resolves its base and buckets worktrees as upstream does, and Shipping lands the verified run without a grant step.
+  - Arena runs a cross-judge when the parent's vendor is unknown, with a note.
+- Each playbook's per-role model becomes `pstack_spawn` with that role, `/verify-<app>` becomes the `@verify-<app>` mention, and ketchup's `/visualize` charts become Mermaid charts.
+- The README installs `@justjoshn/opencode-pstack` from npm. A checkout runs `npm ci` and points `plugins` at its `plugins/pstack` directory.
 
 ### Added
 
+- `/no-prose` audits agent-facing prose and prunes it by blinded ablation. It scans `AGENTS.md`, `CLAUDE.md`, the files the `instructions` array names, `.opencode/skills`, and nested `AGENTS.md` files.
+- The Eval playbook adds preregistration, control and negative-control arms, ablation for multi-part edits, `k >= 2` trials, deterministic grading before the judge, and intention-to-treat reporting.
 - `/make-bot-ui` builds a working webhook routine on OpenCode instead of stopping. The plugin registers a local MCP server, `pstack-webhooks`. Its `webhook_create` tool makes a hook, writes the URL and a random sender key to a 0600 `config.json` you name, and never returns the key. An authenticated `POST http://127.0.0.1:<port>/webhook/<id>` becomes a `webhook.received` push event, and an event automation made with Code Mode `tools.automation.create` wakes on it. The POST returns 200 only when a routine took the event, and 503 when none is listening. The server opens its port only once a hook exists.
+
+### Removed
+
+- The `pstack_grant` tool, its grant records and the grant lines in `pstack_run` `status`. A grant record that 0.2.x wrote is ignored.
+- Benny's `check-verdict.ts`, which only the port's extra verdict gate used.
+- Upstream's Claude Code adapter (`docs/harness/claude-code.md`), which maps Cursor names to Claude Code tools that do not exist on OpenCode.
+- `poteto-mode/references/watch-pr.md`, a port-only page no skill read.
+
+### Fixed
+
+- A stored worker record with an unknown placement or state is skipped instead of loaded.
+- An unrecognized `session.execution.*` event is no longer reported to the parent as a finished round.
+
+### Known limitations
+
+- Upstream's `worktree-audit.sh` reads worktree paths with `awk '{print $2}'`, so it cuts a path that contains a space.
+- On Node.js 26.14.0, the vendored statechart test "a view module that throws null stops the command with exit 2 and no stack trace" fails. See 0.2.2.
 
 ## 0.2.2 - 2026-12-04
 

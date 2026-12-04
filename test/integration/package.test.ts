@@ -119,7 +119,6 @@ await describe("package", async () => {
       );
       expect(listing).toContain("skills/poteto-mode/SKILL.md");
       expect(listing).toContain("commands/poteto-mode.md");
-      expect(listing).toContain("skills/poteto-mode/references/watch-pr.md");
       expect(listing).toContain("skills/create-skill/SKILL.md");
       expect(listing).toContain("skills/create-skill/validate.ts");
       expect(listing).toContain("skills/poteto-mode/scripts/bun.lock");

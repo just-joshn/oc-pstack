@@ -108,54 +108,45 @@ wording is still verified separately against `upstream/substitutions.yaml`.
 [oc-claude-agent]: https://github.com/anomalyco/opencode/blob/40ce89c032d204f6dd5e0f0c59e4d4ade59aff2b/services/site/src/docs/content/claude-agent.mdx
 [oc-mcp]: https://github.com/anomalyco/opencode/blob/40ce89c032d204f6dd5e0f0c59e4d4ade59aff2b/services/site/src/docs/content/mcp-servers.mdx
 
-## Adherence to `opencode-v2-native-pstack-flowcharts.md`
+## Adherence to upstream pstack
 
-The design at the repository root, [`opencode-v2-native-pstack-flowcharts.md`](../../opencode-v2-native-pstack-flowcharts.md),
-is the specification. Where the shipped text and the design differed, the shipped text changed to match the design.
+Cursor's pstack plugin at the commit pinned in [`upstream/revisions.json`](../../upstream/revisions.json) is the only
+source of truth. `upstream/snapshot` holds its exact bytes. Every shipped file is either byte-identical to it or built
+from it by the ordered exact-match rules in [`upstream/substitutions.yaml`](../../upstream/substitutions.yaml), and
+each rule swaps a Cursor mechanism for its OpenCode counterpart.
 
 ### How adherence is enforced
 
-`test/unit/flowcharts.test.ts` parses the design and fails on any departure:
+- `npm run vendor` rebuilds the shipped tree from the snapshot and the rules, and fails when a rule stops matching or
+  when a shipped file still holds a tracked Cursor token (paths, the `Task` tool and its fields, `AskQuestion`,
+  `todolist`, transcripts, `/loop`, `/visualize`, rules, automations, built-in `create-skill`, modes, cloud
+  workers) without an allow entry that says why.
+- `test/unit/package.test.ts` checks that the package ships every upstream skill and agent, one same-session command
+  for each non-principle skill and `/deslop`, and upstream setup-pstack's default role table.
+- `test/unit/rpc.test.ts` ties the plugin's reported upstream revision and the package description to the pin.
+- A read-only audit classified every rule as a mechanism swap, a native addition, a rewording or a behavior change.
+  Rewordings and behavior changes were removed, so the shipped text is upstream's apart from the swaps.
 
-- **Charts:** all 42 charts, 361 nodes and 366 transitions are parsed and counted. Each chart maps to the shipped file
-  that carries it. Every node label, every edge condition and the chart's bold obligation paragraph must appear in that
-  file verbatim, and each unconditional transition's target must follow its source. The mapping covers
-  `poteto-mode/SKILL.md` (entry, the three routing charts, the non-negotiables and delegation), `setup-pstack`, the 22
-  playbooks, the designed skills, the bundled `control-ui`, `control-cli` and `deslop`,
-  `poteto-mode/references/watch-pr.md` (both executable watcher charts) and Benny's `FOR_AGENTS.md`.
-- **Layout:** the package is `plugins/pstack/`, named `@justjoshn/opencode-pstack`, MIT, with `index.ts`
-  exporting `Plugin.define({ id: "pstack", setup })`, and `skills/`, `agents/`, `commands/`, `automations/` and `src/`.
-- **Skills:** the shipped skills are exactly the 35 indexed skills, the 24 principle leaves and the bundled
-  `control-ui`, `control-cli`, `deslop` and `create-skill`. Team Kit's other skills and agents are excluded in
-  `upstream/revisions.json`.
-- **Commands:** `commands/` holds one explicit same-session command for each indexed skill and `/deslop`.
-- **Agents:** `agents/` holds `poteto-agent` and `comment-sicko`. Their role variants are registered at runtime from
-  the role file (below).
-- **Configuration and models:** the README and setup guide carry the native local configuration example verbatim,
-  and `src/models.ts` carries the default model table's nine rows.
-
-`bun scripts/vendor.ts` rebuilds the shipped tree byte for byte from the pinned snapshot, the exact-match rules in
-`upstream/substitutions.yaml`, and the port-owned Shipping approval rules in `scripts/vendor.ts`.
-`scripts/derive-rules.ts` turns edits of vendored files into substitution rules and checks the rebuild. Verbatim
-design text that names Cursor (for example "Do not use Cursor slugs as OpenCode IDs") has an allow entry citing the
-chart it comes from.
+Files the package does not ship are listed with a reason in `upstream/revisions.json`: the Cursor and agent-plugins
+manifests, upstream's Claude Code adapter, Team Kit's always-applied rules, and the Team Kit skills and agents pstack
+does not use. pstack uses only Team Kit's `control-ui`, `control-cli` and `deslop`, and they ship verbatim apart from
+their swaps. The package adds one skill of its own, `create-skill`, in place of Cursor's built-in.
 
 ### Native interface contract
 
-| Design area                  | Implementation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Package / install            | `plugins/pstack/package.json` (`@justjoshn/opencode-pstack`, MIT, exports `./index.ts` and `./rpc`), `index.ts` with `Plugin.define({ id: "pstack", setup })`. Both upstream MIT notices ship under `LICENSES/`. The guide and Benny pack use `"plugins": ["./plugins/pstack"]`. No Cursor CLI or plugin cache.                                                                                                                                                                                                                     |
-| Skill catalog / invocation   | `src/resources.ts` registers every skill under its real `SKILL.md` path and keeps upstream's `disable-model-invocation`. `commands/*.md` name the skill each command attaches; the command runs in the parent session. `/poteto-mode` loads the hidden skill in the current session; `@poteto-mode` is the native mention. Persistent opt-in uses a keyed session instruction removed on exit.                                                                                                                                      |
-| Todos                        | `/setup-pstack`, `/figure-it-out`, `/arena` and `/swarm` check `todowrite` first. Every playbook copies its steps into the native todo list before work.                                                                                                                                                                                                                                                                                                                                                                            |
-| Model configuration          | `pstack/models.json` in the directory `opencode debug paths config` reports (`OPENCODE_CONFIG_DIR`, else `XDG_CONFIG_HOME` or `~/.config`, plus `opencode`). Revision 3 defaults, budget ladder, alias semantics and the xhigh ceiling are unchanged. Writes are atomic and reload the role agents.                                                                                                                                                                                                                                 |
-| Subagent / Task              | `src/role-agents.ts` registers a hidden native agent for each role, panel seat and job level, derived from `poteto-agent` or `general`, with the resolved `provider/model#variant` or no model for `inherit-parent`/`auto`. The model fallback is role → skill fallback → same family → omit model. A child of an agent with no model gets the parent's model. If configuration overrides the base agent's prompt or permissions, the worker runs as that configured base with the role's model on its session, so no rule is lost. |
-| Project and cloud workers    | Writable local workers get their own worktree and location-bound session. Remote workers run on a provisioned OpenCode host at the exact pushed ref and SHA, with records, receipts and relays to the parent; a required remote worker with no host is `BLOCKED`. Arena and Eval candidates may use a sanitized directory under the system temporary directory, outside any checkout.                                                                                                                                               |
-| Isolation and permissions    | Native permissions and denies stay in force. Workers cannot call `question`; read-only judges are limited to read tools; edits and shell starting directories are fenced to the worker's checkout.                                                                                                                                                                                                                                                                                                                                  |
-| Loop / wake / stop           | `pstack_run schedule` uses native timer or authorized MCP event automations bound to the run; `complete`, `block`, hold and stop disarm them.                                                                                                                                                                                                                                                                                                                                                                                       |
-| Audit / history              | `pstack_history` reads project- and directory-scoped session lists and transcripts and the native worktree inventory. `worktree-audit.sh` is read-only: it does not fetch or write refs. It holds untracked scratch and checkouts used by an active session or a live worker, compares paths canonically, and suggests `safe` only for a clean worktree merged into the base or whose PR merged.                                                                                                                                    |
-| Proof / cleanup dependencies | `control-ui` (now with the optional native desktop browser), `control-cli`, `deslop` (diff against main), `tdd` (cheap-test guard) and `create-skill` ship. The validator checks metadata, relative links, supporting files named in code spans and skills named for loading.                                                                                                                                                                                                                                                       |
-| Forge / watcher              | `watch-pr`'s sources, `package.json`, `bun.lock` and `tsconfig.json` are byte-identical to the pinned revision. `references/watch-pr.md` documents its flags, defaults, verdicts and exit codes.                                                                                                                                                                                                                                                                                                                                    |
-| Benny                        | Dormant pack; not registered as skills. The gates are unchanged; the plugin entry is the local package path.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Cursor mechanism                         | OpenCode mechanism                                                                                                                                                                                               |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plugin manifest and install              | `@justjoshn/opencode-pstack` (plugin ID `pstack`), `Plugin.define({ id: "pstack", setup })`, installed through `plugins` in `opencode.json(c)`. Both upstream MIT notices ship under `LICENSES/`.                |
+| Slash skills, `disable-model-invocation` | `src/resources.ts` registers every skill under its real path and maps `disable-model-invocation` to `autoinvoke: false`. `commands/*.md` load a skill in the current session. `@skill-id` is the native mention. |
+| `todolist`, `AskQuestion`                | `todowrite` (with `experimental.todo`) and the native `question` tool.                                                                                                                                           |
+| `pstack-models.mdc` rule                 | `pstack/models.json` in OpenCode's config directory, written and read with `pstack_models`. The defaults are upstream's revision 3 table.                                                                        |
+| `Task` subagents                         | `pstack_spawn` with `role`, `seat`, `agent`, `readOnly` and `exclude`, through hidden native agents per role and seat. Writable local workers get their own worktree.                                            |
+| Cloud agents and Project workers         | Workers on an operator-provisioned remote OpenCode host at an exact pushed ref and SHA; a required remote worker with no host is `BLOCKED`.                                                                      |
+| `/loop` and Cursor Automations           | `pstack_run` with native timer or MCP event automations bound to the run.                                                                                                                                        |
+| Webhook routines (`/make-bot-ui`)        | The bundled `pstack-webhooks` MCP events server turns an authenticated POST into a push event that a native event automation wakes on.                                                                           |
+| Agent transcripts                        | `pstack_history` reads project- and directory-scoped sessions and transcripts. `worktree-audit.sh` takes the session inventory with `--sessions-json`.                                                           |
+| Rules and skills in `.cursor/`           | `AGENTS.md`, `CLAUDE.md`, the `instructions` config array, nested `AGENTS.md` files, and `.opencode/skills/`.                                                                                                    |
+| Built-in `create-skill`                  | The bundled `create-skill` skill and its `validate.ts`.                                                                                                                                                          |
 
 ### Verification for this revision
 
