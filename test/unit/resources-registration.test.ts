@@ -237,7 +237,6 @@ await test("every packaged command file points at a packaged skill", async () =>
   expect(commands.filter((command) => !ids.has(command.skill))).toEqual([]);
 });
 
-/** The slice of OpenCode's skill editor that `registerSkills` uses, over a plain registry. */
 function skillRegistryCtx(initial: Skill.Info[]) {
   const registry = new Map<string, Skill.Info>(
     initial.map((skill) => [skill.id, skill]),
@@ -394,7 +393,7 @@ function commandRegistryCtx() {
 
 await test("registerCommands skips names another source owns and only describes commands that have a description", async () => {
   const { ctx, added } = commandRegistryCtx();
-  const owned = await registerCommands(
+  await registerCommands(
     ctx,
     [
       { name: "mine", description: "Mine", execute: noop },
@@ -404,11 +403,6 @@ await test("registerCommands skips names another source owns and only describes 
     ],
     new Set(["taken"]),
   );
-  expect(owned.map((spec) => spec.name)).toEqual([
-    "mine",
-    "undescribed",
-    "blank",
-  ]);
   expect(added).toEqual([
     { name: "mine", description: "Mine", execute: noop },
     { name: "undescribed", execute: noop },

@@ -346,10 +346,8 @@ async function launch(prepared: Prepared): Promise<Server> {
   );
   child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  const closed = new Promise<void>((resolve) => {
-    child.once("close", () => {
-      resolve();
-    });
+  const closed = new Promise<number | null>((resolve) => {
+    child.once("close", resolve);
   });
   const kill = async () => {
     if (child.exitCode === null && child.signalCode === null)

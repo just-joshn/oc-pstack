@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { REPO_ROOT } from "../paths.ts";
+import { capture } from "../process.ts";
 
 await test("failed OpenCode startup lets the test process exit and removes its fixture", async () => {
   const root = await mkdtemp(
@@ -19,9 +19,9 @@ await test("failed OpenCode startup lets the test process exit and removes its f
     await writeFile(path.join(bin, "opencode"), "#!/bin/sh\nexit 17\n", {
       mode: 0o755,
     });
-    const child = spawnSync(
-      process.execPath,
+    const { code, stderr } = await capture(
       [
+        process.execPath,
         "--input-type=module",
         "-e",
         `import assert from "node:assert/strict";
@@ -36,12 +36,10 @@ await test("failed OpenCode startup lets the test process exit and removes its f
           OC_PSTACK_KEEP_TMP: "0",
           PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`,
         },
-        encoding: "utf8",
         timeout: 8_000,
       },
     );
-    assert.ifError(child.error);
-    assert.equal(child.status, 0, child.stderr);
+    assert.equal(code, 0, stderr || "fixture did not exit cleanly");
     assert.deepEqual(await readdir(root), ["bin"]);
   } finally {
     await rm(root, { recursive: true, force: true });

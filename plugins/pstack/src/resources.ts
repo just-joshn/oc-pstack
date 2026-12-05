@@ -189,13 +189,13 @@ export type CommandInput = Parameters<
  * Registers commands, skipping a name another source already uses. `existing` comes from `ctx.command.list()`; the
  * command editor cannot read entries, so a source registered later wins the same way it does for skills.
  */
-export async function registerCommands(
+export function registerCommands(
   ctx: Ctx,
   specs: readonly CommandSpec[],
   existing: ReadonlySet<string>,
 ) {
   const owned = specs.filter((spec) => !existing.has(spec.name));
-  await ctx.command.transform((editor) => {
+  return ctx.command.transform((editor) => {
     for (const spec of owned)
       editor.add({
         name: spec.name,
@@ -205,7 +205,6 @@ export async function registerCommands(
         execute: spec.execute,
       });
   });
-  return owned;
 }
 
 export interface Collisions {
