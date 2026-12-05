@@ -19,10 +19,6 @@ export function asRecord(value: unknown): Record<string, unknown> {
   return value;
 }
 
-/**
- * Wraps a synchronous fake so a caller sees a promise, as it does from OpenCode: a return value resolves it and a
- * throw rejects it.
- */
 export function io<A extends unknown[], R>(
   fn: (...args: A) => R,
 ): (...args: A) => Promise<Awaited<R>> {
@@ -39,7 +35,6 @@ function hasKeys<T extends object>(
   return keys.every((key) => key in value);
 }
 
-/** Presents a partial fake as the type its consumer expects, after checking that it provides the named members. */
 export function stub<T extends object>(
   value: object,
   keys: readonly (keyof T)[],
@@ -54,7 +49,6 @@ export interface Result {
   metadata: Record<string, unknown>;
 }
 
-/** Reads the `{ content, metadata }` a spawn returns. */
 export async function toResult(promise: Promise<unknown>): Promise<Result> {
   const value = asRecord(await promise);
   const content = value["content"];
@@ -76,7 +70,6 @@ export function records(value: unknown): Record<string, unknown>[] {
   return value.map(asRecord);
 }
 
-/** Waits until `ready` holds, checking every 10 ms, and fails after `timeout` ms. */
 export async function until(
   ready: () => boolean | Promise<boolean>,
   timeout = 10_000,

@@ -1,8 +1,3 @@
-/**
- * Formatting, lint and type checks skip the pinned upstream snapshot and the tree scripts/vendor.ts generates from it,
- * and still check the port-owned files inside those roots. Prettier, ESLint and TypeScript each keep their own list,
- * so this test derives the vendored files from upstream/revisions.json and checks all three lists against it.
- */
 import { test } from "node:test";
 import { expect } from "expect";
 import { readFile } from "node:fs/promises";

@@ -116,13 +116,15 @@ jobs:
             const fs = require("node:fs")
             const tag = process.env.TAG ?? ""
             const version = tag.slice(1)
-            const dash = version.indexOf("-")
+            const [versionWithoutBuild] = version.split("+", 1)
+            const dash = versionWithoutBuild.indexOf("-")
             const isPrerelease = dash !== -1
             let distTag = "latest"
             if (isPrerelease) {
-              const prerelease = version.slice(dash + 1).split("+")[0] ?? ""
-              const firstId = prerelease.split(".")[0] ?? ""
-              distTag = /^[a-zA-Z][0-9a-zA-Z-]*$/.test(firstId) ? firstId : "next"
+              const firstId = versionWithoutBuild.slice(dash + 1).split(".")[0]
+              // Keep prereleases off latest and avoid tags npm interprets as SemVer ranges.
+              const reserved = /^(?:latest|v?\d+|v?x)$/i.test(firstId)
+              distTag = /^[a-zA-Z][0-9a-zA-Z-]*$/.test(firstId) && !reserved ? firstId : "next"
             }
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`)
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `is_prerelease=${isPrerelease}\n`)

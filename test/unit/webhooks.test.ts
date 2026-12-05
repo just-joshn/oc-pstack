@@ -1,7 +1,3 @@
-/**
- * The `pstack-webhooks` receiver, driven the way OpenCode drives it: a child process speaking MCP over stdio, and
- * plain HTTP to the port it opens.
- */
 import { mock, test } from "node:test";
 import { expect } from "expect";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -49,7 +45,6 @@ const list = (value: unknown): unknown[] => {
 
 type Message = Record<string, unknown>;
 
-/** A minimal MCP client over the child's stdio. Waits are conditions on received messages, never sleeps. */
 class Client {
   readonly messages: Message[] = [];
   readonly stderr: string[] = [];
@@ -128,7 +123,6 @@ class Client {
     return record(response["result"]);
   }
 
-  /** Calls a tool and returns the parsed text of its result, and whether it was an error. */
   async tool(name: string, args: Message) {
     const result = await this.result("tools/call", { name, arguments: args });
     const content = record(list(result["content"])[0]);
@@ -141,7 +135,6 @@ class Client {
     };
   }
 
-  /** Starts a stream and returns its request id once the server confirmed it. */
   async stream(hook: string, extra: Message = {}) {
     const id = this.next++;
     this.send({
@@ -216,7 +209,6 @@ async function inTemp<T>(body: (root: string) => Promise<T>) {
   }
 }
 
-/** A running server with its state directory and a UI directory for config files. */
 async function withServer<T>(
   body: (context: {
     client: Client;
@@ -403,7 +395,6 @@ await test("webhook_create returns the id, url and watch target, writes url and 
     expect(listing.value).toEqual({
       hooks: [{ id, name: "review-queue", url, listening: false }],
     });
-    // The key is nowhere the server speaks, and the state file holds only its digest.
     const spoken = JSON.stringify(client.messages) + client.stderr.join("");
     expect(spoken).not.toContain(key);
     const stateText = await readFile(path.join(state, "hooks.json"), "utf8");
@@ -665,7 +656,6 @@ await test("after the key, a POST answers 415 for a wrong content type, 413 over
     ).toBe(413);
     for (const body of ["not json", "[1,2]", "42", "null", '"text"', ""])
       expect(await post(hook.url, { key, body })).toBe(400);
-    // The 401 comes before the body is read, so an unauthenticated oversize body is still a 401.
     expect(await post(hook.url, { body: "x".repeat(MAX_BODY_BYTES * 2) })).toBe(
       401,
     );
@@ -724,7 +714,6 @@ await test("a delivered event matches the advertised payload schema and carries 
       ],
     );
     expect(conforms(advertised, data)).toBe(true);
-    // The sender key and the authorization header are not in the event.
     expect(JSON.stringify(event)).not.toContain(hook.key);
     expect(JSON.stringify(event).toLowerCase()).not.toContain("authorization");
   });
@@ -782,7 +771,6 @@ await test("a stream receives only its own hook's events", async () => {
     expect(eventsB.map((event) => record(event["data"])["body"])).toEqual([
       '{"for":"b"}',
     ]);
-    // A hook's key does not open another hook.
     expect(await post(a.url, { key: b.key })).toBe(401);
     const listing = list(
       (await client.tool("webhook_list", {})).value["hooks"],
@@ -843,17 +831,14 @@ await test("a stream that resumes with a cursor gets what it missed, and says wh
     ]);
     expect(replay.map((event) => event["cursor"])).toEqual(cursors.slice(1));
 
-    // maxAgeMs drops what is older than the window.
     const stale = await client.stream(hook.id, { cursor: "c0", maxAgeMs: -1 });
     await client.result("ping");
     expect(client.events(stale)).toEqual([]);
 
-    // A stream with no cursor starts at now and replays nothing.
     const live = await client.stream(hook.id);
     await client.result("ping");
     expect(client.events(live)).toEqual([]);
 
-    // Past the bounded buffer, the oldest cursors report that events were dropped.
     for (let n = 0; n < BUFFERED_EVENTS; n++)
       await post(hook.url, { key: hook.key, body: `{"fill":${String(n)}}` });
     await client.waitForEvents(live, BUFFERED_EVENTS);
@@ -963,7 +948,6 @@ await test("the port survives a restart, opens only while a hook exists, and hoo
       () => true,
     );
     expect(closed).toBe(true);
-    // A later hook reuses the saved port, so a URL printed before stays meaningful.
     const again = await create(idle, ui, "second");
     expect(new URL(again.url).port).toBe(port);
   });
@@ -1117,7 +1101,6 @@ function isMcpCtx(value: unknown): value is Ctx {
   );
 }
 
-/** A tiny JSON Schema check for the shapes the receiver advertises: object, string, number, required, no extras. */
 function conforms(schema: Record<string, unknown>, value: unknown): boolean {
   switch (schema["type"]) {
     case "string":

@@ -35,7 +35,6 @@ export function hunks(a: readonly string[], b: readonly string[]): Hunk[] {
     { length: a.length + 1 },
     () => new Uint32Array(b.length + 1),
   );
-  // Every row and cell exists; the fallback only satisfies indexed-access checking.
   const cell = (row: number, column: number): number =>
     table[row]?.[column] ?? 0;
   for (let i = a.length - 1; i >= 0; i--) {
@@ -139,8 +138,6 @@ async function main() {
     let serial = 0;
     const a = built.split("\n");
     const b = target.split("\n");
-    // Widen each hunk until its text occurs once in the built file; a hunk that reaches its predecessor merges with it,
-    // so the rules never overlap and apply in order.
     const ranges: Hunk[] = [];
     for (const hunk of hunks(a, b)) {
       let range = { ...hunk };
@@ -156,14 +153,12 @@ async function main() {
           };
         }
         const find = a.slice(range.before, range.beforeEnd).join("\n");
-        // The text this rule meets: every earlier range already replaced, the rest still as built.
         const last = ranges.at(-1);
         const meets = last
           ? [...b.slice(0, last.afterEnd), ...a.slice(last.beforeEnd)].join(
               "\n",
             )
           : built;
-        // Both sides keep at least one whole line, so joining lines never leaves or drops a separator.
         const whole =
           range.beforeEnd > range.before && range.afterEnd > range.after;
         if (whole && find.length > 0 && occurrences(meets, find) === 1) break;

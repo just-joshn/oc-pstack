@@ -6,7 +6,7 @@ Scope: JavaScript and TypeScript application, service, library, and tool perform
 
 - Establish performance goals from product requirements and expected workload. Use relevant metrics such as latency, throughput, memory, CPU usage, startup time, or transferred bytes.
 - Measure a representative baseline before making performance-specific changes. Use profiling, benchmarks, or production telemetry to identify the actual bottleneck.
-- Evaluate changes under comparable conditions with representative input sizes and deployment constraints. Verify correctness as well as performance. Report measured improvements and remaining limitations rather than assuming an optimization helped.
+- Measure before and after under comparable conditions. Use representative input sizes and deployment constraints. Verify correctness and report the measured performance changes and remaining limits.
 - Define project-specific performance budgets and regression checks where useful. Do not invent universal response-time, memory, or bundle-size thresholds.
 
 Sources: [Node.js profiling](https://nodejs.org/learn/getting-started/profiling), [Node.js performance measurement APIs](https://nodejs.org/api/perf_hooks.html), [web.dev performance budgets](https://web.dev/articles/your-first-performance-budget), [web.dev Web Vitals](https://web.dev/articles/vitals).

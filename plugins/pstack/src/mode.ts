@@ -249,8 +249,6 @@ export class ModeController {
     try {
       await assertSkill(this.ctx, event.sessionID, MODE_SKILL);
     } catch (error) {
-      // The prompt is still admitted, without the skill, when the location, a policy or the user refuses the mode.
-      // Any other failure propagates, so OpenCode does not admit the prompt rather than silently dropping the mode.
       if (skillRefused(error)) return;
       throw error;
     }

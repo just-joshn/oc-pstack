@@ -1,5 +1,5 @@
 /**
- * Plugin storage and session metadata (spec section 9). These record names are this plugin's, not V2 APIs.
+ * Plugin storage and session metadata. These record names are this plugin's, not V2 APIs.
  *
  *   session:<id>:mode          one-shot or persistent mode, run ID, pinned upstream revision
  *   run:<id>                   goal, playbook path, done predicate, scope, phase, checkpoint, wake policy
@@ -186,10 +186,6 @@ export const newRunID = () =>
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * Storage holds JSON written by earlier versions of this plugin, so values are narrowed to the record shapes this
- * module reads instead of being asserted. The checks only require the fields the readers below rely on.
- */
 const isModeRecord = (value: unknown): value is ModeRecord =>
   isRecord(value) &&
   (value["mode"] === null ||

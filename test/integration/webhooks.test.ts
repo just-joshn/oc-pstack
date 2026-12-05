@@ -163,7 +163,6 @@ await describe("webhooks", async () => {
 
       const marker = "swipe-right-4711";
       const body = JSON.stringify({ action: "approve", item: marker });
-      // The routine's stream opens a moment after it is approved; 503 means no stream yet.
       const status = await eventually(async () => {
         const result = await post(url, key, body);
         return result === 503 ? undefined : result;

@@ -1,5 +1,5 @@
 /**
- * Registers the vendored skills, agents and commands with native transforms (spec sections 2 and 3).
+ * Registers the vendored skills, agents and commands with native transforms.
  *
  * Files in an npm package are not discovered on their own, so each `SKILL.md` and agent file is read from this
  * package and added under its real path, which keeps every relative reference in the upstream text working. An ID
@@ -189,13 +189,13 @@ export type CommandInput = Parameters<
  * Registers commands, skipping a name another source already uses. `existing` comes from `ctx.command.list()`; the
  * command editor cannot read entries, so a source registered later wins the same way it does for skills.
  */
-export async function registerCommands(
+export function registerCommands(
   ctx: Ctx,
   specs: readonly CommandSpec[],
   existing: ReadonlySet<string>,
 ) {
   const owned = specs.filter((spec) => !existing.has(spec.name));
-  await ctx.command.transform((editor) => {
+  return ctx.command.transform((editor) => {
     for (const spec of owned)
       editor.add({
         name: spec.name,
@@ -205,7 +205,6 @@ export async function registerCommands(
         execute: spec.execute,
       });
   });
-  return owned;
 }
 
 export interface Collisions {

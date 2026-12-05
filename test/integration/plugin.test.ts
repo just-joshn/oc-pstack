@@ -52,7 +52,6 @@ await describe("plugin", async () => {
             permissions: [{ action: "skill", resource: "tdd", effect: "deny" }],
           }),
         },
-        // Compaction keeps no recent conversation beside its summary, so a compacted one-shot run loses its skill message.
         config: { compaction: { auto: false, keep: { tokens: 0 } } },
       });
       const warm = await server.client.session.create(at(server));

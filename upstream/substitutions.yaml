@@ -2267,6 +2267,24 @@ rules:
       Prefer configured Cursor Slack actions.
     replace: |-
       Prefer the configured Slack MCP server's tools.
+  - id: benny-repro.trigger-timestamp
+    file: pstack/automations/benny/skills/reproduce-and-fix-issues/SKILL.md
+    count: 1
+    spec: "Benny OpenCode automation trigger payload"
+    why: "The OpenCode prompt template supplies message_ts and may supply an empty thread_ts for a top-level report."
+    find: |-
+      Set `SOURCE_THREAD_TS` to `trigger.thread_ts` when present. Otherwise use `trigger.ts`.
+    replace: |-
+      Set `SOURCE_THREAD_TS` to the first nonempty value from `trigger.thread_ts`, `trigger.message_ts`, and `trigger.ts`, in that order.
+  - id: benny-triage.trigger-timestamp
+    file: pstack/automations/benny/skills/triage-issue-reports/SKILL.md
+    count: 1
+    spec: "Benny OpenCode automation trigger payload"
+    why: "The OpenCode prompt template supplies message_ts and may supply an empty thread_ts for a top-level report."
+    find: |-
+      Set `SOURCE_THREAD_TS` to `trigger.thread_ts` when present. Otherwise use `trigger.ts`.
+    replace: |-
+      Set `SOURCE_THREAD_TS` to the first nonempty value from `trigger.thread_ts`, `trigger.message_ts`, and `trigger.ts`, in that order.
   - id: control-adapter.path
     file: pstack/automations/benny/skills/reproduce-and-fix-issues/references/control-adapter.md
     count: 1

@@ -95,7 +95,6 @@ await test("gh-confined pins every repository command to the disposable reposito
     "--",
     "extra",
   ]);
-  // gh repo view takes one repository, so a second positional makes the real gh fail instead of switching targets.
   expect(runConfined(["repo", "view", "victim/private"]).forwarded).toEqual([
     "repo",
     "view",

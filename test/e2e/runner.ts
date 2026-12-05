@@ -85,7 +85,6 @@ export type SetupResult = Record<string, unknown>;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Tool inputs are untyped JSON; only strings are meaningful for the fields read below. */
 const inputText = (value: unknown) => (typeof value === "string" ? value : "");
 
 interface ScenarioSession {
@@ -120,7 +119,6 @@ async function serverSessions(world: Server, remote = false) {
           session.model === undefined ? undefined : formatRef(session.model),
       });
   }
-  // Children placed in worktrees live under other directories; follow parent links from what pstack recorded too.
   const queue = [...seen.keys()];
   while (queue.length > 0) {
     const parentID = queue.pop();

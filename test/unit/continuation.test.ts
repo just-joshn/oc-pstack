@@ -194,7 +194,6 @@ await test("nothing is admitted while the session's own work will wake it, or an
     { kind: "shell", sessionID: "ses_owner" },
   ]);
   expect(own.synthetic).toHaveLength(0);
-  // A grandchild's work wakes its own parent, not this session.
   await own.continuation.idle("ses_owner", [
     { kind: "subagent", sessionID: "ses_grandchild" },
   ]);
@@ -425,7 +424,6 @@ await test(
   "a continuation round that has started keeps its steps and tools after its run closes or its wake turns off",
   { timeout: 10_000 },
   async () => {
-    // OpenCode runs the context hook again for each tool-driven step of the same round.
     const steps = [
       Message.assistant([
         {

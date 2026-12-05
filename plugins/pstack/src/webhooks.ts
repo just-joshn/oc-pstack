@@ -56,7 +56,6 @@ const sha256 = (value: string | Uint8Array) =>
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-/** The per-user directory outside any repository that holds the hooks: OpenCode's data home plus `pstack/webhooks`. */
 export function webhookDirectory(env: NodeJS.ProcessEnv = process.env) {
   const override = env[WEBHOOK_DIR_ENV];
   if (typeof override === "string" && override !== "")
@@ -262,11 +261,6 @@ const seqOf = (cursor: unknown) => {
   return Number(cursor.slice(1));
 };
 
-/**
- * The JSON-RPC and HTTP halves share one hub: the streams the automation holds open and the events each hook has
- * delivered recently. An event is buffered only once a live stream took it, so a resuming stream gets exactly what it
- * may have missed and a sender that was told 503 can retry without a duplicate.
- */
 export class WebhookServer {
   private readonly store: HookStore;
   private readonly streams = new Map<Id, string>();
@@ -284,7 +278,6 @@ export class WebhookServer {
     this.store = new HookStore(directory);
   }
 
-  /** Opens the port when hooks already exist. A busy port is logged, not fatal: the tools report it when asked. */
   async start() {
     try {
       if ((await this.store.load()).hooks.length > 0) await this.listen();
@@ -378,7 +371,6 @@ export class WebhookServer {
     respond(response, status, message);
   }
 
-  /** The status and message for one request. Checks run in order: hook, key, content type, size, body shape. */
   private async answer(request: IncomingMessage): Promise<Answer> {
     const match = /^\/webhook\/([^/?#]+)$/.exec(
       (request.url ?? "").split("?")[0] ?? "",
@@ -411,7 +403,6 @@ export class WebhookServer {
     return delivered === 0 ? [503, "no routine is listening"] : [200, "ok"];
   }
 
-  /** Sends the event on every live stream of the hook and returns how many took it. */
   private deliver(hook: string, data: WebhookPayload) {
     const targets = [...this.streams].filter(
       ([, subscribed]) => subscribed === hook,
@@ -558,7 +549,6 @@ export class WebhookServer {
     for (const event of missed) this.sendEvent(id, event);
   }
 
-  /** Runs one state change at a time, so each rereads the file after the last one saved and no hook is lost. */
   private serialized<T>(change: () => Promise<T>) {
     const run = this.pending.then(change);
     this.pending = run.then(
@@ -730,7 +720,6 @@ function isJsonObject(text: string) {
   }
 }
 
-/** The whole body, or undefined as soon as it passes the limit. */
 async function readBody(request: IncomingMessage) {
   const chunks: Buffer[] = [];
   let size = 0;

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 - 2026-12-04
+
+### Fixed
+
+- Workers move to `failed` when a provider returns a truncated error response. Independently placed workers report the failure to their parent.
+- Benny resolves the root timestamp for new Slack reports when the automation sends `message_ts` and an empty `thread_ts`.
+- The release workflow uses the npm `next` tag for prerelease identifiers such as `v1` and `latest`. It ignores build metadata when deciding whether a version is a prerelease.
+
+### Development
+
+- If OpenCode fails to start, the integration tests report the failure and remove the fixture.
+
 ## 0.3.0 - 2026-12-04
 
 Ports pstack 0.15.51 (cursor/plugins `aa9d1df`) and makes upstream's text the only source of truth. The workspace moves from Bun to npm and Node.js.

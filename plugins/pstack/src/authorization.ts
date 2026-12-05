@@ -166,7 +166,6 @@ export class Authorization {
           "A pstack worker cannot ask the operator for a release. Hold, and report the gate to your parent.";
         return;
       }
-      // Always the operator's call, whatever saved approvals or broad allow rules say.
       event.effect = "ask";
       return;
     }

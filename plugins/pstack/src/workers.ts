@@ -51,7 +51,6 @@ const exec = promisify(execFile);
 const PLACEMENT_TIMEOUT_MS = 15_000;
 const PLACEMENT_RETRY_MS = 200;
 
-/** A remote host's `controlWorker` reply. A malformed reply throws, so the caller counts that host as failed. */
 function rpcFailures(value: unknown): string[] {
   const failures = isRecord(value) ? value["failures"] : undefined;
   if (
@@ -1050,7 +1049,6 @@ export class Workers {
       throw error;
     }
     const effective = await this.readBack(childID, agentModel, resolved.notes);
-    // The child already started, so a failed read cannot fail the spawn; the caller learns its state is unconfirmed.
     const round = await this.ctx.session.context({ sessionID: childID }).then(
       (messages) => finishedRound(messages),
       (error: unknown) => {
@@ -1121,7 +1119,6 @@ export class Workers {
     try {
       session = await getSessionIfFound(this.ctx, sessionID);
     } catch (error) {
-      // The child already started, so a failed read cannot fail the spawn; the caller learns the model is unconfirmed.
       notes.push(
         `Could not read ${sessionID}'s session to confirm its model (${errorText(error)}).`,
       );
@@ -1595,7 +1592,7 @@ export class Workers {
     }
     if (!placed) {
       // The move was admitted but not applied in time. The child is removed before it ever runs a brief, so a late move
-      // cannot start a second copy, and the work goes to a session created at the target instead (spec section 35).
+      // cannot start a second copy, and the work goes to a session created at the target instead.
       await abandon("its move into the checkout was not confirmed in time");
       try {
         return await this.spawnIndependent(
@@ -3160,7 +3157,12 @@ export function isModelRejection(error: WorkerSessionError) {
     body?.startsWith("{") !== true
   )
     return false;
-  const envelope: unknown = JSON.parse(body);
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(body);
+  } catch {
+    return false;
+  }
   if (!isRecord(envelope)) return false;
   const detail = isRecord(envelope["error"]) ? envelope["error"] : envelope;
   return [detail["code"], detail["type"]].some(

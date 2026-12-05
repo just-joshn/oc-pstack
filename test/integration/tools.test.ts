@@ -83,125 +83,116 @@ await describe("tools", async () => {
     { timeout: 60_000 },
     async () => {
       const session = await newSession("lifecycle");
-      await promptAndWait(
-        server,
-        session.id,
-        [
-          call("pstack_run", {
+      const steps: {
+        input: Record<string, unknown>;
+        error?: string;
+        output?: string[];
+      }[] = [
+        {
+          input: {
             action: "start",
             goal: "fix the parser",
             playbook: "playbooks/bug-fix.md",
             predicate: "the repro test passes",
-          }),
-          call("pstack_run", {
+          },
+        },
+        {
+          input: {
             action: "update",
             phase: "red",
             checkpoint: "abc123",
             trail: ".pstack/trail.tsv",
-          }),
-          call("pstack_run", { action: "start" }),
-          call("pstack_run", { action: "complete" }),
-          call("pstack_run", { action: "pause", reason: "waiting on CI" }),
-          call("pstack_run", { action: "wake", idle: true }),
-          call("pstack_run", { action: "resume" }),
-          call("pstack_run", { action: "block" }),
-          call("pstack_run", {
-            action: "block",
-            reason: "the upstream API is down",
-          }),
-          call("pstack_run", { action: "resume", reason: "the API is back" }),
-          call("pstack_run", {
+          },
+        },
+        {
+          input: { action: "start" },
+          error: "is still active in this session",
+        },
+        {
+          input: { action: "complete" },
+          error: "complete needs the predicate evidence in reason",
+        },
+        { input: { action: "pause", reason: "waiting on CI" } },
+        {
+          input: { action: "wake", idle: true },
+          error: "Resume it before arming its continuation",
+        },
+        { input: { action: "resume" } },
+        {
+          input: { action: "block" },
+          error: "block needs the dead end in reason",
+        },
+        {
+          input: { action: "block", reason: "the upstream API is down" },
+          output: ["(blocked: the upstream API is down)"],
+        },
+        { input: { action: "resume", reason: "the API is back" } },
+        {
+          input: {
             action: "verdict",
             patch: "p1",
             head: "h1",
             verifier: session.id,
             result: "PASS",
             evidence: "self",
-          }),
-          call("pstack_run", {
+          },
+          error: "A session cannot record itself as an independent verifier",
+        },
+        {
+          input: {
             action: "verdict",
             patch: "p1",
             head: "h1",
             verifier: "ses_independent",
             result: "PASS",
             evidence: "ran the repro",
-          }),
-          call("pstack_run", {
-            action: "complete",
-            reason: "the repro passes at abc123",
-          }),
-          call("pstack_run", { action: "resume" }),
-          call("pstack_run", { action: "status" }),
-          call("pstack_run", { action: "start", goal: "second run" }),
-          call("pstack_run", {
-            action: "stop",
-            reason: "the operator stopped it",
-          }),
-          call("pstack_run", { action: "status" }),
+          },
+          error: "ses_independent is not a recorded worker of this run",
+        },
+        {
+          input: { action: "complete", reason: "the repro passes at abc123" },
+        },
+        { input: { action: "resume" }, error: "cannot resume" },
+        {
+          input: { action: "status" },
+          output: [
+            "(complete: the repro passes at abc123)",
+            "goal: fix the parser",
+            "playbook: playbooks/bug-fix.md",
+            "predicate: the repro test passes",
+            "phase: red",
+            "checkpoint: abc123",
+            "trail: .pstack/trail.tsv",
+            "verdicts: none",
+          ],
+        },
+        { input: { action: "start", goal: "second run" } },
+        { input: { action: "stop", reason: "the operator stopped it" } },
+        {
+          input: { action: "status" },
+          output: ["(stopped: the operator stopped it)"],
+        },
+      ];
+      await promptAndWait(
+        server,
+        session.id,
+        [
+          ...steps.map(({ input }) => call("pstack_run", input)),
           "REPLY recorded",
         ].join("\n"),
       );
       const calls = await toolCalls(server, session.id, "pstack_run");
-      const statuses = calls.map((part) => part.state.status);
-      expect(statuses).toEqual([
-        "completed", // start
-        "completed", // update
-        "error", // start while active
-        "error", // complete without evidence
-        "completed", // pause
-        "error", // wake while paused
-        "completed", // resume
-        "error", // block without the dead end
-        "completed", // block
-        "completed", // resume
-        "error", // self-verdict
-        "error", // a verifier with no recorded worker is not proof
-        "completed", // complete
-        "error", // resume a complete run
-        "completed", // status
-        "completed", // a new run
-        "completed", // stop
-        "completed", // status
-      ]);
-      expect(resultText(required(calls[2], "call 2"))).toContain(
-        "is still active in this session",
-      );
-      expect(resultText(required(calls[3], "call 3"))).toContain(
-        "complete needs the predicate evidence in reason",
-      );
-      expect(resultText(required(calls[5], "call 5"))).toContain(
-        "Resume it before arming its continuation",
-      );
-      expect(resultText(required(calls[7], "call 7"))).toContain(
-        "block needs the dead end in reason",
-      );
-      expect(resultText(required(calls[8], "call 8"))).toContain(
-        "(blocked: the upstream API is down)",
-      );
-      expect(resultText(required(calls[10], "call 10"))).toContain(
-        "A session cannot record itself as an independent verifier",
-      );
-      expect(resultText(required(calls[11], "call 11"))).toContain(
-        "ses_independent is not a recorded worker of this run",
-      );
-      expect(resultText(required(calls[13], "call 13"))).toContain(
-        "cannot resume",
-      );
-      const first = resultText(required(calls[14], "call 14"));
-      for (const line of [
-        "(complete: the repro passes at abc123)",
-        "goal: fix the parser",
-        "playbook: playbooks/bug-fix.md",
-        "predicate: the repro test passes",
-        "phase: red",
-        "checkpoint: abc123",
-        "trail: .pstack/trail.tsv",
-        "verdicts: none",
-      ])
-        expect(first).toContain(line);
-      expect(resultText(required(calls[17], "call 17"))).toContain(
-        "(stopped: the operator stopped it)",
-      );
+      expect(calls).toHaveLength(steps.length);
+      for (const [index, step] of steps.entries()) {
+        const part = required(calls[index], `lifecycle call ${String(index)}`);
+        expect(part.state.status).toBe(
+          step.error === undefined ? "completed" : "error",
+        );
+        if (step.error !== undefined)
+          expect(resultText(part)).toContain(step.error);
+        for (const line of step.output ?? [])
+          expect(resultText(part)).toContain(line);
+      }
       const rpc = await pstackStatus(server, session.id);
       expect(rpc.run).toMatchObject({
         status: "stopped",
@@ -209,7 +200,7 @@ await describe("tools", async () => {
         reason: "the operator stopped it",
       });
       expect(rpc.run?.id).not.toBe(
-        required(calls[0], "call 0").state.metadata?.["runID"],
+        required(calls[0], "first start call").state.metadata?.["runID"],
       );
     },
   );
