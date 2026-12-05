@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 - 2026-12-04
+
+### Fixed
+
+- A truncated provider error no longer leaves a worker marked as running. Independently placed workers also report the failure to their parent.
+- Benny resolves the root timestamp for new Slack reports when the automation sends `message_ts` and an empty `thread_ts`.
+- Prerelease identifiers such as `v1` and `latest` use the npm `next` tag. Build metadata no longer makes a stable version count as a prerelease.
+
+### Development
+
+- Failed OpenCode startup stops the integration test fixture and lets the test process exit.
+
 ## 0.3.0 - 2026-12-04
 
 Ports pstack 0.15.51 (cursor/plugins `aa9d1df`) and makes upstream's text the only source of truth. The workspace moves from Bun to npm and Node.js.
