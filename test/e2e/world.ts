@@ -48,7 +48,6 @@ export function installedPackage() {
       await mkdtemp(path.join(tmpdir(), "oc-pstack-e2e-pkg-")),
     );
     installFolder = work;
-    // Keep cleanup for standalone scripts; test hooks also dispose the installation.
     process.on("exit", () => {
       rmSync(work, { recursive: true, force: true });
     });

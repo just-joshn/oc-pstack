@@ -50,7 +50,6 @@ export const CHAT_MODELS: readonly ModelInfoLike[] = [
   },
 ];
 
-/** A scripted remote OpenCode host. Every call lands in `calls`, and a test makes any step fail through `fail`. */
 export function remoteHost(script: HostScript) {
   const sessions = new Map<string, RemoteSession>();
   const messages = new Map<string, RemoteMessage[]>();
@@ -344,7 +343,6 @@ export function remoteHost(script: HostScript) {
 
 export type RemoteHost = ReturnType<typeof remoteHost>;
 
-/** Routes every remote client the plugin builds through `OpenCode.make` to a scripted host, keyed by the host's URL. */
 export function useRemoteHosts(hosts: Record<string, RemoteHost>) {
   return mock.getter(
     OpenCode,

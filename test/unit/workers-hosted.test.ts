@@ -376,7 +376,6 @@ await describe("hosted and remote worker bookkeeping", async () => {
     expect(reached).toEqual({ descendants: [], unreachable: ["ses_down"] });
   });
 
-  /** A hosted location: this process is the host, and its caller session is a remote worker of `run_hosted`. */
   async function hosted(options: WorldOptions = {}) {
     const w = world(fx, {
       hosts: [

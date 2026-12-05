@@ -45,7 +45,6 @@ export async function sh(command: [string, ...string[]], cwd: string) {
   return stdout.trim();
 }
 
-/** GitHub answers some requests with a passing server error; those are worth another try, and nothing else is. */
 const TRANSIENT =
   /Something went wrong while executing your query|HTTP 5\d\d|timed? ?out|connection reset|unexpected EOF|stream error/i;
 

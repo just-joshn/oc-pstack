@@ -53,7 +53,6 @@ export interface Fixture {
   readonly dispose: () => Promise<void>;
 }
 
-/** A scratch directory holding a one-commit repository, with the role file pointed at an empty config directory. */
 export async function fixture(): Promise<Fixture> {
   const root = await realpath(
     await mkdtemp(path.join(tmpdir(), "oc-pstack-workers-")),
@@ -160,7 +159,6 @@ export interface WorldOptions {
   readonly projectID?: string;
 }
 
-/** An in-process OpenCode context whose every observable call is recorded in `log`. */
 export function world(fx: Fixture, options: WorldOptions = {}) {
   const controller = new AbortController();
   const storage = new MemoryStorage();

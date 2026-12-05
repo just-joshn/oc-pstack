@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * Prepares the workspace after `npm ci --ignore-scripts`, and is safe to run again.
- *
- *   npm run setup
- *
- * `.npmrc` disables install scripts, so this runs the two that the workspace needs: the OpenCode CLI and Bun binaries.
- * It then applies each reviewed fix to a published dependency declaration. A fix names the exact package version and
- * text it replaces, and the script fails if either has changed, so a dependency upgrade forces a fresh review.
- */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -15,7 +6,6 @@ import path from "node:path";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MODULES = path.join(ROOT, "node_modules");
 
-/** Each package whose binary its own install script places, and the command that shows the binary works. */
 const BINARIES = [
   { installer: "@opencode/cli/postinstall.mjs", binary: "opencode" },
   { installer: "bun/install.js", binary: "bun" },

@@ -44,7 +44,6 @@ const isToolContext = (value: unknown): value is ToolContext =>
 const isExecute = <Input>(value: unknown): value is ToolExecute<Input> =>
   typeof value === "function";
 
-/** Narrows a hand-built fake to the plugin context type after checking that its parts exist. */
 export function asCtx(value: unknown): Ctx {
   if (!isCtx(value)) throw new Error("The fake plugin context is incomplete.");
   return value;
@@ -69,10 +68,6 @@ export const sessionNotFound = (sessionID: string) =>
     sessionID,
   });
 
-/**
- * A plugin context that records the registered tool, every permission prompt and every session metadata update.
- * `sessions` stays mutable so a test can add or change sessions after registration.
- */
 export function toolHarness(
   options: {
     readonly storage?: MemoryStorage;

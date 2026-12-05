@@ -190,7 +190,6 @@ interface FakeEditor {
   update: (id: string, change: (info: Record<string, unknown>) => void) => void;
 }
 
-/** The pieces of OpenCode's agent editor that `register` touches, backed by a plain record. */
 function fakeAgentCtx(initial: Record<string, Record<string, unknown>>) {
   const agents = new Map(Object.entries(initial));
   let reloads = 0;
@@ -290,10 +289,8 @@ await test("register derives a hidden subagent from its base without the base's 
   expect(agents.get("poteto-agent-arena-runners-2")?.["description"]).toBe(
     "Delegate agent (pstack arena runners seat 2)",
   );
-  // The base keeps its own definition, and a missing base gets no variants.
   expect(agents.get("poteto-agent")).toBe(base);
   expect(agents.has("general-bug-fix")).toBe(false);
-  // The derived permissions are a copy, not the base's array.
   expect(derived?.["permissions"]).not.toBe(base.permissions);
 });
 

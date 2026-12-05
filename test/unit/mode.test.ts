@@ -50,7 +50,6 @@ await test("a flag inside a task is part of the task", () => {
   });
 });
 
-/** A prompt in a persistent-mode session, whose skill check ends the way OpenCode 2.4.3 reports `outcome`. */
 async function persistentPrompt(outcome: {
   readonly listed?: boolean;
   readonly list?: Error;
@@ -163,7 +162,6 @@ await test("a one-shot run whose task is still queued adds no pointer to the wor
   expect(delivered.messages).toHaveLength(2);
   expect((await store.getMode("ses_owner"))?.queued).toBeUndefined();
 
-  // Compaction later drops the task's message, and the pointer keeps the run's instructions in force.
   const compacted = turn(
     Message.user("<conversation-checkpoint>summary</conversation-checkpoint>"),
     Message.user("next"),

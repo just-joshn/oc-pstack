@@ -79,8 +79,6 @@ await describe("confinement", async () => {
         part.state.status,
         resultText(part).includes("someone"),
       ]);
-      // Shell commands that only name a protected path, such as `ls` or `cat`, are not reliably caught: OpenCode infers
-      // directories from shell text on a best-effort basis. The world keeps tokens out of the environment for that reason.
       expect(outcome).toEqual([
         ["read", "error", false],
         ["write", "error", false],
