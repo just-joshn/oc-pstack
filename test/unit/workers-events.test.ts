@@ -180,6 +180,39 @@ await describe("workers events and reconciliation", async () => {
     }
   });
 
+  for (const linked of [true, false]) {
+    await test(`a ${linked ? "linked" : "placed"} worker settles after a truncated provider error`, async () => {
+      const w = world(fx);
+      const error = {
+        type: "provider.invalid-request",
+        status: 400,
+        message: "provider response was truncated",
+        response: { body: '{"error":{"code":"model_not_found' },
+      };
+      const { run, id } = await withWorker(
+        w,
+        {
+          linked,
+          placement: linked ? "here" : "independent",
+          model: "anthropic/claude-opus-5-5#high",
+        },
+        [
+          { id: "msg_user", type: "user" },
+          { id: "msg_idle", type: "idle", outcome: "failed", error },
+        ],
+      );
+      await w
+        .workers()
+        .onEvent(event("session.execution.failed", id, { error }));
+      expect((await w.store.getWorker(run.id, id))?.state).toBe("failed");
+      expect((await w.store.getRun(run.id))?.rejectedModels ?? []).toEqual([]);
+      if (!linked)
+        expect(w.log.synthetic.map((report) => report.text)).toEqual([
+          expect.stringContaining(error.message),
+        ]);
+    });
+  }
+
   await test("an independent worker's report waits for its finished round to appear in the transcript", async () => {
     const w = world(fx);
     const { id } = await withWorker(w, {

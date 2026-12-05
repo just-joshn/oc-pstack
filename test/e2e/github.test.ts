@@ -1,7 +1,7 @@
 /**
- * The vendored PR watcher against live GitHub (spec section 22; section 34 row "PR lifecycle"). Opt-in: it runs only
- * when OC_PSTACK_E2E_GITHUB_REPO names a disposable repository (owner/name) seeded by `seed-repo.ts`, whose main has the
- * calc fixture and a CI workflow. It opens real pull requests, merges the queued pair into a temporary base branch,
+ * The vendored PR watcher against live GitHub. It runs only when OC_PSTACK_E2E_GITHUB_REPO names a disposable
+ * repository (owner/name) seeded by `seed-repo.ts`, whose main has the calc fixture and a CI workflow.
+ * It opens real pull requests, merges the queued pair into a temporary base branch,
  * and cleans up its branches.
  *
  *   OC_PSTACK_E2E_GITHUB_REPO=owner/name node --test --test-timeout=1800000 test/e2e/github.test.ts

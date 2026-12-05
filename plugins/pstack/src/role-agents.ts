@@ -1,5 +1,5 @@
 /**
- * Native per-role and per-seat agent variants (design: Subagent / Task row and the Delegation chart).
+ * Native per-role and per-seat agent variants.
  *
  * The native `subagent` tool takes no per-call model, so each role, panel seat and job level gets an agent derived
  * from a base agent with its resolved `provider/model#variant`. An `inherit-parent` or `auto` role, or a role whose

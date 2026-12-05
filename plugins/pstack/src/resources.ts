@@ -1,5 +1,5 @@
 /**
- * Registers the vendored skills, agents and commands with native transforms (spec sections 2 and 3).
+ * Registers the vendored skills, agents and commands with native transforms.
  *
  * Files in an npm package are not discovered on their own, so each `SKILL.md` and agent file is read from this
  * package and added under its real path, which keeps every relative reference in the upstream text working. An ID

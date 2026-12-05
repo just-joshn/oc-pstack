@@ -11,6 +11,7 @@ import {
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { OpenCode } from "@opencode/client";
 import { PACKAGE_ROOT } from "../paths.ts";
 import {
@@ -25,13 +26,6 @@ export type Client = ReturnType<typeof OpenCode.make>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function capture(match: RegExpExecArray, index: number): string {
-  const value = match[index];
-  if (value === undefined)
-    throw new Error(`Missing capture group ${String(index)} in ${match[0]}`);
-  return value;
 }
 
 export function envValue(env: Record<string, string>, key: string): string {
@@ -50,10 +44,6 @@ function describeUnknown(value: unknown): string {
   )
     return String(value);
   return JSON.stringify(value);
-}
-
-function isTruthy(value: unknown): boolean {
-  return Boolean(value);
 }
 
 export interface Server {
@@ -100,9 +90,10 @@ export async function run(
   let output = "";
   child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  const code = await new Promise<number | null>((resolve) =>
-    child.on("exit", resolve),
-  );
+  const code = await new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  });
   if (code !== 0)
     throw new Error(
       `${command} ${args.join(" ")} exited ${String(code)}: ${output}`,
@@ -136,6 +127,12 @@ interface Prepared {
   readonly env: Record<string, string>;
   readonly model: ScriptedModel;
   readonly service: boolean;
+}
+
+async function disposePrepared(prepared: Prepared) {
+  await prepared.model.close();
+  if (process.env["OC_PSTACK_KEEP_TMP"] !== "1")
+    await rm(prepared.root, { recursive: true, force: true });
 }
 
 async function prepare(options: StartOptions): Promise<Prepared> {
@@ -322,9 +319,7 @@ async function launchService(prepared: Prepared): Promise<Server> {
     },
     stop: async () => {
       await stopService();
-      await prepared.model.close();
-      if (process.env["OC_PSTACK_KEEP_TMP"] !== "1")
-        await rm(prepared.root, { recursive: true, force: true });
+      await disposePrepared(prepared);
     },
   };
 }
@@ -351,39 +346,53 @@ async function launch(prepared: Prepared): Promise<Server> {
   );
   child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  const exited = new Promise<void>((resolve) =>
-    child.on("exit", () => {
+  const closed = new Promise<void>((resolve) => {
+    child.once("close", () => {
       resolve();
-    }),
-  );
-  const password = await new Promise<string>((resolve, reject) => {
-    const deadline = setTimeout(() => {
-      reject(new Error(`server did not start:\n${output}`));
-    }, 60_000);
-    const check = () => {
-      const match = /server password (\S+)/.exec(output);
-      if (match) {
-        clearTimeout(deadline);
-        resolve(capture(match, 1));
-      } else setTimeout(check, 100);
-    };
-    check();
-    child.on("exit", (code) => {
-      reject(new Error(`server exited ${String(code)}:\n${output}`));
     });
+  });
+  const kill = async () => {
+    if (child.exitCode === null && child.signalCode === null)
+      child.kill("SIGTERM");
+    await Promise.race([closed, delay(5_000, undefined, { ref: false })]);
+  };
+  const password = await new Promise<string>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(deadline);
+      child.stdout.off("data", ready);
+      child.stderr.off("data", ready);
+      child.off("error", failed);
+      child.off("close", exited);
+    };
+    const ready = () => {
+      const password = /server password (\S+)(?=\s)/.exec(output)?.[1];
+      if (password === undefined) return;
+      cleanup();
+      resolve(password);
+    };
+    const failed = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    const exited = (code: number | null, signal: NodeJS.Signals | null) => {
+      failed(new Error(`server exited ${String(code ?? signal)}:\n${output}`));
+    };
+    const deadline = setTimeout(() => {
+      failed(new Error(`server did not start:\n${output}`));
+    }, 60_000);
+    child.stdout.on("data", ready);
+    child.stderr.on("data", ready);
+    child.once("error", failed);
+    child.once("close", exited);
+  }).catch(async (error: unknown) => {
+    await kill();
+    throw error;
   });
   const baseUrl = `http://127.0.0.1:${String(port)}`;
   const client = OpenCode.make({
     baseUrl,
     headers: { authorization: `Basic ${btoa(`opencode:${password}`)}` },
   });
-  const kill = async () => {
-    if (child.exitCode === null) child.kill("SIGTERM");
-    await Promise.race([
-      exited,
-      new Promise((resolve) => setTimeout(resolve, 5_000)),
-    ]);
-  };
   return {
     ...prepared,
     client,
@@ -397,15 +406,19 @@ async function launch(prepared: Prepared): Promise<Server> {
     },
     stop: async () => {
       await kill();
-      await prepared.model.close();
-      if (process.env["OC_PSTACK_KEEP_TMP"] !== "1")
-        await rm(prepared.root, { recursive: true, force: true });
+      await disposePrepared(prepared);
     },
   };
 }
 
 export async function startServer(options: StartOptions = {}): Promise<Server> {
-  return launch(await prepare(options));
+  const prepared = await prepare(options);
+  try {
+    return await launch(prepared);
+  } catch (error) {
+    await disposePrepared(prepared);
+    throw error;
+  }
 }
 
 export async function eventually<T>(
@@ -424,8 +437,9 @@ export async function eventually<T>(
     }
     await new Promise((resolve) => setTimeout(resolve, interval));
   }
+  const hasDiagnostic = Boolean(last);
   throw new Error(
-    `condition not met within ${String(timeout)}ms${isTruthy(last) ? `: ${describeUnknown(last)}` : ""}`,
+    `condition not met within ${String(timeout)}ms${hasDiagnostic ? `: ${describeUnknown(last)}` : ""}`,
   );
 }
 

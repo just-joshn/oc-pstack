@@ -1,5 +1,5 @@
 /**
- * Plugin storage and session metadata (spec section 9). These record names are this plugin's, not V2 APIs.
+ * Plugin storage and session metadata. These record names are this plugin's, not V2 APIs.
  *
  *   session:<id>:mode          one-shot or persistent mode, run ID, pinned upstream revision
  *   run:<id>                   goal, playbook path, done predicate, scope, phase, checkpoint, wake policy

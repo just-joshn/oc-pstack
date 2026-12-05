@@ -1595,7 +1595,7 @@ export class Workers {
     }
     if (!placed) {
       // The move was admitted but not applied in time. The child is removed before it ever runs a brief, so a late move
-      // cannot start a second copy, and the work goes to a session created at the target instead (spec section 35).
+      // cannot start a second copy, and the work goes to a session created at the target instead.
       await abandon("its move into the checkout was not confirmed in time");
       try {
         return await this.spawnIndependent(
@@ -3160,7 +3160,12 @@ export function isModelRejection(error: WorkerSessionError) {
     body?.startsWith("{") !== true
   )
     return false;
-  const envelope: unknown = JSON.parse(body);
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(body);
+  } catch {
+    return false;
+  }
   if (!isRecord(envelope)) return false;
   const detail = isRecord(envelope["error"]) ? envelope["error"] : envelope;
   return [detail["code"], detail["type"]].some(

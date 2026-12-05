@@ -515,7 +515,11 @@
       "size": 14225,
       "disposition": "adapted",
       "destination": "plugins/pstack/automations/benny/skills/reproduce-and-fix-issues/SKILL.md",
-      "rules": ["benny-repro.reference-root", "reproduce.slack-actions"]
+      "rules": [
+        "benny-repro.reference-root",
+        "reproduce.slack-actions",
+        "benny-repro.trigger-timestamp"
+      ]
     },
     {
       "source": "pstack/automations/benny/skills/reproduce-and-fix-issues/references/control-adapter.md",
@@ -588,8 +592,9 @@
       "blob": "93c138d2378cff1cdc4f8a9c01e651eb627b626c",
       "mode": "100644",
       "size": 10307,
-      "disposition": "verbatim",
-      "destination": "plugins/pstack/automations/benny/skills/triage-issue-reports/SKILL.md"
+      "disposition": "adapted",
+      "destination": "plugins/pstack/automations/benny/skills/triage-issue-reports/SKILL.md",
+      "rules": ["benny-triage.trigger-timestamp"]
     },
     {
       "source": "pstack/automations/benny/skills/triage-issue-reports/references/routing.example.md",
