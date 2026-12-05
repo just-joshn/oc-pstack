@@ -4,7 +4,7 @@ Scope: JavaScript and TypeScript projects. Use the repository's test tools and d
 
 ## Test strategy
 
-- Test observable behavior and public contracts rather than incidental implementation details.
+- Assert observable behavior and public contracts.
 - Use fast, focused tests for logic that can be exercised independently. Use integration tests for boundaries and interactions that need real components or services. Use end-to-end tests for important system or user flows when those flows exist.
 - Balance test scope, fidelity, execution cost, and failure diagnosis. Do not impose a fixed ratio of unit, integration, and end-to-end tests or require irrelevant test categories.
 - Add or update regression tests for bug fixes where reproducible and practical. Add tests for new or changed behavior. Keep tests aligned with intentional contract changes.
@@ -40,7 +40,7 @@ Sources: [Google code review guidance](https://google.github.io/eng-practices/re
 - Prefer real implementations when practical. Use reliable fakes when appropriate. Use mocks for dependencies or failure cases that cannot reasonably be exercised with real implementations or fakes.
 - Control test data, time, randomness, and external dependencies where required for repeatable results. Isolate tests from production systems and credentials.
 - In browser tests, prefer user-facing locators and auto-retrying assertions. Avoid arbitrary sleeps and selectors tied to incidental markup. Do not depend on third-party websites that the project cannot control.
-- Investigate flaky tests and fix their cause. Retries and temporary quarantine can help diagnose failures, but do not treat a retry as a substitute for a reliable test.
+- Use retries or temporary quarantine to diagnose flaky tests when useful. Fix the cause before relying on the test.
 
 Sources: [Google test fidelity guidance](https://testing.googleblog.com/2024/02/increase-test-fidelity-by-avoiding-mocks.html), [Playwright best practices](https://playwright.dev/docs/best-practices).
 
@@ -50,6 +50,6 @@ Sources: [Google test fidelity guidance](https://testing.googleblog.com/2024/02/
 - [ ] Check relevant failure cases, regressions, and coverage gaps.
 - [ ] Run configured lint, type-check, and build checks as separate requirements where applicable.
 - [ ] Do not weaken assertions, skip failing tests, or change coverage exclusions solely to obtain a passing result.
-- [ ] Report the actual commands run, their results, and any checks that could not run. Do not claim unexecuted tests passed.
+- [ ] Report which commands ran, their results, and which checks could not run.
 
 Project-specific settings: test runner, scripts, coverage metrics and thresholds, fixtures, service isolation, browser matrix, and required CI checks.

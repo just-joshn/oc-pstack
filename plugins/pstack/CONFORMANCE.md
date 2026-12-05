@@ -2,11 +2,10 @@
 
 ## Audit against the official OpenCode documentation
 
-The reference is the requested [OpenCode `dev` documentation tree][oc-dev] at
-`40ce89c032d204f6dd5e0f0c59e4d4ade59aff2b`. The runtime target is
-[OpenCode 2.4.3][oc-release]. The audit compares the shipped interfaces and examples with the documented requirements,
-and uses the 2.4.3 source and isolated server for details the site leaves out. The upstream pstack and Team Kit
-wording is still verified separately against `upstream/substitutions.yaml`.
+The audit compares pstack's interfaces and examples with the [OpenCode `dev` documentation][oc-dev] at
+`40ce89c032d204f6dd5e0f0c59e4d4ade59aff2b`. It uses the [OpenCode 2.4.3 source][oc-release] and an isolated 2.4.3
+server to check behavior the docs do not cover. The vendor check verifies the pstack and Team Kit text separately
+against `upstream/substitutions.yaml`.
 
 | Official documentation                                                                                                        | What pstack implements and verifies                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,10 +18,9 @@ wording is still verified separately against `upstream/substitutions.yaml`.
 
 ### OpenCode 2.4.3 details
 
-- The optional Markdown agent `name` override is new wording on `dev` and already works in
-  [2.4.3's agent loader][oc-agent-source]. The attached design proposes hidden seat agents. The port sets the model
-  on the session so the configured agent's prompt and permissions still apply. Follow-up to an old seat ID
-  restores its configured agent and retains the session's selected model.
+- The `dev` docs describe an optional Markdown agent `name` override. [The 2.4.3 agent loader][oc-agent-source]
+  already supports it. Setting the model on the session preserves the configured agent's prompt and permissions.
+  A follow-up to an old seat ID restores the configured agent and keeps the session's model.
 - pstack registers `poteto-agent.md`, `comment-sicko.md`, and generated role variants through `ctx.agent.transform`.
   OpenCode applies configuration after plugins, as it does to built-in agents ([2.4.3 boot order][oc-plugin-order]): global
   `permissions` follow each bundled agent's own rules, and `agents.<id>` rules follow both. A broad global allow can
@@ -39,15 +37,14 @@ wording is still verified separately against `upstream/substitutions.yaml`.
   or persistent mode, it asserts `skill` permission against the skill ID.
 - The [Tools][oc-tools] page says the parent receives a `<subagent>` message. OpenCode 2.4.3 and `dev` both send
   it as [`<background-result kind="subagent">`][oc-subagent-source].
-- The official docs do not cover automations or the `experimental.idle` session hook. Both are experimental parts of
-  the [2.4.3 plugin API][oc-plugin-source]. The attached design specifies `ctx.experimental.automation`, and the
-  isolated continuation and MCP tests exercise both.
-- Two more behaviors come from the typed 2.4.3 plugin API rather than the docs: a Promise `execute.before` hook that
-  throws fails that tool call, which pstack's shell checkout fence uses, and `context.tool.call` runs another registered
-  tool with the same checks as a model call, which pstack uses for the native `subagent` and `automation_create` tools.
-- A role value names a variant on pstack's effort ladder (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`), so the
-  `xhigh` ceiling can be checked. The role file therefore refuses `max`, custom variant names that [Models][oc-models]
-  allows, and the `thinking` variant 2.4.3 adds to toggle-only models; `inherit-parent` or `auto` covers those.
+- The [2.4.3 plugin API][oc-plugin-source] exposes `ctx.experimental.automation` and the `experimental.idle` session
+  hook. The docs do not cover either. The continuation and MCP tests exercise both against isolated servers.
+- If a Promise `execute.before` hook throws, OpenCode fails the tool call. pstack uses this to reject shell commands
+  that would start outside the worker's checkout. `context.tool.call` applies the same checks as a model call.
+  pstack uses it for the native `subagent` and `automation_create` tools.
+- A role can name one of six effort levels: `none`, `minimal`, `low`, `medium`, `high`, and `xhigh`. The role file
+  rejects `max`, custom variant names allowed by [Models][oc-models], and the `thinking` variant 2.4.3 adds to
+  toggle-only models. Use `inherit-parent` or `auto` for those models.
 - [Claude Agent][oc-claude-agent] references such as `claude-agent/opus#high` resolve and count as Anthropic, and a
   Claude Agent model named Fable is restricted outside panels like Anthropic's. The upstream defaults name Anthropic API
   model IDs, so `/setup-pstack` asks for a choice when Claude Agent is the only Claude route.
@@ -148,7 +145,7 @@ their swaps. The package adds one skill of its own, `create-skill`, in place of 
 | Rules and skills in `.cursor/`           | `AGENTS.md`, `CLAUDE.md`, the `instructions` config array, nested `AGENTS.md` files, and `.opencode/skills/`.                                                                                                    |
 | Built-in `create-skill`                  | The bundled `create-skill` skill and its `validate.ts`.                                                                                                                                                          |
 
-### Verification for this revision
+### Verification for 0.3.0
 
 Run on macOS with Node.js 26.14.0 and npm 11.21.3, after `npm ci` and `npm run setup`.
 
@@ -180,7 +177,7 @@ Two batches used the packed checkout on private OpenCode 2.4.3 servers, with iso
 repository. `opencode/deepseek-v4.1-flash-free` was enabled without an account; the runners checked its zero-cost
 catalog entry and a real reply before opening any fixture PR. It gave live workflow evidence with one model vendor.
 Reports and transcripts are local under `.tmp/e2e-reports/2026-12-01T22-06-49/` and
-`.tmp/e2e-reports/2026-12-01T22-12-01/`. Test cleanup closed four fixture PRs (`#47`–`#50`) and removed their test
+`.tmp/e2e-reports/2026-12-01T22-12-01/`. Test cleanup closed four fixture PRs, `#47` through `#50`, and removed their test
 branches and the Swarm branches. The disposable `main` stayed at `79ac583a724cbb19e1974cb2034060610e615efe`.
 
 | Result                          | MVP scenarios                                                                                                                                                                                                                                                                               |
@@ -263,8 +260,7 @@ The default playbook selection is the 25 MVP scenarios; Benny remains separately
 
 ## Historical evidence from the earlier design
 
-The remainder of this file records the earlier implementation and real-model runs. It is retained for
-comparison; paths, counts and limitations below refer to that revision. Its section 34 verification plan had three statuses:
+The paths, counts and limitations below refer to an earlier implementation. Its verification plan used three statuses:
 
 - **Verified**: a test in this repository exercises the behavior against a real OpenCode server and passes.
 - **Partly verified**: the plugin's mechanism is tested, but the row also needs something no test here ran.

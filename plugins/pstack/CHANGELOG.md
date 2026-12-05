@@ -4,13 +4,13 @@
 
 ### Fixed
 
-- A truncated provider error no longer leaves a worker marked as running. Independently placed workers also report the failure to their parent.
+- Workers move to `failed` when a provider returns a truncated error response. Independently placed workers report the failure to their parent.
 - Benny resolves the root timestamp for new Slack reports when the automation sends `message_ts` and an empty `thread_ts`.
-- Prerelease identifiers such as `v1` and `latest` use the npm `next` tag. Build metadata no longer makes a stable version count as a prerelease.
+- The release workflow uses the npm `next` tag for prerelease identifiers such as `v1` and `latest`. It ignores build metadata when deciding whether a version is a prerelease.
 
 ### Development
 
-- Failed OpenCode startup stops the integration test fixture and lets the test process exit.
+- If OpenCode fails to start, the integration tests report the failure and remove the fixture.
 
 ## 0.3.0 - 2026-12-04
 

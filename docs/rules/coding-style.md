@@ -6,8 +6,8 @@ Scope: JavaScript and TypeScript projects. Apply framework-specific rules only w
 
 - Use clear names that describe purpose. Keep modules and functions focused on related responsibilities.
 - Prefer straightforward code over unnecessary abstractions, duplication, or complexity. Split code when doing so improves comprehension or cohesion; do not split solely to meet a line count.
-- Follow the repository's folder structure, naming conventions, formatting, and lint configuration. Use the existing formatter and linter rather than introducing competing tools.
-- Prefer `const` for bindings that are not reassigned and `let` when reassignment is needed. Remember that `const` does not make objects immutable.
+- Follow the repository's folder structure and naming conventions. Use its formatter and linter.
+- Prefer `const` for bindings you do not reassign and `let` for bindings you reassign. `const` does not make objects immutable.
 - Give non-obvious constants meaningful names. Keep self-explanatory literals where they improve readability. Keep secrets out of source code.
 - Explain non-obvious design decisions and constraints in comments. Keep public API documentation and relevant examples accurate.
 - Treat file length, function length, and nesting limits as configurable maintainability checks, not universal requirements. Do not introduce arbitrary numeric limits.

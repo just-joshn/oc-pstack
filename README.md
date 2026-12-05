@@ -1,10 +1,9 @@
 # opencode-pstack
 
-This repository develops **pstack for OpenCode V2.4.3**. The plugin package, `@justjoshn/opencode-pstack` (plugin ID
-`pstack`), lives in [`plugins/pstack/`](./plugins/pstack/README.md). Its single source of truth is Cursor's pstack
-plugin at the commit pinned in [`upstream/revisions.json`](./upstream/revisions.json). Every shipped difference from
-that text is a substitution rule in [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) that swaps a Cursor
-mechanism for its OpenCode one.
+`@justjoshn/opencode-pstack` ports pstack to OpenCode 2.4.3. The package lives in
+[`plugins/pstack/`](./plugins/pstack/README.md) and registers as `pstack`. [`upstream/revisions.json`](./upstream/revisions.json)
+pins the Cursor source. [`upstream/substitutions.yaml`](./upstream/substitutions.yaml) records every change to the shipped
+upstream text. Each rule replaces a Cursor mechanism with its OpenCode counterpart.
 
 ## Install
 
@@ -23,7 +22,8 @@ Add `@justjoshn/opencode-pstack` to your OpenCode config (`~/.config/opencode/op
 
 ### From a local checkout
 
-Use the Node.js version in `.node-version`. Run `npm ci` and then `npm run setup` here, then add the package directory to your OpenCode config. From this directory:
+Use the Node.js version in `.node-version`. At the repository root, run `npm ci` and then `npm run setup`.
+Add the package directory to your OpenCode config. If the config is at the repository root, use this entry:
 
 ```json
 {
@@ -33,18 +33,18 @@ Use the Node.js version in `.node-version`. Run `npm ci` and then `npm run setup
 }
 ```
 
-From any other config, use the path to `plugins/pstack`. See the [package README](./plugins/pstack/README.md#install)
-for options and remote hosts.
+If the config is elsewhere, adjust the path to `plugins/pstack`. See the [package installation guide](./plugins/pstack/README.md#install)
+for options and remote host configuration.
 
 ## Layout
 
-| Path                      | Contents                                                                                      |
-| ------------------------- | --------------------------------------------------------------------------------------------- |
-| `plugins/pstack/`         | The plugin package: `index.ts`, `src/`, `skills/`, `agents/`, `commands/`, `automations/`     |
-| `upstream/`               | The pinned upstream snapshot, layout and substitution rules the vendored files are built from |
-| `scripts/vendor.ts`       | Rebuilds the vendored files from `upstream/`                                                  |
-| `scripts/derive-rules.ts` | Turns direct edits of vendored files into substitution rules                                  |
-| `test/`                   | Unit, integration and live end-to-end tests                                                   |
+| Path                      | Contents                                                                                  |
+| ------------------------- | ----------------------------------------------------------------------------------------- |
+| `plugins/pstack/`         | The plugin package: `index.ts`, `src/`, `skills/`, `agents/`, `commands/`, `automations/` |
+| `upstream/`               | The pinned snapshot, file layout and substitution rules for the vendored files            |
+| `scripts/vendor.ts`       | Rebuilds the vendored files from `upstream/`                                              |
+| `scripts/derive-rules.ts` | Turns direct edits of vendored files into substitution rules                              |
+| `test/`                   | Unit, integration and live end-to-end tests                                               |
 
 ## Checks
 
@@ -56,16 +56,21 @@ npm run test:vendored      # upstream watch-pr and statechart suites
 npm run hooks:install      # optional local Git hooks
 ```
 
-npm installs Bun 1.4.5 as a dev dependency. The upstream `watch-pr` suite and the packed skills that the integration tests run still use it. `npm run setup` places the OpenCode and Bun binaries, because `.npmrc` disables install scripts. It also applies the reviewed declaration fix for `@opencode/ai` in `scripts/setup.ts`.
+The upstream `watch-pr` suite and some packaged skills use the Bun 1.4.5 dev dependency. `.npmrc` disables install scripts, so
+`npm run setup` installs the OpenCode and Bun binaries. It also applies the `@opencode/ai` declaration fix in
+`scripts/setup.ts`.
 
-Prettier, ESLint and TypeScript skip `upstream/snapshot` and the files `npm run vendor` generates. The vendor drift check verifies the pinned bytes and substitution output instead. `test/unit/vendored-paths.test.ts` keeps the exclusions in step with `upstream/revisions.json`.
+Prettier, ESLint and TypeScript skip `upstream/snapshot` and the files `npm run vendor` generates. The vendor drift check
+verifies the snapshot bytes and generated files. `test/unit/vendored-paths.test.ts` checks those exclusions against
+`upstream/revisions.json`.
 
-[CONFORMANCE.md](./plugins/pstack/CONFORMANCE.md) records what is verified and what is not.
+[CONFORMANCE.md](./plugins/pstack/CONFORMANCE.md) records test results and gaps.
 
 ## Releases
 
-Releases are driven by annotated SemVer tags (`vX.Y.Z` or `vX.Y.Z-<preid>.N`) matching the version in `package.json`,
-`plugins/pstack/package.json`, and `plugins/pstack/CHANGELOG.md`. Pushing a `v*` tag runs
-[`.github/workflows/release.yml`](./.github/workflows/release.yml), which verifies the suite, creates a draft GitHub
-Release with the packed tarball and `SHA256SUMS.txt`, publishes `@justjoshn/opencode-pstack` to npm via OIDC Trusted
-Publishing with provenance, and finalizes the GitHub Release.
+Use an annotated SemVer tag such as `vX.Y.Z` or `vX.Y.Z-<preid>.N`. Match the version in `package.json`,
+`plugins/pstack/package.json`, and `plugins/pstack/CHANGELOG.md`.
+
+A push of a `v*` tag starts the [release workflow](./.github/workflows/release.yml). The workflow runs the checks,
+creates a draft GitHub release with the tarball and `SHA256SUMS.txt`, and publishes `@justjoshn/opencode-pstack`
+through npm Trusted Publishing with OIDC and provenance. It then publishes the GitHub release.

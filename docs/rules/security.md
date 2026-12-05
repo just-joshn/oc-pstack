@@ -1,6 +1,6 @@
 # Security Rules
 
-Scope: JavaScript and TypeScript projects. Apply controls to the actual trust boundaries, data, runtime, and deployment. Web and API controls apply to web and API functionality, not indiscriminately to libraries or local tools. For web applications and services, use the OWASP Application Security Verification Standard (ASVS) to identify applicable verification requirements.
+Scope: JavaScript and TypeScript projects. Choose controls based on the trust boundaries, data, runtime, and deployment. Apply web and API controls where the project exposes web or API functionality. Use the OWASP Application Security Verification Standard (ASVS) to select verification requirements for web applications and services.
 
 ## Secure design and input handling
 
@@ -43,7 +43,7 @@ Sources: [OWASP error handling](https://cheatsheetseries.owasp.org/cheatsheets/E
 ## Dependency and delivery security
 
 - Use supported runtimes and maintain security updates. For production Node.js applications, use a supported long-term support (LTS) release line.
-- Review dependency necessity, package identity, source, versions, and lockfile changes. Commit the applicable project lockfile and use reproducible installations in CI. For npm projects with a lockfile, use `npm ci` in CI rather than updating dependency resolution with `npm install`.
+- Check that each dependency is needed. Review package identity, source, version, and lockfile changes. Commit the project lockfile and install from it in CI. For npm projects with a lockfile, use `npm ci`.
 - Run dependency vulnerability checks and applicable secret scanning and security analysis in CI. Evaluate findings by severity, exploitability, and exposure; remediate or document approved exceptions. Do not use disruptive automatic fixes without review.
 - Minimize package installation privileges and lifecycle script execution. Restrict or disable scripts when practical; review required exceptions. Use package-manager security controls supported by the installed version.
 - Restrict CI credentials and workflow permissions. For GitHub Actions, pin third-party actions to verified full commit hashes where feasible and do not execute untrusted pull request code in privileged contexts.

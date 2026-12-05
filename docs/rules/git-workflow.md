@@ -54,7 +54,7 @@ git diff BASE_REF...HEAD
 
 - Describe what changed, why, relevant implementation decisions, and compatibility or deployment implications. Include the verification performed, actual results, and remaining checks or known issues. Do not present planned tests as completed.
 - Request required reviewers and resolve relevant review findings. Review functionality, design, complexity, test quality, maintainability, and documentation; include security and performance concerns when affected.
-- Use the project's approved merge strategy and ensure required checks and approvals are satisfied before merging. Do not bypass required reviews or status checks to complete a task.
+- Use the project's approved merge strategy. Before merging, confirm that the required checks passed and the required approvals are in place.
 
 Sources: [Git diff](https://git-scm.com/docs/git-diff), [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow), [Google change descriptions](https://google.github.io/eng-practices/review/developer/cl-descriptions.html), [Google code review guidance](https://google.github.io/eng-practices/review/reviewer/looking-for.html).
 
@@ -62,7 +62,7 @@ Sources: [Git diff](https://git-scm.com/docs/git-diff), [GitHub flow](https://do
 
 - For important shared branches, use repository protection or rulesets as appropriate to the project's risk and collaboration model. Require the relevant status checks and reviews; restrict force pushes, deletions, and bypasses according to policy.
 - Configure CI to run the project's applicable formatting, lint, type-check, test, build, and security checks. Use reproducible dependency installation; follow `security.md` for CI and dependency security.
-- Treat required checks as enforceable repository settings rather than relying on written instructions alone.
+- Enforce required checks through repository settings.
 - Report failed, blocked, skipped, and unexecuted checks accurately. Do not weaken or circumvent verification solely to get a passing status.
 
 Sources: [GitHub protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), [GitHub standardizing pull requests](https://docs.github.com/en/pull-requests/reference/managing-and-standardizing-pull-requests), [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use), [Node.js security best practices](https://nodejs.org/learn/getting-started/security-best-practices).
